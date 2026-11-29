@@ -1843,17 +1843,17 @@ function drawBlindSightMask() {
   const zoom = getActiveCamZoom();
   const sx = (hero.x + hero.w / 2 - game.camX) * zoom;
   const sy = (hero.y + hero.h * 0.45 - game.camY) * zoom;
-  const sightRadius = (hero.stats?.sightRadius ?? 310) * zoom;
+  const sightRadius = (hero.stats?.sightRadius ?? 225) * zoom;
 
   blurCtx.save();
   blurCtx.clearRect(0, 0, W, H);
-  blurCtx.filter = "blur(9px) brightness(0.24)";
+  blurCtx.filter = "blur(5.5px) brightness(0.44)";
   blurCtx.drawImage(canvas, 0, 0);
   blurCtx.restore();
 
   blurCtx.save();
   blurCtx.globalCompositeOperation = "destination-out";
-  const holeGrad = blurCtx.createRadialGradient(sx, sy, sightRadius * 0.65, sx, sy, sightRadius);
+  const holeGrad = blurCtx.createRadialGradient(sx, sy, sightRadius * 0.68, sx, sy, sightRadius);
   holeGrad.addColorStop(0, "rgba(0, 0, 0, 1)");
   holeGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
   blurCtx.fillStyle = holeGrad;
