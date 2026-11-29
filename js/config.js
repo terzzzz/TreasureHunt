@@ -38,8 +38,8 @@ const FALLBACK_TRAITS_DATA = {
       zhName: "阿漢",
       anchor: "盲",
       visual: "smoky_eyes",
-      desc: "Sight circle (165px) + dark blur outside",
-      stats: { sightRadius: 165, bgmVolumeScale: 1.0 }
+      desc: "Sight circle (225px) + dark blur outside",
+      stats: { sightRadius: 225, bgmVolumeScale: 1.0 }
     },
     prosthesis: {
       num: "2",
@@ -163,7 +163,7 @@ function computeHunterStats(traitIds) {
     maxHp: base.hp ?? 100,
     bulletSpeed: base.bulletSpeed ?? 660,
     bulletDropRatio: base.bulletDropRatio ?? 0.75,
-    sightRadius: Math.max(90, tStats.blind?.stats?.sightRadius ?? 165),
+    sightRadius: Math.max(90, tStats.blind?.stats?.sightRadius ?? 225),
     inputDelaySec: tStats.deaf?.stats?.inputDelaySec ?? 0.40,
     sfxGainMultiplier: tStats.deaf?.stats?.sfxGainMultiplier ?? 0.30,
     bgmVolumeScale: active.deaf
