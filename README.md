@@ -93,3 +93,6 @@
 - **25/11/26:** Project kick-start; core character sprite layering, trait-based difficulty system (`Normal` / `Hard` / `Ultimate`), and field-notebook visual style established.
 - **26/11/26:** Pivoted to an infinite seeded procedural dungeon generator with endless floor transitions, `+2%` compound monster attack scaling, and the Floor 10 Boss/Vault loop.
 - **27/11/26:** Added the **Knifer** enemy type and multi-enemy patrol squads, integrated the semi-transparent dark dungeon background template across all floors, added chiptune BGM/SFX audio and a trilingual **How to Play** screen, and rebalanced firepower (5-round burst gun, `%`-HP throwing bones, and 2-per-room Super Cannon Hat).
+- 28/11/26: posted to plicy and itch, added global scoreboard.
+
+- 
