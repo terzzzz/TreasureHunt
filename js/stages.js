@@ -188,7 +188,7 @@ function buildSnowTerrainFromChains(chains, worldW = 984, worldH = 621) {
 
     if (c + 1 < sortedChains.length) {
       const nextStart = sortedChains[c + 1][0];
-      if (nextStart[0] > chainEnd[0] + 16) {
+      if (nextStart[0] > chainEnd[0] + 12) {
         chasms.push({
           x1: Math.round(chainEnd[0]),
           x2: Math.round(nextStart[0])
@@ -205,7 +205,8 @@ function isSnowRoomPassable(room) {
     return false;
   }
 
-  const maxChasmGap = 104;
+  // Reduced 50% (was 104) so every chasm is comfortably jumpable
+  const maxChasmGap = 54;
   const maxStepUp = 78;
   const maxSlopeGrade = 0.52;
 
@@ -333,7 +334,7 @@ function generateStage002Start(runSeed = 0) {
   return scr;
 }
 
-// Stage 002 Procedural Mountain Floors (1..100+)
+// Stage 002 Procedural Mountain Floors (1..100+) — Chasm widths reduced by 50%
 function generateStage002Floor(runSeed, stageIndex = 1) {
   const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
   const worldW = W;
@@ -349,8 +350,9 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
   const baseSeed = (seed ^ stageSalt ^ 0x5A17C0DE) >>> 0;
   const baseRng = createFloorRng(stageIndex, "002", baseSeed);
 
-  // Pick a distinct primary archetype for this floor, never repeating the immediately preceding floor
-  const prevRng = stageIndex > 1 ? createFloorRng(stageIndex - 1, "002", (seed ^ Math.imul(stageIndex >>> 0, 0x9E3779B1) ^ 0x5A17C0DE) >>> 0) : null;
+  const prevRng = stageIndex > 1
+    ? createFloorRng(stageIndex - 1, "002", (seed ^ Math.imul(stageIndex >>> 0, 0x9E3779B1) ^ 0x5A17C0DE) >>> 0)
+    : null;
   const prevPick = prevRng ? Math.floor(prevRng.next() * SNOW_ARCHETYPES.length) : -1;
   let primaryIdx = Math.floor(baseRng.next() * SNOW_ARCHETYPES.length);
   if (primaryIdx === prevPick) {
@@ -387,47 +389,44 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     const patrolSegments = [];
 
     if (archetype === "FOOTHILL_SWITCHBACKS") {
-      // 2 crevasses with randomized switchback peaks
       const startY = rng.int(520, 554);
-      const gap1X = rng.int(315, 375);
-      const gap1W = rng.int(74, 92);
-      const gap2X = rng.int(640, 705);
-      const gap2W = rng.int(74, 92);
+      const gap1X = rng.int(325, 385);
+      const gap1W = rng.int(36, 46); // 50% of 74..92
+      const gap2X = rng.int(650, 715);
+      const gap2W = rng.int(36, 46); // 50% of 74..92
       const peak1Y = rng.int(448, 495);
       const midY = rng.int(490, 540);
       const exitY = rng.int(395, 455);
 
       rawChains = [
         [[innerL, startY], [136, startY], [gap1X, peak1Y]],
-        [[gap1X + gap1W, peak1Y + 14], [510, midY], [gap2X, midY - 22]],
-        [[gap2X + gap2W, midY - 8], [835, exitY], [innerR, exitY]]
+        [[gap1X + gap1W, peak1Y + 12], [510, midY], [gap2X, midY - 22]],
+        [[gap2X + gap2W, midY - 10], [835, exitY], [innerR, exitY]]
       ];
-      oneWay.push({ x: 430, y: midY - 84, w: 132, h: 10 });
+      oneWay.push({ x: 430, y: midY - 84, w: 132, h: 12 });
       patrolSegments.push(
-        { minX: 195, maxX: gap1X - 18 },
-        { minX: gap1X + gap1W + 18, maxX: gap2X - 18 },
-        { minX: gap2X + gap2W + 18, maxX: innerR - 64 }
+        { minX: 195, maxX: gap1X - 16 },
+        { minX: gap1X + gap1W + 16, maxX: gap2X - 16 },
+        { minX: gap2X + gap2W + 16, maxX: innerR - 64 }
       );
     } else if (archetype === "TWIN_PEAKS_VALLEY") {
-      // 1 wide central gorge between two steep mountain ridges
       const startY = rng.int(515, 548);
       const ridge1Y = rng.int(445, 478);
-      const gapX = rng.int(440, 505);
-      const gapW = rng.int(80, 96);
+      const gapX = rng.int(455, 520);
+      const gapW = rng.int(40, 48); // 50% of 80..96
       const valleyY = rng.int(522, 556);
       const exitY = rng.int(440, 485);
 
       rawChains = [
         [[innerL, startY], [130, startY], [305, ridge1Y], [gapX, ridge1Y + 24]],
-        [[gapX + gapW, ridge1Y + 34], [670, valleyY], [820, exitY], [innerR, exitY]]
+        [[gapX + gapW, ridge1Y + 32], [670, valleyY], [820, exitY], [innerR, exitY]]
       ];
-      oneWay.push({ x: gapX - 16, y: ridge1Y - 54, w: gapW + 32, h: 10 });
+      oneWay.push({ x: gapX - 24, y: ridge1Y - 54, w: gapW + 48, h: 12 });
       patrolSegments.push(
-        { minX: 205, maxX: gapX - 18 },
-        { minX: gapX + gapW + 18, maxX: innerR - 64 }
+        { minX: 205, maxX: gapX - 16 },
+        { minX: gapX + gapW + 16, maxX: innerR - 64 }
       );
     } else if (archetype === "GLACIER_STEPPES") {
-      // Continuous unbroken glacier (0 chasms) with rolling snow dunes & upper ice ledges
       const y0 = rng.int(530, 556);
       const y1 = rng.int(455, 495);
       const y2 = rng.int(490, 535);
@@ -441,8 +440,8 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
         [[innerL, y0], [140, y0], [x1, y1], [x2, y2], [x3, y3], [835, y4], [innerR, y4]]
       ];
       oneWay.push(
-        { x: x1 - 30, y: y1 - 76, w: 136, h: 10 },
-        { x: x2 + 20, y: Math.min(y2, y3) - 78, w: 140, h: 10 }
+        { x: x1 - 30, y: y1 - 76, w: 136, h: 12 },
+        { x: x2 + 20, y: Math.min(y2, y3) - 78, w: 140, h: 12 }
       );
       patrolSegments.push(
         { minX: 215, maxX: 460 },
@@ -450,85 +449,81 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
         { minX: 720, maxX: innerR - 64 }
       );
     } else if (archetype === "CRAG_BRIDGES") {
-      // High-altitude suspended crags with an elevated ice bridge shortcut
       const leftY = rng.int(440, 480);
-      const g1X = rng.int(245, 295);
-      const g1W = rng.int(76, 92);
+      const g1X = rng.int(255, 310);
+      const g1W = rng.int(38, 46); // 50% of 76..92
       const midPeakY = rng.int(435, 475);
-      const g2X = rng.int(615, 675);
-      const g2W = rng.int(76, 92);
+      const g2X = rng.int(625, 690);
+      const g2W = rng.int(38, 46); // 50% of 76..92
       const exitY = rng.int(425, 470);
 
       rawChains = [
         [[innerL, leftY], [135, leftY], [g1X, leftY + 34]],
-        [[g1X + g1W, leftY + 42], [460, midPeakY], [g2X, leftY + 42]],
-        [[g2X + g2W, leftY + 32], [820, exitY], [innerR, exitY]]
+        [[g1X + g1W, leftY + 40], [460, midPeakY], [g2X, leftY + 40]],
+        [[g2X + g2W, leftY + 30], [820, exitY], [innerR, exitY]]
       ];
       oneWay.push(
-        { x: g1X - 10, y: leftY - 46, w: g1W + 24, h: 10 },
-        { x: g2X - 12, y: leftY - 46, w: g2W + 24, h: 10 }
+        { x: g1X - 18, y: leftY - 46, w: g1W + 40, h: 12 },
+        { x: g2X - 18, y: leftY - 46, w: g2W + 40, h: 12 }
       );
       patrolSegments.push(
         { minX: 195, maxX: g1X - 16 },
-        { minX: g1X + g1W + 18, maxX: g2X - 18 },
-        { minX: g2X + g2W + 18, maxX: innerR - 64 }
+        { minX: g1X + g1W + 16, maxX: g2X - 16 },
+        { minX: g2X + g2W + 16, maxX: innerR - 64 }
       );
     } else if (archetype === "AVALANCHE_RIDGE") {
-      // High cliff start plunging down into a single deep canyon
       const topY = rng.int(390, 435);
       const canyonY = rng.int(532, 558);
-      const gapX = rng.int(485, 555);
-      const gapW = rng.int(80, 96);
+      const gapX = rng.int(500, 575);
+      const gapW = rng.int(40, 48); // 50% of 80..96
       const farRiseY = rng.int(455, 505);
 
       rawChains = [
         [[innerL, topY], [140, topY], [320, canyonY - 35], [gapX, canyonY]],
         [[gapX + gapW, canyonY], [740, farRiseY], [855, farRiseY + 25], [innerR, farRiseY + 25]]
       ];
-      oneWay.push({ x: 355, y: canyonY - 96, w: 148, h: 10 });
+      oneWay.push({ x: 355, y: canyonY - 96, w: 148, h: 12 });
       patrolSegments.push(
-        { minX: 210, maxX: gapX - 18 },
-        { minX: gapX + gapW + 18, maxX: innerR - 64 }
+        { minX: 210, maxX: gapX - 16 },
+        { minX: gapX + gapW + 16, maxX: innerR - 64 }
       );
     } else if (archetype === "SUMMIT_ASCENT") {
-      // Sustained diagonal mountain climb from valley floor to high summit exit
-      const g1X = rng.int(330, 380);
-      const g1W = rng.int(74, 88);
+      const g1X = rng.int(345, 395);
+      const g1W = rng.int(37, 44); // 50% of 74..88
       const midStepY = rng.int(420, 455);
       const summitY = rng.int(315, 365);
 
       rawChains = [
         [[innerL, 556], [145, 556], [g1X, 474]],
-        [[g1X + g1W, 464], [545, midStepY], [735, summitY], [innerR, summitY]]
+        [[g1X + g1W, 466], [545, midStepY], [735, summitY], [innerR, summitY]]
       ];
       oneWay.push(
-        { x: 255, y: 412, w: 118, h: 10 },
-        { x: 520, y: summitY - 14, w: 126, h: 10 }
+        { x: 255, y: 412, w: 118, h: 12 },
+        { x: 520, y: summitY - 14, w: 126, h: 12 }
       );
       patrolSegments.push(
-        { minX: 205, maxX: g1X - 18 },
-        { minX: g1X + g1W + 18, maxX: 675 },
+        { minX: 205, maxX: g1X - 16 },
+        { minX: g1X + g1W + 16, maxX: 675 },
         { minX: 685, maxX: innerR - 64 }
       );
     } else {
-      // ICE_CAVERN_OVERPASS: Single crevasse + long upper ice shelf for high-ground flanking
       const floorY = rng.int(526, 554);
-      const gapX = rng.int(530, 610);
-      const gapW = rng.int(78, 94);
+      const gapX = rng.int(545, 625);
+      const gapW = rng.int(39, 47); // 50% of 78..94
       const rightY = rng.int(485, 535);
 
       rawChains = [
         [[innerL, floorY], [240, floorY], [410, floorY - 34], [gapX, floorY - 12]],
-        [[gapX + gapW, floorY - 6], [760, rightY], [innerR, rightY]]
+        [[gapX + gapW, floorY - 8], [760, rightY], [innerR, rightY]]
       ];
       oneWay.push(
-        { x: 185, y: floorY - 82, w: 130, h: 10 },
-        { x: 355, y: floorY - 148, w: 240, h: 10 },
-        { x: 650, y: rightY - 84, w: 136, h: 10 }
+        { x: 185, y: floorY - 82, w: 130, h: 12 },
+        { x: 355, y: floorY - 148, w: 240, h: 12 },
+        { x: 650, y: rightY - 84, w: 136, h: 12 }
       );
       patrolSegments.push(
-        { minX: 215, maxX: gapX - 18 },
-        { minX: gapX + gapW + 18, maxX: innerR - 64 }
+        { minX: 215, maxX: gapX - 16 },
+        { minX: gapX + gapW + 16, maxX: innerR - 64 }
       );
     }
 
@@ -567,7 +562,6 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
       }
     }
 
-    // Healing chicken every 10th floor
     if (stageIndex > 0 && stageIndex % 10 === 0 && enemies.length > 0) {
       const host = enemies[enemies.length - 1];
       pickups.push({
@@ -580,7 +574,6 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
       });
     }
 
-    // Score crown on one-way ice ledge or safe slope
     if (oneWay.length > 0) {
       const p = oneWay[rng.int(0, oneWay.length - 1)];
       pickups.push({
@@ -628,10 +621,10 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     }
   }
 
-  // Guaranteed passable fallback snow valley
+  // Guaranteed passable fallback snow valley (42px gap — 50% of 84px)
   const fbChains = [
-    [[innerL, 540], [220, 540], [420, 480]],
-    [[504, 480], [720, 530], [innerR, 530]]
+    [[innerL, 540], [220, 540], [440, 480]],
+    [[482, 480], [720, 530], [innerR, 530]]
   ];
   const { solids, slopes, chasms, cliffStakes } = buildSnowTerrainFromChains(fbChains, worldW, worldH);
   return enforceStage002SafeSpawn({
@@ -657,13 +650,13 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     ladders: [],
     pickups: [{ type: "crown", x: 600, y: 470, w: 28, h: 26, collected: false }],
     enemies: [
-      createSnowEnemy("blade", 310, slopes, 220, 405, stageIndex, false),
-      createSnowEnemy("knifer", 640, slopes, 520, 820, stageIndex, false)
+      createSnowEnemy("blade", 320, slopes, 220, 425, stageIndex, false),
+      createSnowEnemy("knifer", 640, slopes, 500, 820, stageIndex, false)
     ]
   });
 }
 
-// Stage 002 Summit Boss Chamber (uses bg004 flat-topped mesa)
+// Stage 002 Summit Boss Chamber (42px side gaps — 50% of 82px)
 function generateStage002Boss(transitions = 10) {
   const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
   const innerL = 24;
@@ -671,9 +664,9 @@ function generateStage002Boss(transitions = 10) {
   const mesaY = 548;
 
   const chains = [
-    [[innerL, 534], [126, 534]],
-    [[208, mesaY], [776, mesaY]],
-    [[858, 534], [innerR, 534]]
+    [[innerL, 534], [146, 534]],
+    [[188, mesaY], [796, mesaY]],
+    [[838, 534], [innerR, 534]]
   ];
   const { solids, slopes, chasms, cliffStakes } = buildSnowTerrainFromChains(chains, W, H);
 
@@ -710,12 +703,12 @@ function generateStage002Boss(transitions = 10) {
       { type: "chicken", x: 654, y: 462 - 28, w: 34, h: 28, collected: false }
     ],
     enemies: [
-      createSnowEnemy("giant", W * 0.64, slopes, 224, 760, transitions, true)
+      createSnowEnemy("giant", W * 0.64, slopes, 210, 775, transitions, true)
     ]
   };
 }
 
-// Stage 002 Summit Treasure Vault (solid snow plateau — no fatal pits in reward room)
+// Stage 002 Summit Treasure Vault
 function generateStage002Vault() {
   const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
   const innerL = 24;
