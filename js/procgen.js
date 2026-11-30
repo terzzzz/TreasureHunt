@@ -501,7 +501,7 @@ function addLowCoverWall(solids, wallX, floorY, height = PROCGEN_PARAMS.lowWallH
 }
 
 // ============================================================================
-// MAIN PROCEDURAL GENERATOR (Used for all intermediate floors after Room 1)
+// MAIN PROCEDURAL GENERATOR (Book 1: Giant, Blademan & Knifer)
 // ============================================================================
 function generateProceduralScreen(runSeed, stageIndex = 1) {
   const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
@@ -712,7 +712,7 @@ function generateProceduralScreen(runSeed, stageIndex = 1) {
       const lad32X = snap4(randInt(600, 690));
       const lad21X = snap4(randInt(140, 240));
       const wall3X = snap4(randInt(410, 520));
-      const wall2X = snap4(randInt(750, 845)); // Right of lad32X so 2/F left path stays open
+      const wall2X = snap4(randInt(750, 845));
 
       addShaftLadder(ladders, hatchMap, "Y3", Y3, Y2, lad32X);
       addShaftLadder(ladders, hatchMap, "Y2", Y2, Y1, lad21X);
@@ -736,7 +736,7 @@ function generateProceduralScreen(runSeed, stageIndex = 1) {
       );
     }
 
-    // Populate enemies cleanly inside valid bounded floor zones
+    // Book 1 Exclusive Enemies: Giant, Blademan ("blade"), and Knifer ("knifer")
     const maxRoomEnemies = Math.min(10, 3 + Math.floor(stageIndex * 0.65));
     const giantChance = Math.min(0.32, 0.14 + stageIndex * 0.015);
     const kniferChance = 0.40;
