@@ -98,7 +98,7 @@ function sanitizeSnowChains(chains, maxGrade = 0.44, minY = 230, maxY = 562) {
   });
 }
 
-// Keeps a clear buffer around player spawn so enemies do not immediately charge or snipe on entry
+// Keeps a clear buffer around player spawn so enemies do not immediately snipe on entry
 function enforceStage002SafeSpawn(scr, safeRadiusX = 185, safeBandY = 110) {
   if (!scr || !scr.spawn || !Array.isArray(scr.enemies) || scr.enemies.length === 0) {
     return scr;
@@ -205,7 +205,6 @@ function isSnowRoomPassable(room) {
     return false;
   }
 
-  // Reduced 50% (was 104) so every chasm is comfortably jumpable
   const maxChasmGap = 54;
   const maxStepUp = 78;
   const maxSlopeGrade = 0.52;
@@ -244,35 +243,36 @@ function isSnowRoomPassable(room) {
 }
 
 function createSnowEnemy(kind, centerX, slopes, minX, maxX, transitions, isBoss = false) {
+  const enemyKind = isBoss ? "giant" : "bowman";
   const surfaceY = getSnowSurfaceY(slopes, centerX) ?? (H - 56);
   if (typeof createEnemyInstance === "function") {
-    const e = createEnemyInstance(kind, centerX, Math.round(surfaceY), minX, maxX, transitions, isBoss);
+    const e = createEnemyInstance(enemyKind, centerX, Math.round(surfaceY), minX, maxX, transitions, isBoss);
     if (isBoss) {
       e.name = "THE FROST TITAN";
     }
     return e;
   }
-  const w = isBoss ? 84 : (kind === "bowman" ? 36 : (kind === "giant" ? 56 : (kind === "knifer" ? 32 : 34)));
-  const h = isBoss ? 138 : (kind === "bowman" ? 58 : (kind === "giant" ? 92 : (kind === "knifer" ? 51 : 56)));
+  const w = isBoss ? 84 : 36;
+  const h = isBoss ? 138 : 58;
   const atkMult = getCompoundAttackMultiplier(transitions);
   return {
-    kind: kind || "bowman",
+    kind: enemyKind,
     isBoss,
-    name: isBoss ? "THE FROST TITAN" : undefined,
+    name: isBoss ? "THE FROST TITAN" : "SNOW CROSSBOWMAN",
     x: Math.round(centerX - w * 0.5),
     y: Math.round(surfaceY) - h,
     w,
     h,
-    vx: kind === "bowman" ? 0 : -64,
-    chaseSpeed: 132,
+    vx: isBoss ? 72 : 0,
+    chaseSpeed: isBoss ? 118 : 0,
     minX,
     maxX,
     facing: -1,
     hp: isBoss ? Math.round(720 * (1 + transitions * 0.03)) : 48,
     maxHp: isBoss ? Math.round(720 * (1 + transitions * 0.03)) : 48,
-    atk: Math.round((isBoss ? 25 : 16) * atkMult),
-    scoreValue: isBoss ? 5500 : (kind === "giant" ? 850 : (kind === "bowman" ? 320 : 260)),
-    aiState: kind === "bowman" ? "IDLE" : "PATROL",
+    atk: Math.round((isBoss ? 25 : 10) * atkMult),
+    scoreValue: isBoss ? 5500 : 320,
+    aiState: isBoss ? "CHASE" : "IDLE",
     aiTimer: 0,
     animTimer: 0,
     hurtTimer: 0,
@@ -334,7 +334,7 @@ function generateStage002Start(runSeed = 0) {
   return scr;
 }
 
-// Stage 002 Procedural Mountain Floors (1..100+) — Includes Fur Crossbowmen ("bowman")
+// Stage 002 Procedural Mountain Floors (1..100+) — Book 2 Exclusive Enemy: Crossbowman ("bowman")
 function generateStage002Floor(runSeed, stageIndex = 1) {
   const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
   const worldW = W;
@@ -536,10 +536,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
 
     const enemies = [];
     const pickups = [];
-    const maxRoomEnemies = Math.min(8, 3 + Math.floor(stageIndex * 0.55));
-    const bowmanChance = 0.36;
-    const giantChance = Math.min(0.24, 0.10 + stageIndex * 0.012);
-    const kniferChance = 0.22;
+    const maxRoomEnemies = Math.min(6, 2 + Math.floor(stageIndex * 0.5));
 
     for (let sIdx = 0; sIdx < patrolSegments.length; sIdx++) {
       const seg = patrolSegments[sIdx];
@@ -547,26 +544,12 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
       const span = seg.maxX - seg.minX;
       if (span < 96) continue;
 
-      const count = span > 260 && enemies.length + 2 <= maxRoomEnemies ? 2 : 1;
+      const count = span > 270 && enemies.length + 2 <= maxRoomEnemies ? 2 : 1;
       for (let i = 0; i < count; i++) {
-        const typeRoll = rng.next();
-        let kind = "blade";
-        // Guarantee at least one bowman on a mid/far ridge per Snow Peak floor
-        if (sIdx === patrolSegments.length - 1 && i === count - 1 && !enemies.some(e => e.kind === "bowman")) {
-          kind = "bowman";
-        } else if (typeRoll < bowmanChance) {
-          kind = "bowman";
-        } else if (typeRoll < bowmanChance + giantChance) {
-          kind = "giant";
-        } else if (typeRoll < bowmanChance + giantChance + kniferChance) {
-          kind = "knifer";
-        }
-
         const cx = Math.round(seg.minX + ((i + 0.5) / count) * span);
-        const enemy = createSnowEnemy(kind, cx, slopes, seg.minX, seg.maxX, stageIndex, false);
-        const dirSign = kind === "bowman" ? -1 : (rng.next() < 0.5 ? -1 : 1);
-        enemy.vx = dirSign * Math.abs(enemy.vx);
-        enemy.facing = dirSign;
+        const enemy = createSnowEnemy("bowman", cx, slopes, seg.minX, seg.maxX, stageIndex, false);
+        enemy.vx = 0;
+        enemy.facing = -1;
         enemy.animTimer = rng.next() * 6;
         enemies.push(enemy);
       }
@@ -660,7 +643,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     ladders: [],
     pickups: [{ type: "crown", x: 600, y: 470, w: 28, h: 26, collected: false }],
     enemies: [
-      createSnowEnemy("blade", 320, slopes, 220, 425, stageIndex, false),
+      createSnowEnemy("bowman", 360, slopes, 220, 425, stageIndex, false),
       createSnowEnemy("bowman", 660, slopes, 500, 820, stageIndex, false)
     ]
   });
