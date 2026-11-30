@@ -36,6 +36,9 @@ const TREASURE_RELIC_DEFS = [
 
 const game = {
   state: "SELECT",
+  stageId: "001",
+  bookRingIndex: 0,
+  bookRingOffset: 0,
   debug: false,
   runSeed: 0,
   transitions: 0,
@@ -80,6 +83,48 @@ const hero = {
   stats: computeHunterStats(["blind"]),
   identity: { code: "1", ...FALLBACK_TRAITS_DATA.roster["1"] }
 };
+
+function isSnowStageActive(scr) {
+  const s = scr || game.activeScreen;
+  return Boolean((s && s.stageId === "002") || game.stageId === "002");
+}
+
+function sampleSlopeFloorY(scr, x) {
+  if (!scr || !Array.isArray(scr.slopes) || scr.slopes.length === 0) return null;
+  let bestY = null;
+  for (const sl of scr.slopes) {
+    if (x >= sl.x1 && x <= sl.x2 && sl.x2 > sl.x1) {
+      const t = (x - sl.x1) / (sl.x2 - sl.x1);
+      const y = sl.y1 + t * (sl.y2 - sl.y1);
+      if (bestY === null || y < bestY) bestY = y;
+    }
+  }
+  return bestY;
+}
+
+function getHeroFootSlopeInfo(scr) {
+  if (!scr || !Array.isArray(scr.slopes) || scr.slopes.length === 0) return null;
+  const cx = hero.x + hero.w * 0.5;
+  const probes = [cx, hero.x + 8, hero.x + hero.w - 8];
+  let highestY = null;
+  let activeSlope = null;
+
+  for (const px of probes) {
+    for (const sl of scr.slopes) {
+      if (px >= sl.x1 && px <= sl.x2 && sl.x2 > sl.x1) {
+        const t = (px - sl.x1) / (sl.x2 - sl.x1);
+        const y = sl.y1 + t * (sl.y2 - sl.y1);
+        if (highestY === null || y < highestY) {
+          highestY = y;
+          activeSlope = sl;
+        }
+      }
+    }
+  }
+  if (highestY === null) return null;
+  const grade = (activeSlope.y2 - activeSlope.y1) / Math.max(1, activeSlope.x2 - activeSlope.x1);
+  return { y: highestY, grade };
+}
 
 function rectsOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -130,6 +175,17 @@ function scatterTreasureRoomItems(scr) {
 
   addSurfaceSpots(scr.solids);
   addSurfaceSpots(scr.oneWay);
+
+  if (Array.isArray(scr.slopes)) {
+    for (const sl of scr.slopes) {
+      for (let cx = sl.x1 + 48; cx <= sl.x2 - 48; cx += 64) {
+        const sy = sampleSlopeFloorY(scr, cx);
+        if (sy !== null && cx > 175 && (!scr.exit || Math.abs(cx - scr.exit.x) > 54)) {
+          spots.push({ x: cx, surfaceY: Math.round(sy) });
+        }
+      }
+    }
+  }
 
   if (spots.length < 3) {
     const floorY = game.worldH - 34;
@@ -202,7 +258,6 @@ function updateCamera() {
   game.camY += (targetY - game.camY) * 0.16;
 }
 
-// Monsters remain passive until the player sees them on screen within normal vision range (even for Blind hunters)
 function hasPlayerSeenEnemy(e) {
   if (!e || !e.alive) return false;
   if (e.seenByPlayer) return true;
@@ -245,6 +300,10 @@ function canDropThroughOneWay(scr) {
     Math.abs(footY - s.y) <= 4
   );
   if (onSolid) return false;
+
+  const slopeInfo = getHeroFootSlopeInfo(scr);
+  if (slopeInfo && Math.abs(footY - slopeInfo.y) <= 5) return false;
+
   return scr.oneWay.some(p =>
     hero.x + hero.w > p.x &&
     hero.x < p.x + p.w &&
@@ -257,8 +316,8 @@ function stepHero(input, scr) {
   const WALK_SPEED = hero.stats.walkSpeed;
   const CLIMB_SPEED = hero.stats.climbSpeed;
   const JUMP_VEL = hero.stats.jumpVel;
+  const snowMode = isSnowStageActive(scr);
 
-  // Refill Super Cannon ammo to 2 rounds whenever entering a new room & scatter vault loot if in Treasure Room
   if (game._cannonRoomRef !== scr) {
     game._cannonRoomRef = scr;
     hero.hatMaxAmmo = CANNON_ROUNDS_PER_ROOM;
@@ -291,9 +350,14 @@ function stepHero(input, scr) {
         hero.asthma = 0;
         hero.asthmaPending = false;
       }
-      hero.vx = 0;
+      if (snowMode && hero.grounded) {
+        hero.vx *= Math.pow(0.001, DT);
+        if (Math.abs(hero.vx) < 5) hero.vx = 0;
+      } else {
+        hero.vx = 0;
+      }
       hero.vy = Math.min(hero.vy + GRAVITY * DT, 760);
-      resolveCollisions(scr, true);
+      resolveCollisions(scr, true, false);
       return;
     }
 
@@ -316,7 +380,7 @@ function stepHero(input, scr) {
   }
 
   const ladderGrabBox = { x: hero.x - 4, y: hero.y - 4, w: hero.w + 8, h: hero.h + 14 };
-  const ladder = scr.ladders.find(l => rectsOverlap(ladderGrabBox, l));
+  const ladder = (scr.ladders || []).find(l => rectsOverlap(ladderGrabBox, l));
 
   if (ladder && (input.wHeld || input.sHeld)) {
     hero.onLadder = true;
@@ -334,7 +398,35 @@ function stepHero(input, scr) {
   if (!hero.onLadder) {
     const moveDir = (input.dHeld ? 1 : 0) - (input.aHeld ? 1 : 0);
     if (hero.invulnTimer < 0.75) {
-      hero.vx = moveDir * WALK_SPEED;
+      if (!snowMode) {
+        // Stage 001: Crisp, immediate footing (unchanged)
+        hero.vx = moveDir * WALK_SPEED;
+      } else if (hero.grounded) {
+        // Stage 002: Slightly slippery packed snow with subtle slope momentum
+        const slopeInfo = getHeroFootSlopeInfo(scr);
+        const slopeGrade = slopeInfo ? slopeInfo.grade : 0;
+        const slopeAssist = moveDir !== 0 ? (1 + Math.max(-0.08, Math.min(0.12, moveDir * slopeGrade * 0.25))) : 1;
+        const targetVx = moveDir * WALK_SPEED * slopeAssist;
+
+        if (moveDir !== 0) {
+          const reversing = (hero.vx * moveDir) < -10;
+          const accelRate = reversing ? 11.5 : 14.5;
+          const blend = 1 - Math.exp(-accelRate * DT);
+          hero.vx += (targetVx - hero.vx) * blend;
+        } else {
+          // ~0.14s packed-snow slide deceleration (~22-30px skid)
+          hero.vx *= Math.exp(-8.2 * DT);
+          if (Math.abs(hero.vx) < 6) hero.vx = 0;
+        }
+      } else {
+        // Airborne control on Stage 002
+        if (moveDir !== 0) {
+          const airBlend = 1 - Math.exp(-10.0 * DT);
+          hero.vx += (moveDir * WALK_SPEED - hero.vx) * airBlend;
+        } else {
+          hero.vx *= Math.exp(-1.8 * DT);
+        }
+      }
     }
     hero.vy = Math.min(hero.vy + GRAVITY * DT, 760);
   } else if (!input.wHeld && !input.sHeld) {
@@ -343,6 +435,7 @@ function stepHero(input, scr) {
     hero.vx = moveDir * WALK_SPEED * 0.75;
   }
 
+  let jumpedThisTick = false;
   const onOneWayOnly = canDropThroughOneWay(scr);
   if (input.sHeld && onOneWayOnly) {
     hero.downHoldTimer += DT;
@@ -358,13 +451,16 @@ function stepHero(input, scr) {
   } else if (input.jumpPressed && hero.grounded && !hero.onLadder) {
     hero.grounded = false;
     hero.vy = JUMP_VEL;
+    jumpedThisTick = true;
     SFX.beep(320, 0.11, "square", 0.06, 540);
   }
 
-  resolveCollisions(scr, false);
+  resolveCollisions(scr, false, jumpedThisTick);
   hero.x = Math.max(0, Math.min(game.worldW - hero.w, hero.x));
 
-  if (hero.y > game.worldH + 40 && game.state === "PLAY") {
+  // Bottomless chasm / out-of-bounds fall triggers immediate GAMEOVER
+  const fallDeathLimit = snowMode ? (game.worldH + 22) : (game.worldH + 40);
+  if (hero.y > fallDeathLimit && game.state === "PLAY") {
     hero.hp = 0;
     game.state = "GAMEOVER";
     SFX.beep(110, 0.35, "sawtooth", 0.15, 45);
@@ -375,7 +471,7 @@ function stepHero(input, scr) {
   if (hero.traits.asthma && hero.asthmaPending && hero.grounded) {
     hero.asthmaPending = false;
     hero.asthmaStun = hero.stats.stunDurationSec;
-    hero.vx = 0;
+    if (!snowMode) hero.vx = 0;
     SFX.beep(180, 0.3, "sine", 0.09, 110);
     return;
   }
@@ -391,7 +487,7 @@ function stepHero(input, scr) {
     if (Math.abs(hero.vy) > 1) hero.animTimer += DT * 9;
   } else if (!hero.grounded) {
     hero.animState = "JUMP";
-  } else if (Math.abs(hero.vx) > 5) {
+  } else if (Math.abs(hero.vx) > 8) {
     hero.animState = "RUN";
     hero.animTimer += DT * 12;
   } else {
@@ -453,7 +549,6 @@ function stepHero(input, scr) {
     SFX.beep(440, 0.12, "triangle", 0.09, 680);
   }
 
-  // Super Cannon (頂帽大炮): Limited to 2 rounds per room, bouncing/rolling physics ball, explodes after 1.0s for 200 AoE damage
   if (input.hatPressed && hero.hasMissileHat && hero.hatAmmo > 0) {
     const dirX = Math.cos(hero.aimAngle);
     const dirY = Math.sin(hero.aimAngle);
@@ -478,8 +573,9 @@ function stepHero(input, scr) {
   }
 }
 
-function resolveCollisions(scr, stunned) {
+function resolveCollisions(scr, stunned, jumpedThisTick = false) {
   const onActiveLadder = hero.onLadder && hero.activeLadder;
+  const wasGrounded = hero.grounded && !jumpedThisTick && !hero.onLadder;
 
   hero.x += hero.vx * DT;
   for (const s of scr.solids) {
@@ -514,8 +610,26 @@ function resolveCollisions(scr, stunned) {
     }
   }
 
+  // Stage 002 Piecewise Slope Terrain Resolution
+  if (!hero.onLadder && Array.isArray(scr.slopes) && scr.slopes.length > 0) {
+    const slopeInfo = getHeroFootSlopeInfo(scr);
+    if (slopeInfo !== null) {
+      const curBottom = hero.y + hero.h;
+      if (hero.vy >= 0 && prevBottom <= slopeInfo.y + 15 && curBottom >= slopeInfo.y) {
+        hero.y = slopeInfo.y - hero.h;
+        hero.vy = 0;
+        hero.grounded = true;
+      } else if (wasGrounded && hero.vy >= 0 && slopeInfo.y >= curBottom && (slopeInfo.y - curBottom) <= 16) {
+        // Smooth downhill walk snapping without micro-hops
+        hero.y = slopeInfo.y - hero.h;
+        hero.vy = 0;
+        hero.grounded = true;
+      }
+    }
+  }
+
   if (!hero.onLadder && hero.vy >= 0 && (stunned || hero.dropThroughTimer <= 0)) {
-    for (const p of scr.oneWay) {
+    for (const p of (scr.oneWay || [])) {
       if (
         hero.x + hero.w > p.x &&
         hero.x < p.x + p.w &&
@@ -566,7 +680,7 @@ function detonateCannonBall(m, scr) {
     const closestY = Math.max(e.y, Math.min(m.y, e.y + e.h));
     const dist = Math.hypot(m.x - closestX, m.y - closestY);
     if (dist <= m.splashRadius) {
-      damageEnemy(e, m.damage, m.x, m.y);
+      damageEnemy(e, m.damage, m.x, m.y, true);
     }
   }
 }
@@ -606,14 +720,39 @@ function segmentHitsBox(x1, y1, x2, y2, box) {
   return { x: x1 + dx * t0, y: y1 + dy * t0, t: t0 };
 }
 
-// Swept check against solid horizontal floors and walls only (bullets pass through ladders and red one-way platforms)
+function segmentHitsSlope(x1, y1, x2, y2, sl) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const sx = sl.x2 - sl.x1;
+  const sy = sl.y2 - sl.y1;
+  const denom = dx * sy - dy * sx;
+  if (Math.abs(denom) < 1e-6) return null;
+
+  const qpx = sl.x1 - x1;
+  const qpy = sl.y1 - y1;
+  const t = (qpx * sy - qpy * sx) / denom;
+  const u = (qpx * dy - qpy * dx) / denom;
+  if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+    return { x: x1 + dx * t, y: y1 + dy * t, t };
+  }
+  return null;
+}
+
 function findSurfaceHit(scr, x1, y1, x2, y2) {
-  if (!scr || !scr.solids) return null;
+  if (!scr) return null;
   let best = null;
-  for (const s of scr.solids) {
+  for (const s of (scr.solids || [])) {
     const hit = segmentHitsBox(x1, y1, x2, y2, s);
     if (hit && (!best || hit.t < best.t)) {
       best = hit;
+    }
+  }
+  if (Array.isArray(scr.slopes)) {
+    for (const sl of scr.slopes) {
+      const hit = segmentHitsSlope(x1, y1, x2, y2, sl);
+      if (hit && (!best || hit.t < best.t)) {
+        best = hit;
+      }
     }
   }
   return best;
@@ -621,6 +760,7 @@ function findSurfaceHit(scr, x1, y1, x2, y2) {
 
 function stepProjectilesAndPickups(scr) {
   scatterTreasureRoomItems(scr);
+  const snowMode = isSnowStageActive(scr);
 
   for (const p of scr.pickups) {
     if (p.collected) continue;
@@ -672,16 +812,16 @@ function stepProjectilesAndPickups(scr) {
     if (hitSurface || b.y > game.worldH || b.x < 0 || b.x > game.worldW) {
       const fx = hitSurface ? hitSurface.x : b.x;
       const fy = hitSurface ? hitSurface.y : b.y;
-      spawnParticles(fx, fy, "#5c4033", 4, 80);
+      spawnParticles(fx, fy, snowMode ? "#bae6fd" : "#5c4033", 4, 80);
       game.bullets.splice(i, 1);
       continue;
     }
 
     let hitEnemy = false;
     for (const e of scr.enemies) {
-      if (!e.alive) continue;
+      if (!e.alive || e.fallingIntoChasm) continue;
       if (segmentHitsBox(prevX, prevY, b.x, b.y, e)) {
-        damageEnemy(e, b.damage, b.x, b.y);
+        damageEnemy(e, b.damage, b.x, b.y, false);
         if (typeof spawnBulletHitSparks === "function") {
           spawnBulletHitSparks(b.x, b.y);
         }
@@ -713,10 +853,10 @@ function stepProjectilesAndPickups(scr) {
 
     let hitEnemy = false;
     for (const e of scr.enemies) {
-      if (!e.alive) continue;
+      if (!e.alive || e.fallingIntoChasm) continue;
       if (bone.x >= e.x - 6 && bone.x <= e.x + e.w + 6 && bone.y >= e.y - 6 && bone.y <= e.y + e.h + 6) {
         const boneDmg = Math.max(1, Math.round(e.hp * 0.15));
-        damageEnemy(e, boneDmg, bone.x, bone.y);
+        damageEnemy(e, boneDmg, bone.x, bone.y, false);
         spawnParticles(bone.x, bone.y, "#fef08a", 12, 170);
         hitEnemy = true;
         break;
@@ -778,8 +918,15 @@ function stepProjectilesAndPickups(scr) {
       }
     }
 
+    if (m.vy >= 0 && Array.isArray(scr.slopes)) {
+      const slY = sampleSlopeFloorY(scr, m.x);
+      if (slY !== null && prevBottom <= slY + 14 && m.y + r >= slY) {
+        if (landedSurfaceY === null || slY < landedSurfaceY) landedSurfaceY = slY;
+      }
+    }
+
     if (m.vy >= 0) {
-      for (const p of scr.oneWay) {
+      for (const p of (scr.oneWay || [])) {
         if (m.x + r > p.x && m.x - r < p.x + p.w && prevBottom <= p.y + 10 && m.y + r >= p.y) {
           if (landedSurfaceY === null || p.y < landedSurfaceY) landedSurfaceY = p.y;
         }
@@ -807,7 +954,7 @@ function stepProjectilesAndPickups(scr) {
       }
     } else {
       for (const e of scr.enemies) {
-        if (!e.alive) continue;
+        if (!e.alive || e.fallingIntoChasm) continue;
         if (m.x + r > e.x && m.x - r < e.x + e.w && m.y + r > e.y && m.y - r < e.y + e.h) {
           const bounceDir = (m.x < e.x + e.w * 0.5) ? -1 : 1;
           m.vx = bounceDir * Math.max(120, Math.abs(m.vx) * 0.55);
@@ -870,9 +1017,22 @@ function hasGiantLineOfSight(scr, g) {
 }
 
 function snapEnemyToGround(scr, e) {
+  if (e.fallingIntoChasm) return;
   const footX = e.x + e.w * 0.5;
-  let bestFloorY = null;
 
+  if (Array.isArray(scr.slopes) && scr.slopes.length > 0) {
+    const slY = sampleSlopeFloorY(scr, footX);
+    if (slY !== null) {
+      e.y = slY - e.h;
+      return;
+    }
+    // No slope under foot -> enemy was knocked off ledge into a bottomless chasm!
+    e.fallingIntoChasm = true;
+    e.vy = 80;
+    return;
+  }
+
+  let bestFloorY = null;
   for (const s of scr.solids) {
     if (s.w > 36 && footX >= s.x && footX <= s.x + s.w) {
       if (s.y >= e.y + e.h - 24 && s.y <= e.y + e.h + 24) {
@@ -881,7 +1041,7 @@ function snapEnemyToGround(scr, e) {
     }
   }
   if (bestFloorY === null) {
-    for (const p of scr.oneWay) {
+    for (const p of (scr.oneWay || [])) {
       if (footX >= p.x && footX <= p.x + p.w) {
         if (p.y >= e.y + e.h - 20 && p.y <= e.y + e.h + 20) {
           if (bestFloorY === null || p.y < bestFloorY) bestFloorY = p.y;
@@ -894,14 +1054,21 @@ function snapEnemyToGround(scr, e) {
   }
 }
 
-function damageEnemy(enemy, dmg, hitX, hitY) {
+function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
   enemy.hp -= dmg;
   enemy.hurtTimer = 0.14;
-  enemy.seenByPlayer = true; // Taking damage alerts the enemy even from off-screen
+  enemy.seenByPlayer = true;
   spawnParticles(hitX, hitY, "#dc2626", 6, 120);
   SFX.beep(190, 0.07, "square", 0.07, 110);
 
   if (enemy.hp > 0) {
+    // Super Cannon blasts can knock non-boss enemies off snow ledges into chasms!
+    if (isCannonBlast && !enemy.isBoss && isSnowStageActive()) {
+      const pushDir = (enemy.x + enemy.w * 0.5) >= hitX ? 1 : -1;
+      enemy.knockVx = pushDir * 255;
+      enemy.knockTimer = 0.34;
+    }
+
     if (enemy.kind === "giant") {
       alertGiantAxeman(enemy);
     } else if (enemy.kind === "blade" || enemy.kind === "knifer") {
@@ -950,7 +1117,27 @@ function stepEnemies(scr) {
     if (!e.alive) continue;
     if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - DT);
 
-    // Gate all active/attacking AI until the player sees the monster on screen within normal vision range
+    // Handle enemy falling into bottomless chasm (Stage 002)
+    if (e.fallingIntoChasm) {
+      e.vy = (e.vy || 0) + 1280 * DT;
+      e.x += (e.knockVx || 0) * 0.4 * DT;
+      e.y += e.vy * DT;
+      if (e.y > game.worldH + 36) {
+        e.alive = false;
+        game.score += e.scoreValue || 250;
+        SFX.beep(130, 0.24, "sawtooth", 0.09, 48);
+      }
+      continue;
+    }
+
+    // Handle Super Cannon knockback displacement
+    if (e.knockTimer > 0) {
+      e.knockTimer = Math.max(0, e.knockTimer - DT);
+      e.x = Math.max(24, Math.min(game.worldW - 24 - e.w, e.x + (e.knockVx || 0) * DT));
+      snapEnemyToGround(scr, e);
+      continue;
+    }
+
     const playerSawEnemy = hasPlayerSeenEnemy(e);
 
     if (e.kind === "alien") {
@@ -1033,7 +1220,7 @@ function stepEnemies(scr) {
       const hx = hero.x + hero.w * 0.5;
       const dx = hx - ex;
       const dist = Math.abs(dx);
-      const sameFloor = Math.abs((hero.y + hero.h) - (e.y + e.h)) < 80;
+      const sameFloor = Math.abs((hero.y + hero.h) - (e.y + e.h)) < 96;
       const canSee = hasGiantLineOfSight(scr, e);
 
       if (canSee) {
@@ -1119,7 +1306,7 @@ function stepEnemies(scr) {
       const eCenterX = e.x + e.w * 0.5;
       const hCenterX = hero.x + hero.w * 0.5;
       const dx = hCenterX - eCenterX;
-      const sameFloor = Math.abs((hero.y + hero.h) - (e.y + e.h)) < 46;
+      const sameFloor = Math.abs((hero.y + hero.h) - (e.y + e.h)) < 72;
 
       if (sameFloor && Math.abs(dx) < (e.visionRange || 340)) {
         e.alerted = true;
@@ -1410,5 +1597,10 @@ function stepParticles() {
     const progress = 1 - Math.max(0, sw.life / sw.maxLife);
     sw.radius = 14 + (sw.maxRadius - 14) * progress;
     if (sw.life <= 0) game.shockwaves.splice(i, 1);
+  }
+  if (isSnowStageActive(game.activeScreen) && typeof SNOW_SYSTEM !== "undefined") {
+    const bgName = game.activeScreen?.bgTemplate || "bg001";
+    const wind = (bgName === "bg003" || bgName === "bg004") ? -18 : -6;
+    SNOW_SYSTEM.step(DT, game.worldW, game.worldH, wind);
   }
 }
