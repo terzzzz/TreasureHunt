@@ -451,6 +451,38 @@ function drawShinyCoinPickup(p, bob) {
   }
 }
 
+function drawEnemyStunStars(e) {
+  if (!e || !e.alive || (e.stunTimer || 0) <= 0) return;
+  const cx = e.x + e.w * 0.5;
+  const cy = e.y - 16;
+  const t = performance.now() * 0.009;
+  ctx.save();
+  ctx.fillStyle = "#fde047";
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 3; i++) {
+    const ang = t + (i * Math.PI * 2) / 3;
+    const sx = cx + Math.cos(ang) * 14;
+    const sy = cy + Math.sin(ang) * 4;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBowmanHpBar(e) {
+  if (!e || !e.alive) return;
+  const isStunned = (e.stunTimer || 0) > 0;
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(e.x, e.y - 10, e.w, 4);
+  ctx.fillStyle = isStunned
+    ? "#fde047"
+    : (e.aiState === "AIM" ? "#38bdf8" : (e.alerted ? "#dc2626" : "#64748b"));
+  ctx.fillRect(e.x, e.y - 10, e.w * Math.max(0, e.hp / Math.max(1, e.maxHp)), 4);
+}
+
 function drawScreenEntities(scr) {
   const renderer = getActiveStageRenderer(scr);
   const isDarkDungeon = renderer && typeof renderer.isDarkDungeon === "function"
@@ -533,6 +565,7 @@ function drawScreenEntities(scr) {
 
     // Allow active stage renderer (e.g. render002.js) to draw stage-exclusive monsters first
     if (renderer && typeof renderer.drawEnemy === "function" && renderer.drawEnemy(e, isDarkDungeon)) {
+      if (e.kind === "bowman") drawBowmanHpBar(e);
       continue;
     }
 
@@ -540,12 +573,56 @@ function drawScreenEntities(scr) {
     else if (e.kind === "blade") drawBladeEnemy(e);
     else if (e.kind === "knifer") drawKniferEnemy(e);
     else if (e.kind === "giant") drawAxeGiant(e);
+    else if (e.kind === "bowman") {
+      drawBowmanFallbackEnemy(e);
+      drawBowmanHpBar(e);
+    }
+
+    if ((e.stunTimer || 0) > 0 && e.kind !== "bowman") {
+      drawEnemyStunStars(e);
+    }
   }
 }
 
 // ============================================================================
 // SHARED ENEMY & HERO RENDERERS
 // ============================================================================
+function drawBowmanFallbackEnemy(e) {
+  const sheet = typeof EXTRA_SPRITES !== "undefined" ? EXTRA_SPRITES.bowman : null;
+  if (sheet && sheet.loaded && sheet.frames) {
+    const f = sheet.frames;
+    const isStunned = (e.stunTimer || 0) > 0;
+    const state = e.aiState || "IDLE";
+    let sprite = f.idle;
+    if (isStunned) sprite = f.stun || f.idle;
+    else if (state === "DRAW1") sprite = f.draw1 || f.idle;
+    else if (state === "DRAW2") sprite = f.draw2 || f.draw1 || f.idle;
+    else if (state === "AIM") sprite = f.aim || f.idle;
+    else if (state === "FIRE") sprite = f.fire || f.aim || f.idle;
+
+    if (sprite) {
+      const targetH = Math.round(e.h * (isStunned ? 1.03 : 1.08));
+      const drawW = Math.max(24, Math.round(targetH * (sprite.width / Math.max(1, sprite.height))));
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.translate(e.x + e.w * 0.5, e.y + e.h + 2);
+      if ((e.facing ?? -1) < 0) ctx.scale(-1, 1);
+      ctx.drawImage(sprite, -drawW * 0.5, -targetH, drawW, targetH);
+      ctx.restore();
+      if (isStunned) drawEnemyStunStars(e);
+      return;
+    }
+  }
+
+  ctx.save();
+  ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#78350f";
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 2;
+  ctx.fillRect(e.x + 4, e.y + 12, e.w - 8, e.h - 12);
+  ctx.strokeRect(e.x + 4, e.y + 12, e.w - 8, e.h - 12);
+  ctx.restore();
+}
+
 function drawAlienEnemy(e, isDarkDungeon = false) {
   ctx.save();
   ctx.translate(e.x + e.w / 2, e.y + e.h);
@@ -569,7 +646,7 @@ function drawAlienEnemy(e, isDarkDungeon = false) {
 
   ctx.fillStyle = "#1e293b";
   ctx.fillRect(e.x, e.y - 10, e.w, 4);
-  ctx.fillStyle = "#38bdf8";
+  ctx.fillStyle = (e.stunTimer || 0) > 0 ? "#fde047" : "#38bdf8";
   ctx.fillRect(e.x, e.y - 10, e.w * Math.max(0, e.hp / e.maxHp), 4);
 
   ctx.fillStyle = isDarkDungeon ? "#facc15" : "#0f172a";
@@ -586,10 +663,11 @@ function drawAlienEnemy(e, isDarkDungeon = false) {
 
 function drawBladeEnemy(e) {
   ctx.save();
-  const step = Math.floor(e.animTimer * (e.alerted ? 16 : 10));
-  const bobY = step % 2 === 0 ? -2.5 : 0;
+  const isStunned = (e.stunTimer || 0) > 0;
+  const step = isStunned ? 0 : Math.floor(e.animTimer * (e.alerted ? 16 : 10));
+  const bobY = isStunned ? 2 : (step % 2 === 0 ? -2.5 : 0);
   ctx.translate(e.x + e.w / 2, e.y + e.h + bobY);
-  ctx.scale(e.facing, 1);
+  ctx.scale(e.facing, isStunned ? 0.94 : 1);
 
   if (EXTRA_SPRITES.blade.loaded) {
     const src = EXTRA_SPRITES.blade.canvas || EXTRA_SPRITES.blade.img;
@@ -611,7 +689,7 @@ function drawBladeEnemy(e) {
     ctx.stroke();
   }
 
-  if (e.slashTimer > 0) {
+  if (e.slashTimer > 0 && !isStunned) {
     ctx.strokeStyle = "rgba(220, 38, 38, 0.88)";
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -622,13 +700,14 @@ function drawBladeEnemy(e) {
 
   ctx.fillStyle = "#1e293b";
   ctx.fillRect(e.x, e.y - 9, e.w, 4);
-  ctx.fillStyle = e.alerted ? "#dc2626" : "#64748b";
+  ctx.fillStyle = isStunned ? "#fde047" : (e.alerted ? "#dc2626" : "#64748b");
   ctx.fillRect(e.x, e.y - 9, e.w * Math.max(0, e.hp / e.maxHp), 4);
 }
 
 function drawKniferEnemy(e) {
-  const isDashing = e.aiState === "DASH_STAB";
-  const isWindup = e.aiState === "DASH_WINDUP";
+  const isStunned = (e.stunTimer || 0) > 0;
+  const isDashing = !isStunned && e.aiState === "DASH_STAB";
+  const isWindup = !isStunned && e.aiState === "DASH_WINDUP";
   const cleanSrc = getCleanKniferCanvas();
   const hasSprite = Boolean(cleanSrc);
 
@@ -653,10 +732,10 @@ function drawKniferEnemy(e) {
   }
 
   ctx.save();
-  const step = Math.floor(e.animTimer * (isDashing ? 20 : 11));
-  const bobY = isDashing || isWindup ? 0 : (step % 2 === 0 ? -2 : 0);
+  const step = isStunned ? 0 : Math.floor(e.animTimer * (isDashing ? 20 : 11));
+  const bobY = isStunned ? 2 : (isDashing || isWindup ? 0 : (step % 2 === 0 ? -2 : 0));
   ctx.translate(e.x + e.w / 2, e.y + e.h + bobY);
-  ctx.scale(e.facing || 1, isWindup ? 0.92 : 1.0);
+  ctx.scale(e.facing || 1, isStunned ? 0.92 : (isWindup ? 0.92 : 1.0));
   ctx.rotate(isDashing ? 0.16 : (isWindup ? -0.12 : 0));
 
   if (hasSprite) {
@@ -676,24 +755,27 @@ function drawKniferEnemy(e) {
   const barY = e.y + e.h - drawH - 7;
   ctx.fillStyle = "#1e293b";
   ctx.fillRect(e.x, barY, e.w, 4);
-  ctx.fillStyle = isDashing ? "#facc15" : (e.alerted ? "#f97316" : "#64748b");
+  ctx.fillStyle = isStunned ? "#fde047" : (isDashing ? "#facc15" : (e.alerted ? "#f97316" : "#64748b"));
   ctx.fillRect(e.x, barY, e.w * Math.max(0, e.hp / e.maxHp), 4);
 }
 
 function drawAxeGiant(g) {
   ctx.save();
-  const isCharging = g.aiState === "CHARGE_RUN";
-  const isWinding = g.aiState === "STAND_WINDUP" || g.aiState === "CHARGE_WINDUP";
-  const isSwinging = g.aiState === "STAND_STRIKE" || isCharging;
-  const step = Math.floor(g.animTimer * (isCharging ? 15 : 9));
+  const isStunned = (g.stunTimer || 0) > 0;
+  const isCharging = !isStunned && g.aiState === "CHARGE_RUN";
+  const isWinding = !isStunned && (g.aiState === "STAND_WINDUP" || g.aiState === "CHARGE_WINDUP");
+  const isSwinging = !isStunned && (g.aiState === "STAND_STRIKE" || isCharging);
+  const step = isStunned ? 0 : Math.floor(g.animTimer * (isCharging ? 15 : 9));
 
-  const bobY = (g.aiState === "PATROL" || g.aiState === "WALK" || g.aiState === "CHASE" || isCharging)
+  const bobY = !isStunned && (g.aiState === "PATROL" || g.aiState === "WALK" || g.aiState === "CHASE" || isCharging)
     ? (step % 2 === 0 ? -4 : 0)
-    : 0;
-  const tilt = isCharging ? 0.16 : (isWinding ? -0.16 : (g.aiState === "STAND_STRIKE" ? 0.14 : (step % 2 === 0 ? -0.04 : 0.04)));
+    : (isStunned ? 3 : 0);
+  const tilt = isStunned
+    ? -0.06
+    : (isCharging ? 0.16 : (isWinding ? -0.16 : (g.aiState === "STAND_STRIKE" ? 0.14 : (step % 2 === 0 ? -0.04 : 0.04))));
 
   ctx.translate(g.x + g.w / 2, g.y + g.h + bobY);
-  ctx.scale(g.facing, 1);
+  ctx.scale(g.facing, isStunned ? 0.95 : 1);
   ctx.rotate(tilt);
 
   if (EXTRA_SPRITES.giant.loaded) {
@@ -729,7 +811,7 @@ function drawAxeGiant(g) {
 
   ctx.fillStyle = "#1e293b";
   ctx.fillRect(g.x, g.y - 12, g.w, 6);
-  ctx.fillStyle = g.isBoss ? "#f59e0b" : (g.alerted ? "#dc2626" : "#64748b");
+  ctx.fillStyle = isStunned ? "#fde047" : (g.isBoss ? "#f59e0b" : (g.alerted ? "#dc2626" : "#64748b"));
   ctx.fillRect(g.x + 1, g.y - 11, (g.w - 2) * Math.max(0, g.hp / g.maxHp), 4);
 }
 
@@ -985,7 +1067,49 @@ function drawCannonBallSprite(m) {
   ctx.restore();
 }
 
+function drawFallbackEnemyArrow(proj) {
+  const arrowSprite =
+    typeof EXTRA_SPRITES !== "undefined" &&
+    EXTRA_SPRITES.bowman &&
+    EXTRA_SPRITES.bowman.loaded &&
+    EXTRA_SPRITES.bowman.frames
+      ? EXTRA_SPRITES.bowman.frames.arrow
+      : null;
+
+  const cx = proj.x + (proj.w || 28) * 0.5;
+  const cy = proj.y + (proj.h || 6) * 0.5;
+  const vx = proj.vx ?? -390;
+  const vy = proj.vy ?? 0;
+  const facing = vx < 0 ? -1 : 1;
+  const tilt = Math.atan2(vy, Math.abs(vx) || 1) * facing;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(cx, cy);
+  if (facing < 0) ctx.scale(-1, 1);
+  if (tilt) ctx.rotate(tilt);
+
+  if (arrowSprite) {
+    const drawW = 46;
+    const drawH = Math.max(8, Math.round(drawW * (arrowSprite.height / Math.max(1, arrowSprite.width))));
+    ctx.drawImage(arrowSprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+  } else {
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillRect(-16, -1.5, 28, 3);
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.moveTo(16, 0);
+    ctx.lineTo(10, -4);
+    ctx.lineTo(10, 4);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 function drawProjectilesAndAimMark() {
+  const renderer = getActiveStageRenderer(game.activeScreen);
+
   for (const b of game.bullets) {
     ctx.fillStyle = "#1c120c";
     ctx.beginPath();
@@ -1010,6 +1134,13 @@ function drawProjectilesAndAimMark() {
   }
 
   for (const m of game.missiles) drawCannonBallSprite(m);
+
+  for (const proj of (game.enemyProjectiles || [])) {
+    if (renderer && typeof renderer.drawProjectile === "function" && renderer.drawProjectile(proj)) {
+      continue;
+    }
+    drawFallbackEnemyArrow(proj);
+  }
 
   for (const sw of game.shockwaves) {
     const alpha = Math.max(0, sw.life / sw.maxLife);
