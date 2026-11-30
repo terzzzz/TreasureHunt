@@ -223,7 +223,6 @@ function startStageWithSelectedTraits() {
 function advanceToNextScreen() {
   const stageId = String(game.stageId || "001").padStart(3, "0");
 
-  // 1. Exiting Treasure Room completes the game ("CONGRATZ!")
   if (game.roomType === "TREASURE") {
     const diffBonus = setup.difficulty === "ULTIMATE" ? 6000 : (setup.difficulty === "HARD" ? 3000 : 1000);
     game.score += diffBonus;
@@ -238,7 +237,6 @@ function advanceToNextScreen() {
     return;
   }
 
-  // 2. Exiting Boss Chamber after defeating the Boss leads to the Treasure Room
   if (game.roomType === "BOSS" && game.bossDefeated) {
     game.state = "SCREEN_FADE";
     game.fadeTimer = 0.28;
@@ -251,14 +249,12 @@ function advanceToNextScreen() {
     return;
   }
 
-  // 3. Increment transition count (+2% compound monster attack per transition)
   game.transitions++;
   game.screenIdx = game.transitions;
   game.state = "SCREEN_FADE";
   game.fadeTimer = 0.24;
   SFX.beep(520, 0.14, "triangle", 0.08, 780);
 
-  // 4. Enter Boss Arena if player armed the Boss button after >= 10 transitions; otherwise next infinite room
   if (game.transitions >= 10 && game.bossArmed) {
     game.bossArmed = false;
     game.bossDefeated = false;
@@ -304,7 +300,6 @@ function returnToCharSelect() {
   SFX.syncBgm();
 }
 
-// Desktop HUD button clicks ([B] Boss toggle, [ESC] Char, [M] BGM, End-screen buttons)
 canvas.addEventListener("mousedown", (e) => {
   if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
   if (e.button !== 0 || game.state === "SELECT" || game.state === "BOOK_SELECT") return;
@@ -322,7 +317,6 @@ canvas.addEventListener("mousedown", (e) => {
   }
 }, true);
 
-// Keyboard shortcuts for Boss toggle ([B]), Quick Retry ([R]), and Global Ranking ([L])
 window.addEventListener("keydown", (e) => {
   if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
 
@@ -345,7 +339,6 @@ let lastTime = performance.now();
 let accumulator = 0;
 
 function updateTick() {
-  // Automatically enter the Exercise Book Ring Carousel right after the opening intro crawl finishes
   if (game.state === "SELECT" && typeof setup !== "undefined" && setup.showIntroScreen === false && !_introTransitionDone) {
     _introTransitionDone = true;
     game.state = "BOOK_SELECT";
@@ -424,7 +417,6 @@ function renderFrame() {
   if (!scr) return;
 
   const zoom = getActiveCamZoom();
-  const isSnow = isSnowStageActive(scr);
 
   ctx.save();
   if (game.shakeTimer > 0) {
@@ -435,18 +427,12 @@ function renderFrame() {
   ctx.scale(zoom, zoom);
   ctx.translate(-Math.round(game.camX), -Math.round(game.camY));
 
-  // 4-Layer Order: background -> snowing1 -> landscape + chars -> snowing2
-  drawStageBackgroundLayer(scr);
-  if (isSnow && typeof SNOW_SYSTEM !== "undefined") {
-    drawSnowLayer(SNOW_SYSTEM.layer1);
-  }
-  drawScreenLandscape(scr);
+  drawStageBack(scr);
+  drawStageLandscape(scr);
   drawScreenEntities(scr);
   drawHero();
   drawProjectilesAndAimMark();
-  if (isSnow && typeof SNOW_SYSTEM !== "undefined") {
-    drawSnowLayer(SNOW_SYSTEM.layer2);
-  }
+  drawStageFront(scr);
 
   ctx.restore();
   drawBlindSightMask();
