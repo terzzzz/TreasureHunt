@@ -1,6 +1,8 @@
 // js/main.js //
 "use strict";
 
+let _introTransitionDone = false;
+
 function loadScreenObject(scr) {
   game.activeScreen = scr;
   game.roomType = scr.roomType || "START";
@@ -33,6 +35,7 @@ function buildStartingScreen() {
 
   return {
     id: scrKey,
+    stageId: "001",
     roomType: "START",
     worldW: tpl.width || W,
     worldH: tpl.height || H,
@@ -65,6 +68,38 @@ function buildStartingScreen() {
       };
     })
   };
+}
+
+function configureStageAudioAndMeta(stageId) {
+  const id = String(stageId || "001").padStart(3, "0");
+  if (typeof stageManager === "undefined") return;
+
+  stageManager.stageId = id;
+  stageManager.stageFolder = `./Stages/${id}`;
+  if (!stageManager.data) stageManager.data = {};
+  stageManager.data.stageId = id;
+
+  if (id === "002") {
+    stageManager.data.stageName = "SNOW PEAK 雪山攀登";
+    stageManager.data.bgm = "music/music002.mp3";
+  } else {
+    stageManager.data.stageName = "INK RUINS 遺跡洞窟";
+    stageManager.data.bgm = "music/music001.mp3";
+  }
+
+  const targetSrc = typeof resolveStageBgmPath === "function"
+    ? resolveStageBgmPath(stageManager.stageFolder, stageManager.data.bgm)
+    : `./Stages/${id}/music/music${id}.mp3`;
+
+  const cleanRel = targetSrc.replace(/^\.\//, "");
+  if (!stageManager.bgmAudio || !stageManager.bgmAudio.src.endsWith(cleanRel)) {
+    if (stageManager.bgmAudio && !stageManager.bgmAudio.paused) {
+      stageManager.bgmAudio.pause();
+    }
+    stageManager.bgmAudio = typeof createStage001BgmAudio === "function"
+      ? createStage001BgmAudio(targetSrc)
+      : new Audio(targetSrc);
+  }
 }
 
 function getCurrentContextBoardKey() {
@@ -120,6 +155,10 @@ function drawScoreboardShortcutButton(targetList, x, y, w, h) {
 }
 
 function startNewRun() {
+  const stageId = String(game.stageId || "001").padStart(3, "0");
+  game.stageId = stageId;
+  configureStageAudioAndMeta(stageId);
+
   game.runSeed = (Date.now() ^ Math.floor(Math.random() * 0xFFFFFFFF)) >>> 0;
   game.transitions = 0;
   game.screenIdx = 0;
@@ -147,6 +186,8 @@ function startNewRun() {
     gunReloadTimer: 0,
     bones: 0,
     hasMissileHat: false,
+    hatAmmo: 0,
+    hatMaxAmmo: CANNON_ROUNDS_PER_ROOM,
     hatCooldown: 0,
     asthma: 0,
     asthmaStun: 0,
@@ -155,7 +196,13 @@ function startNewRun() {
     animTimer: 0
   });
 
-  loadScreenObject(buildStartingScreen());
+  if (stageId === "002" && typeof generateStage002Start === "function") {
+    if (typeof SNOW_SYSTEM !== "undefined") SNOW_SYSTEM.init(W, H);
+    loadScreenObject(generateStage002Start(game.runSeed));
+  } else {
+    loadScreenObject(buildStartingScreen());
+  }
+
   game.state = "PLAY";
   SFX.syncBgm();
 }
@@ -174,6 +221,8 @@ function startStageWithSelectedTraits() {
 }
 
 function advanceToNextScreen() {
+  const stageId = String(game.stageId || "001").padStart(3, "0");
+
   // 1. Exiting Treasure Room completes the game ("CONGRATZ!")
   if (game.roomType === "TREASURE") {
     const diffBonus = setup.difficulty === "ULTIMATE" ? 6000 : (setup.difficulty === "HARD" ? 3000 : 1000);
@@ -194,7 +243,11 @@ function advanceToNextScreen() {
     game.state = "SCREEN_FADE";
     game.fadeTimer = 0.28;
     SFX.beep(587, 0.2, "triangle", 0.1, 880);
-    loadScreenObject(generateTreasureScreen(game.transitions));
+    if (stageId === "002" && typeof generateStage002Vault === "function") {
+      loadScreenObject(generateStage002Vault());
+    } else {
+      loadScreenObject(generateTreasureScreen(game.transitions));
+    }
     return;
   }
 
@@ -209,9 +262,17 @@ function advanceToNextScreen() {
   if (game.transitions >= 10 && game.bossArmed) {
     game.bossArmed = false;
     game.bossDefeated = false;
-    loadScreenObject(generateBossScreen(game.transitions));
+    if (stageId === "002" && typeof generateStage002Boss === "function") {
+      loadScreenObject(generateStage002Boss(game.transitions));
+    } else {
+      loadScreenObject(generateBossScreen(game.transitions));
+    }
   } else {
-    loadScreenObject(generateProceduralScreen(game.runSeed, game.transitions));
+    if (stageId === "002" && typeof generateStage002Floor === "function") {
+      loadScreenObject(generateStage002Floor(game.runSeed, game.transitions));
+    } else {
+      loadScreenObject(generateProceduralScreen(game.runSeed, game.transitions));
+    }
   }
 }
 
@@ -246,7 +307,7 @@ function returnToCharSelect() {
 // Desktop HUD button clicks ([B] Boss toggle, [ESC] Char, [M] BGM, End-screen buttons)
 canvas.addEventListener("mousedown", (e) => {
   if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
-  if (e.button !== 0 || game.state === "SELECT") return;
+  if (e.button !== 0 || game.state === "SELECT" || game.state === "BOOK_SELECT") return;
   const rect = canvas.getBoundingClientRect();
   const cx = ((e.clientX - rect.left) / rect.width) * W;
   const cy = ((e.clientY - rect.top) / rect.height) * H;
@@ -284,6 +345,22 @@ let lastTime = performance.now();
 let accumulator = 0;
 
 function updateTick() {
+  // Automatically enter the Exercise Book Ring Carousel right after the opening intro crawl finishes
+  if (game.state === "SELECT" && typeof setup !== "undefined" && setup.showIntroScreen === false && !_introTransitionDone) {
+    _introTransitionDone = true;
+    game.state = "BOOK_SELECT";
+    game.bookRingOffset = 0;
+  }
+
+  if (game.state === "BOOK_SELECT") {
+    if (Math.abs(game.bookRingOffset || 0) > 0.002) {
+      game.bookRingOffset *= Math.exp(-15 * DT);
+    } else {
+      game.bookRingOffset = 0;
+    }
+    return;
+  }
+
   if (game.state === "SELECT") return;
   if (game.shakeTimer > 0) game.shakeTimer = Math.max(0, game.shakeTimer - DT);
 
@@ -329,6 +406,12 @@ function updateTick() {
 }
 
 function renderFrame() {
+  if (game.state === "BOOK_SELECT") {
+    drawBookSelectScreen();
+    drawScoreboardShortcutButton(setup.uiBoxes, W - 128, 12, 110, 26);
+    return;
+  }
+
   if (game.state === "SELECT") {
     drawSelectScreen();
     if (typeof setup !== "undefined" && setup.showIntroScreen === false) {
@@ -341,6 +424,7 @@ function renderFrame() {
   if (!scr) return;
 
   const zoom = getActiveCamZoom();
+  const isSnow = isSnowStageActive(scr);
 
   ctx.save();
   if (game.shakeTimer > 0) {
@@ -351,10 +435,18 @@ function renderFrame() {
   ctx.scale(zoom, zoom);
   ctx.translate(-Math.round(game.camX), -Math.round(game.camY));
 
-  drawActiveScreenBackground(scr);
+  // 4-Layer Order: background -> snowing1 -> landscape + chars -> snowing2
+  drawStageBackgroundLayer(scr);
+  if (isSnow && typeof SNOW_SYSTEM !== "undefined") {
+    drawSnowLayer(SNOW_SYSTEM.layer1);
+  }
+  drawScreenLandscape(scr);
   drawScreenEntities(scr);
   drawHero();
   drawProjectilesAndAimMark();
+  if (isSnow && typeof SNOW_SYSTEM !== "undefined") {
+    drawSnowLayer(SNOW_SYSTEM.layer2);
+  }
 
   ctx.restore();
   drawBlindSightMask();
