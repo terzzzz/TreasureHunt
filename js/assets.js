@@ -4,6 +4,8 @@
 const BGM_MASTER_VOLUME = 0.40; // 40% of actual volume for all game music
 const SFX_MASTER_GAIN = 2.0;    // +100% (2x) volume for all sound effects
 
+
+
 function loadKeyedSprite(src, keyBg = true, eraseOriginalGun = false) {
   const entry = { img: new Image(), canvas: null, loaded: false };
   entry.img.onload = () => {
@@ -630,6 +632,12 @@ const STAGE_002_BG_TEMPLATES = {
   bg003: loadImageWithExtFallback("./Stages/002/bg/bg003"),
   bg004: loadImageWithExtFallback("./Stages/002/bg/bg004")
 };
+
+const STAGE_002_PATH_SPRITE = loadBookCoverSprite([
+  "./Stages/002/path.png",
+  "./Stages/002/path.jpg",
+  "./Stages/002/path.jpeg"
+], "snow");
 
 // Exercise Book Catalog for the Horizontal Shifting Ring Menu (BOOK_SELECT)
 const STAGE_BOOKS = [
