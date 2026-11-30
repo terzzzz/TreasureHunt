@@ -28,7 +28,6 @@ const _coinsShineBuffer = (() => {
 
 const _stageCoinsCache = Object.create(null);
 
-
 function drawRedFlashSprite(src, dx, dy, dw, dh, alpha = 0.72) {
   const sw = src.naturalWidth || src.width;
   const sh = src.naturalHeight || src.height;
@@ -52,8 +51,11 @@ function drawRedFlashSprite(src, dx, dy, dw, dh, alpha = 0.72) {
   ctx.drawImage(_hitFlashBuffer.canvas, dx, dy, dw, dh);
 }
 
-
 function getCurrentStageFolderKey() {
+  if (typeof game !== "undefined" && game && game.stageId) {
+    const gStr = String(game.stageId).trim();
+    if (gStr !== "") return /^\d+$/.test(gStr) ? gStr.padStart(3, "0") : gStr;
+  }
   if (typeof stageManager !== "undefined" && stageManager) {
     const raw = stageManager.stageId
       || stageManager.currentStageId
@@ -97,7 +99,6 @@ function buildCleanCoinCanvas(rawSrc) {
     return maxC >= 222 && (maxC - minC) <= 28;
   };
 
-  // 1. Flood-fill from outer edges so gold highlights inside the coins stay intact
   const visited = new Uint8Array(sw * sh);
   const queue = new Int32Array(sw * sh);
   let head = 0;
@@ -133,7 +134,6 @@ function buildCleanCoinCanvas(rawSrc) {
     pushIfBg(x, y + 1);
   }
 
-  // 2. Defringe 1px JPEG white halo along outer coin rims
   const alphaCopy = new Uint8ClampedArray(sw * sh);
   for (let p = 0; p < sw * sh; p++) alphaCopy[p] = data[p * 4 + 3];
 
@@ -162,7 +162,6 @@ function buildCleanCoinCanvas(rawSrc) {
 
   wctx.putImageData(imgData, 0, 0);
 
-  // 3. Tightly crop around the coin pile
   let minX = sw;
   let minY = sh;
   let maxX = -1;
@@ -191,7 +190,6 @@ function buildCleanCoinCanvas(rawSrc) {
   return trimmed;
 }
 
-// Loads stage-specific Stages/<stageId>/coins.jpeg (e.g. Stages/001/coins.jpeg) and strips its white background
 function getStageCoinsCanvas() {
   const stageKey = getCurrentStageFolderKey();
   let entry = _stageCoinsCache[stageKey];
@@ -210,6 +208,9 @@ function getStageCoinsCanvas() {
     }
     candidates.push(`Stages/${stageKey}/coins.jpeg`);
     candidates.push(`stages/${stageKey}/coins.jpeg`);
+    if (stageKey !== "001") {
+      candidates.push("Stages/001/coins.jpeg");
+    }
 
     let idx = 0;
     const probeNext = () => {
@@ -233,7 +234,6 @@ function getStageCoinsCanvas() {
 
   return entry.status === "loaded" ? entry.cleanCanvas : null;
 }
-
 
 function drawFourPointSparkle(cx, cy, radius, alpha) {
   if (alpha <= 0.02 || radius <= 0.3) return;
@@ -269,7 +269,6 @@ function drawShinyCoinPickup(p, bob) {
   const stageKey = getCurrentStageFolderKey();
   const stageStatus = _stageCoinsCache[stageKey]?.status || "loading";
 
-  // If a later stage (002+) has no stage-specific coins.jpeg, fall back to the default crown sprite
   if (!cleanCoins && stageStatus === "missing") {
     if (typeof EXTRA_SPRITES !== "undefined" && EXTRA_SPRITES.crown && EXTRA_SPRITES.crown.loaded) {
       ctx.drawImage(EXTRA_SPRITES.crown, p.x, p.y + bob, p.w, p.h);
@@ -305,7 +304,6 @@ function drawShinyCoinPickup(p, bob) {
   const cx = drawX + drawW * 0.5;
   const cy = drawY + drawH * 0.52;
 
-  // 1. Pulsing golden aura & subtle rotating light beams behind the coins
   ctx.save();
   const glowR = Math.max(drawW, drawH) * (0.72 + pulse * 0.16);
   const aura = ctx.createRadialGradient(cx, cy, 2, cx, cy, glowR);
@@ -331,7 +329,6 @@ function drawShinyCoinPickup(p, bob) {
   }
   ctx.restore();
 
-  // 2. Coin pile sprite with periodic diagonal specular shine sweep clipped to the coins
   if (cleanCoins) {
     const bw = Math.max(1, drawW);
     const bh = Math.max(1, drawH);
@@ -348,7 +345,6 @@ function drawShinyCoinPickup(p, bob) {
     sctx.imageSmoothingQuality = "high";
     sctx.drawImage(cleanCoins, 0, 0, bw, bh);
 
-    // Sweep a glossy highlight across the coin faces every ~1.6s
     const sweepCycle = (t * 0.62) % 1.0;
     if (sweepCycle < 0.45) {
       const progress = sweepCycle / 0.45;
@@ -370,7 +366,6 @@ function drawShinyCoinPickup(p, bob) {
 
     ctx.drawImage(_coinsShineBuffer.canvas, drawX, drawY, bw, bh);
   } else {
-    // Fallback stacked gold coins if image is still loading
     const offsets = [
       { ox: -7, oy: 4 },
       { ox: 7, oy: 4 },
@@ -393,7 +388,6 @@ function drawShinyCoinPickup(p, bob) {
     }
   }
 
-  // 3. Staggered twinkling 4-point star glints on the coins
   const sparkSpots = [
     { rx: 0.48, ry: 0.22, speed: 3.1, offset: 0.0 },
     { rx: 0.22, ry: 0.56, speed: 2.7, offset: 1.9 },
@@ -412,7 +406,6 @@ function drawShinyCoinPickup(p, bob) {
     }
   }
 
-  // 4. Tiny rising golden shimmer motes
   for (let m = 0; m < 2; m++) {
     const motePhase = (t * 0.95 + m * 0.5) % 1.0;
     const mx = cx + (m === 0 ? -drawW * 0.24 : drawW * 0.24) + Math.sin(t * 4 + m) * 2.5;
@@ -422,7 +415,6 @@ function drawShinyCoinPickup(p, bob) {
   }
 }
 
-// Automatically strips white background halo & the baked-in stone floor pedestal beneath the Knifer's boots
 function getCleanKniferCanvas() {
   if (typeof EXTRA_SPRITES === "undefined" || !EXTRA_SPRITES.knifer || !EXTRA_SPRITES.knifer.loaded) {
     return null;
@@ -468,7 +460,6 @@ function getCleanKniferCanvas() {
     return maxC >= 210 && (maxC - minC) <= 26;
   };
 
-  // 1. Flood-fill from image edges to clear any remaining light background pixels
   const visited = new Uint8Array(sw * sh);
   const queue = new Int32Array(sw * sh);
   let head = 0;
@@ -504,7 +495,6 @@ function getCleanKniferCanvas() {
     pushIfBg(x, y + 1);
   }
 
-  // 2. Defringe 1px white outline halo around the silhouette
   const alphaCopy = new Uint8ClampedArray(sw * sh);
   for (let p = 0; p < sw * sh; p++) alphaCopy[p] = data[p * 4 + 3];
 
@@ -531,7 +521,6 @@ function getCleanKniferCanvas() {
     }
   }
 
-  // 3. Find initial non-transparent bounds
   let topY = sh;
   let botY = -1;
   let leftX = sw;
@@ -547,7 +536,6 @@ function getCleanKniferCanvas() {
     }
   }
 
-  // 4. Detect and remove the horizontal stone floor slab at the bottom of the sprite
   if (botY > topY + 12) {
     const contentH = botY - topY + 1;
     const scanStart = Math.max(topY + Math.floor(contentH * 0.70), botY - Math.ceil(contentH * 0.28));
@@ -622,7 +610,6 @@ function getCleanKniferCanvas() {
 
   wctx.putImageData(imgData, 0, 0);
 
-  // 5. Recompute final tight bounding box so boots rest cleanly at y = finalH
   let fMinX = sw;
   let fMinY = sh;
   let fMaxX = -1;
@@ -719,6 +706,19 @@ function getDeviceDateTimeStrings() {
 
 function resolveScreenBackgroundImage(scr) {
   if (!scr) return null;
+
+  // Stage 002 ("SNOW PEAK") mountain background templates
+  if ((scr.stageId === "002" || game.stageId === "002") && typeof STAGE_002_BG_TEMPLATES !== "undefined") {
+    const tplKey = scr.bgTemplate || "bg001";
+    const tplImg = STAGE_002_BG_TEMPLATES[tplKey] || STAGE_002_BG_TEMPLATES.bg001;
+    if (tplImg && tplImg.loaded) return tplImg;
+    for (const img of Object.values(STAGE_002_BG_TEMPLATES)) {
+      if (img && img.loaded) return img;
+    }
+    return null;
+  }
+
+  // Stage 001 ("INK RUINS") background resolution (unchanged)
   if (typeof stageManager !== "undefined" && stageManager.bgImages) {
     const byId = stageManager.bgImages[scr.id];
     if (byId && byId.loaded) return byId;
@@ -739,13 +739,15 @@ function resolveScreenBackgroundImage(scr) {
   return null;
 }
 
-function drawNotebookHeaderOverlay(isDarkDungeon = false) {
+function drawNotebookHeaderOverlay(isDarkDungeon = false, isSnow = false) {
   const { dateStr, timeStr } = getDeviceDateTimeStrings();
-  const stageTitle = (typeof stageManager !== "undefined" && stageManager.data && stageManager.data.stageName)
-    ? String(stageManager.data.stageName).toUpperCase()
-    : "RUIN CAVE 遺跡洞窟";
+  const stageTitle = isSnow
+    ? "SNOW PEAK 雪山攀登 雪山クライム"
+    : ((typeof stageManager !== "undefined" && stageManager.data && stageManager.data.stageName)
+      ? String(stageManager.data.stageName).toUpperCase()
+      : "INK RUINS 遺跡洞窟");
   const floorLabel = game.roomType === "BOSS"
-    ? "BOSS CHAMBER 首領殿堂 ボス部屋"
+    ? (isSnow ? "SUMMIT BOSS 山頂首領 山頂ボス" : "BOSS CHAMBER 首領殿堂 ボス部屋")
     : (game.roomType === "TREASURE"
       ? "TREASURE VAULT 寶物庫 宝物庫"
       : (game.transitions === 0
@@ -755,61 +757,72 @@ function drawNotebookHeaderOverlay(isDarkDungeon = false) {
 
   ctx.save();
   if (isDarkDungeon) {
-    ctx.fillStyle = "rgba(15, 23, 42, 0.55)";
+    ctx.fillStyle = isSnow ? "rgba(15, 23, 42, 0.62)" : "rgba(15, 23, 42, 0.55)";
     ctx.fillRect(24, 30, W - 48, 22);
-    ctx.strokeStyle = "rgba(250, 204, 21, 0.35)";
+    ctx.strokeStyle = isSnow ? "rgba(125, 211, 252, 0.45)" : "rgba(250, 204, 21, 0.35)";
     ctx.lineWidth = 1;
     ctx.strokeRect(24, 30, W - 48, 22);
   }
 
-  ctx.fillStyle = isDarkDungeon ? "rgba(226, 232, 240, 0.90)" : "rgba(45, 55, 72, 0.88)";
+  ctx.fillStyle = isDarkDungeon ? "rgba(226, 232, 240, 0.92)" : "rgba(45, 55, 72, 0.88)";
   ctx.font = "bold 11px sans-serif";
 
   ctx.textAlign = "left";
   ctx.fillText(`DATE 日付: ${dateStr}`, 34, 45);
 
   ctx.textAlign = "center";
-  ctx.fillStyle = isDarkDungeon ? "#facc15" : "#1e293b";
+  ctx.fillStyle = isDarkDungeon ? (isSnow ? "#7dd3fc" : "#facc15") : "#1e293b";
   ctx.font = "bold 12px sans-serif";
   ctx.fillText(roomTag, HALF_W, 45);
 
   ctx.textAlign = "right";
-  ctx.fillStyle = isDarkDungeon ? "rgba(226, 232, 240, 0.90)" : "rgba(45, 55, 72, 0.88)";
+  ctx.fillStyle = isDarkDungeon ? "rgba(226, 232, 240, 0.92)" : "rgba(45, 55, 72, 0.88)";
   ctx.font = "bold 11px sans-serif";
   ctx.fillText(`TIME 時刻: ${timeStr}`, W - 34, 45);
   ctx.restore();
 }
 
-function drawActiveScreenBackground(scr) {
+// Layer 1: Background image + open notebook paper lines & header
+function drawStageBackgroundLayer(scr) {
+  const isSnow = Boolean((scr && scr.stageId === "002") || game.stageId === "002");
   const customBg = resolveScreenBackgroundImage(scr);
-  const isDarkDungeon = Boolean(customBg);
+  const isDarkDungeon = Boolean(customBg || isSnow);
 
-  // 1. Open cream notebook spread
   const grad = ctx.createLinearGradient(0, 0, W, 0);
-  grad.addColorStop(0.00, "#ede7d8");
-  grad.addColorStop(0.47, "#f7f4eb");
-  grad.addColorStop(0.50, "#d8d0be");
-  grad.addColorStop(0.53, "#f7f4eb");
-  grad.addColorStop(1.00, "#ede7d8");
+  if (isSnow && !customBg) {
+    grad.addColorStop(0.00, "#0f172a");
+    grad.addColorStop(0.50, "#1e3a5f");
+    grad.addColorStop(1.00, "#0f172a");
+  } else {
+    grad.addColorStop(0.00, "#ede7d8");
+    grad.addColorStop(0.47, "#f7f4eb");
+    grad.addColorStop(0.50, "#d8d0be");
+    grad.addColorStop(0.53, "#f7f4eb");
+    grad.addColorStop(1.00, "#ede7d8");
+  }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
-  // 2. Dungeon background template overlay
   if (customBg) {
     ctx.save();
-    ctx.globalAlpha = 0.68;
+    ctx.globalAlpha = isSnow ? 0.86 : 0.68;
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(customBg, 0, 0, game.worldW, game.worldH);
     ctx.imageSmoothingEnabled = true;
 
-    const flicker = 0.04 + Math.sin(game.elapsedTime * 7.5) * 0.02;
-    ctx.globalAlpha = 1.0;
-    ctx.fillStyle = `rgba(251, 146, 60, ${flicker})`;
-    ctx.fillRect(0, 0, game.worldW, game.worldH);
+    if (!isSnow) {
+      const flicker = 0.04 + Math.sin(game.elapsedTime * 7.5) * 0.02;
+      ctx.globalAlpha = 1.0;
+      ctx.fillStyle = `rgba(251, 146, 60, ${flicker})`;
+      ctx.fillRect(0, 0, game.worldW, game.worldH);
+    } else {
+      ctx.globalAlpha = 1.0;
+      ctx.fillStyle = "rgba(186, 230, 253, 0.06)";
+      ctx.fillRect(0, 0, game.worldW, game.worldH);
+    }
     ctx.restore();
   }
 
-  // 3. Notebook ruled lines, margin lines & spine crease
   drawRuledPage(0, 0, scr.pageLeft, true, isDarkDungeon);
   drawRuledPage(HALF_W, 0, scr.pageRight, false, isDarkDungeon);
 
@@ -822,15 +835,117 @@ function drawActiveScreenBackground(scr) {
   ctx.stroke();
   ctx.restore();
 
-  drawNotebookHeaderOverlay(isDarkDungeon);
+  drawNotebookHeaderOverlay(isDarkDungeon, isSnow);
+}
+
+// Layer 2 & Layer 4: Snowfall particle pools (snowing1 behind terrain, snowing2 in front of chars)
+function drawSnowLayer(pool) {
+  if (!Array.isArray(pool) || pool.length === 0) return;
+  ctx.save();
+  for (const f of pool) {
+    ctx.globalAlpha = f.alpha ?? 0.7;
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Layer 3a: Stage landscape (slopes, chasms, warning stakes, walls, platforms, ladders)
+function drawScreenLandscape(scr) {
+  const isSnow = Boolean((scr && scr.stageId === "002") || game.stageId === "002");
+  const isDarkDungeon = Boolean(resolveScreenBackgroundImage(scr) || isSnow);
+
+  // Stage 002 Snow Mountain Slopes, Chasms & Cliff Stakes
+  if (isSnow && Array.isArray(scr.slopes)) {
+    // Bottomless chasm abyss markers along bottom edge
+    if (Array.isArray(scr.chasms)) {
+      for (const ch of scr.chasms) {
+        const abyssGrad = ctx.createLinearGradient(0, game.worldH - 72, 0, game.worldH);
+        abyssGrad.addColorStop(0, "rgba(2, 6, 23, 0)");
+        abyssGrad.addColorStop(1, "rgba(2, 6, 23, 0.88)");
+        ctx.fillStyle = abyssGrad;
+        ctx.fillRect(ch.x1, game.worldH - 72, ch.x2 - ch.x1, 72);
+      }
+    }
+
+    // Sloped snow-covered mountain ledges
+    for (const sl of scr.slopes) {
+      const botY = game.worldH + 20;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(sl.x1, sl.y1);
+      ctx.lineTo(sl.x2, sl.y2);
+      ctx.lineTo(sl.x2, botY);
+      ctx.lineTo(sl.x1, botY);
+      ctx.closePath();
+
+      const rockGrad = ctx.createLinearGradient(0, Math.min(sl.y1, sl.y2), 0, botY);
+      rockGrad.addColorStop(0.0, "#334155");
+      rockGrad.addColorStop(0.18, "#1e293b");
+      rockGrad.addColorStop(1.0, "#0f172a");
+      ctx.fillStyle = rockGrad;
+      ctx.fill();
+
+      // Thick packed-snow crust along the top slope surface
+      ctx.beginPath();
+      ctx.moveTo(sl.x1, sl.y1);
+      ctx.lineTo(sl.x2, sl.y2);
+      ctx.lineTo(sl.x2, sl.y2 + 12);
+      ctx.lineTo(sl.x1, sl.y1 + 12);
+      ctx.closePath();
+      ctx.fillStyle = "#f8fafc";
+      ctx.fill();
+
+      // Ice-blue shaded sub-crust
+      ctx.strokeStyle = "#7dd3fc";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(sl.x1, sl.y1 + 11);
+      ctx.lineTo(sl.x2, sl.y2 + 11);
+      ctx.stroke();
+
+      // Ink contour line on snow top & vertical cliff sides
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(sl.x1, botY);
+      ctx.lineTo(sl.x1, sl.y1);
+      ctx.lineTo(sl.x2, sl.y2);
+      ctx.lineTo(sl.x2, botY);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Red-and-white wooden cliff warning stakes near chasm lips (visible inside Blind sight ring)
+    if (Array.isArray(scr.cliffStakes)) {
+      for (const st of scr.cliffStakes) {
+        ctx.save();
+        ctx.fillStyle = "#78350f";
+        ctx.fillRect(st.x - 2, st.y - 22, 4, 22);
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(st.x - 3, st.y - 22, 6, 5);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(st.x - 3, st.y - 17, 6, 4);
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(st.x - 3, st.y - 13, 6, 4);
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(st.x - 3, st.y - 22, 6, 13);
+        ctx.restore();
+      }
+    }
+  }
 
   // Platforms & boundary walls
   for (const s of scr.solids) {
     if (isDarkDungeon) {
-      ctx.fillStyle = s.hatched ? "#1c1917" : "#44403c";
+      ctx.fillStyle = s.hatched ? "#1c1917" : (isSnow ? "#1e293b" : "#44403c");
       ctx.fillRect(s.x, s.y, s.w, s.h);
 
-      ctx.fillStyle = s.hatched ? "#57534e" : "#a8a29e";
+      ctx.fillStyle = s.hatched ? "#57534e" : (isSnow ? "#bae6fd" : "#a8a29e");
       ctx.fillRect(s.x, s.y, s.w, 3);
 
       ctx.strokeStyle = "#0c0a09";
@@ -872,16 +987,26 @@ function drawActiveScreenBackground(scr) {
     }
   }
 
-  // Red one-way drop-through hatches
-  for (const p of scr.oneWay) {
-    ctx.fillStyle = isDarkDungeon ? "#f87171" : "#dc2626";
-    ctx.fillRect(p.x, p.y, p.w, 4);
-    ctx.fillStyle = isDarkDungeon ? "#b91c1c" : "#dc2626";
-    ctx.fillRect(p.x, p.y + 7, p.w, 2.5);
+  // One-way drop-through platforms (ice-blue on Stage 002, red on Stage 001)
+  for (const p of (scr.oneWay || [])) {
+    if (isSnow) {
+      ctx.fillStyle = "#e0f2fe";
+      ctx.fillRect(p.x, p.y, p.w, 5);
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(p.x, p.y + 5, p.w, 4);
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(p.x, p.y, p.w, 9);
+    } else {
+      ctx.fillStyle = isDarkDungeon ? "#f87171" : "#dc2626";
+      ctx.fillRect(p.x, p.y, p.w, 4);
+      ctx.fillStyle = isDarkDungeon ? "#b91c1c" : "#dc2626";
+      ctx.fillRect(p.x, p.y + 7, p.w, 2.5);
+    }
   }
 
   // Ladders
-  for (const l of scr.ladders) {
+  for (const l of (scr.ladders || [])) {
     if (isDarkDungeon) {
       ctx.strokeStyle = "#0c0a09";
       ctx.lineWidth = 5;
@@ -925,6 +1050,11 @@ function drawActiveScreenBackground(scr) {
   }
 }
 
+function drawActiveScreenBackground(scr) {
+  drawStageBackgroundLayer(scr);
+  drawScreenLandscape(scr);
+}
+
 function drawRuledPage(px, py, pageNum, isLeft, isDarkDungeon = false) {
   const padX = 28;
   const headerY = py + 52;
@@ -961,7 +1091,7 @@ function drawSubtleExitMark(scr) {
   const exit = scr.exit;
   if (!exit) return;
 
-  const isDarkDungeon = Boolean(resolveScreenBackgroundImage(scr));
+  const isDarkDungeon = Boolean(resolveScreenBackgroundImage(scr) || scr.stageId === "002");
   const isLocked = Boolean(exit.lockedUntilBossDead && !game.bossDefeated);
   if (isLocked) {
     ctx.save();
@@ -1041,7 +1171,7 @@ function drawSubtleExitMark(scr) {
 }
 
 function drawScreenEntities(scr) {
-  const isDarkDungeon = Boolean(resolveScreenBackgroundImage(scr));
+  const isDarkDungeon = Boolean(resolveScreenBackgroundImage(scr) || scr.stageId === "002");
   if (scr.exit) {
     drawSubtleExitMark(scr);
   }
@@ -1224,7 +1354,6 @@ function drawKniferEnemy(e) {
   const cleanSrc = getCleanKniferCanvas();
   const hasSprite = Boolean(cleanSrc);
 
-  // Preserve exact natural aspect ratio of the floor-removed sprite so he never looks stretched/squished
   let drawW = e.w * 1.15;
   let drawH = Math.max(e.h, 54);
   if (hasSprite) {
@@ -2082,6 +2211,273 @@ function drawHUD() {
   }
 }
 
+// ============================================================================
+// EXERCISE BOOK HORIZONTAL SHIFTING RING CAROUSEL (BOOK_SELECT)
+// ============================================================================
+function drawProceduralExerciseBookCover(book, x, y, w, h) {
+  const isBrown = book.id === "002" || book.cover?.fallbackTheme === "brown";
+
+  ctx.save();
+  // Cover background (Classic HK Pink vs Brown Kraft Exercise Book)
+  ctx.fillStyle = isBrown ? "#b08456" : "#f48fb1";
+  ctx.fillRect(x, y, w, h);
+
+  // Left binding spine tape
+  ctx.fillStyle = isBrown ? "#5d4037" : "#ad1457";
+  ctx.fillRect(x, y, Math.max(10, w * 0.08), h);
+
+  if (isBrown) {
+    // Classic brown exercise book red horizontal bars
+    ctx.fillStyle = "#b91c1c";
+    ctx.fillRect(x + w * 0.08, y + h * 0.12, w * 0.92, Math.max(4, h * 0.025));
+    ctx.fillRect(x + w * 0.08, y + h * 0.85, w * 0.92, Math.max(4, h * 0.025));
+  } else {
+    // Classic pink exercise book decorative double border
+    ctx.strokeStyle = "#880e4f";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + w * 0.13, y + h * 0.07, w * 0.80, h * 0.86);
+  }
+
+  // Traditional white student label box (校名 / 姓名 / 班別)
+  const boxX = x + w * 0.24;
+  const boxY = y + h * 0.22;
+  const boxW = w * 0.60;
+  const boxH = h * 0.54;
+  ctx.fillStyle = "#fffdf9";
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+  ctx.strokeStyle = isBrown ? "#991b1b" : "#880e4f";
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+  // Inner ruled lines inside the label box
+  ctx.beginPath();
+  for (let i = 1; i <= 3; i++) {
+    const ly = boxY + (boxH * i) / 4;
+    ctx.moveTo(boxX + 6, ly);
+    ctx.lineTo(boxX + boxW - 6, ly);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = isBrown ? "#7f1d1d" : "#880e4f";
+  ctx.font = `bold ${Math.max(11, Math.round(w * 0.09))}px sans-serif`;
+  ctx.textAlign = "center";
+  ctx.fillText(book.bookNo, boxX + boxW * 0.5, boxY + boxH * 0.20);
+  ctx.fillText(book.titleZh, boxX + boxW * 0.5, boxY + boxH * 0.45);
+  ctx.font = `bold ${Math.max(9, Math.round(w * 0.065))}px sans-serif`;
+  ctx.fillText(book.titleEn, boxX + boxW * 0.5, boxY + boxH * 0.68);
+  ctx.fillText("作業簿", boxX + boxW * 0.5, boxY + boxH * 0.91);
+  ctx.restore();
+}
+
+function drawBookSelectScreen() {
+  setup.uiBoxes.length = 0;
+  drawActiveScreenBackground(STAGE_001_DEFAULT.screens[0]);
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+  ctx.fillRect(28, 16, W - 56, H - 32);
+  ctx.strokeStyle = "#facc15";
+  ctx.lineWidth = 2.2;
+  ctx.strokeRect(28, 16, W - 56, H - 32);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#facc15";
+  ctx.font = "bold 22px sans-serif";
+  const headerTitle = "SELECT EXERCISE BOOK  |  選擇作業簿  |  練習帳を選択";
+  ctx.fillText(headerTitle, HALF_W, 50);
+
+  if (typeof drawGameBadge === "function") {
+    const halfTitleW = ctx.measureText(headerTitle).width * 0.5;
+    drawGameBadge(HALF_W - halfTitleW - 30, 46, 40, 0.95);
+  }
+
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "12px sans-serif";
+  ctx.fillText(
+    "◀ / ▶ or A / D: Slide Books 切換作業簿   •   Click Cover or [ENTER]: Open Book 開啟作業簿",
+    HALF_W,
+    74
+  );
+
+  const books = (typeof STAGE_BOOKS !== "undefined" && STAGE_BOOKS.length > 0) ? STAGE_BOOKS : [];
+  const total = books.length;
+  if (total === 0) return;
+
+  const activeIdx = ((game.bookRingIndex % total) + total) % total;
+  const slideShiftPx = (game.bookRingOffset || 0) * 290;
+
+  // Render Left Wing (-1), Right Wing (+1), and Center Active (0) books in wrap-around ring order
+  const slots = [
+    { rel: -1, scale: 0.68, xOffset: -305, alpha: 0.62 },
+    { rel:  1, scale: 0.68, xOffset:  305, alpha: 0.62 },
+    { rel:  0, scale: 1.00, xOffset:    0, alpha: 1.00 }
+  ];
+
+  const baseBookW = 216;
+  const baseBookH = 292;
+  const centerY = 278;
+
+  for (const slot of slots) {
+    const idx = (activeIdx + slot.rel + total) % total;
+    const book = books[idx];
+    const isCenter = slot.rel === 0;
+
+    const bw = Math.round(baseBookW * slot.scale);
+    const bh = Math.round(baseBookH * slot.scale);
+    const cx = Math.round(HALF_W + slot.xOffset + slideShiftPx * (isCenter ? 1.0 : 0.72));
+    const bx = Math.round(cx - bw * 0.5);
+    const by = Math.round(centerY - bh * 0.5);
+
+    ctx.save();
+    ctx.globalAlpha = slot.alpha;
+
+    // Book drop shadow
+    ctx.fillStyle = "rgba(2, 6, 23, 0.65)";
+    ctx.fillRect(bx + 8, by + 10, bw, bh);
+
+    // Draw cleaned cover image if loaded, otherwise procedural HK exercise book cover
+    const coverEntry = book.cover;
+    const coverSrc = coverEntry && coverEntry.loaded ? (coverEntry.canvas || coverEntry.img) : null;
+    if (coverSrc) {
+      const sw = coverSrc.naturalWidth || coverSrc.width || bw;
+      const sh = coverSrc.naturalHeight || coverSrc.height || bh;
+      const aspect = sw / Math.max(1, sh);
+      let drawW = bw;
+      let drawH = bh;
+      if (aspect > bw / bh) {
+        drawH = Math.round(bw / aspect);
+      } else {
+        drawW = Math.round(bh * aspect);
+      }
+      const dx = Math.round(cx - drawW * 0.5);
+      const dy = Math.round(centerY - drawH * 0.5);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(coverSrc, dx, dy, drawW, drawH);
+    } else {
+      drawProceduralExerciseBookCover(book, bx, by, bw, bh);
+    }
+
+    // Highlight frame around center active book
+    ctx.strokeStyle = isCenter ? "#facc15" : "rgba(148, 163, 184, 0.55)";
+    ctx.lineWidth = isCenter ? 3.5 : 1.5;
+    ctx.strokeRect(bx - 2, by - 2, bw + 4, bh + 4);
+    ctx.restore();
+
+    // Label below side wing books
+    if (!isCenter) {
+      ctx.save();
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${book.bookNo}: ${book.titleZh}`, cx, by + bh + 22);
+      ctx.restore();
+
+      setup.uiBoxes.push({
+        x: bx - 8,
+        y: by - 8,
+        w: bw + 16,
+        h: bh + 36,
+        onClick: () => shiftBookRing(slot.rel)
+      });
+    } else {
+      // Center book details card + primary start button
+      const infoY = by + bh + 18;
+      ctx.save();
+      ctx.textAlign = "center";
+
+      ctx.fillStyle = book.themeColor || "#facc15";
+      ctx.font = "bold 13px monospace";
+      ctx.fillText(`★ ${book.bookNo} ★`, HALF_W, infoY + 8);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 21px sans-serif";
+      ctx.fillText(`${book.titleEn}  |  ${book.titleZh}  |  ${book.titleJp}`, HALF_W, infoY + 34);
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(book.subtitle, HALF_W, infoY + 56);
+      ctx.restore();
+
+      // Clicking the center book opens it
+      setup.uiBoxes.push({
+        x: bx - 6,
+        y: by - 6,
+        w: bw + 12,
+        h: bh + 12,
+        onClick: () => confirmBookSelection(activeIdx)
+      });
+
+      // Primary Open Book CTA button at bottom
+      const openW = 460;
+      const openH = 46;
+      const openX = Math.round(HALF_W - openW * 0.5);
+      const openY = H - 82;
+
+      ctx.save();
+      ctx.fillStyle = "#16a34a";
+      ctx.fillRect(openX, openY, openW, openH);
+      ctx.strokeStyle = "#86efac";
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(openX, openY, openW, openH);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 16px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        `OPEN ${book.bookNo}  |  開啟作業簿  |  ノートを開く   [ENTER]`,
+        HALF_W,
+        openY + 29
+      );
+      ctx.restore();
+
+      setup.uiBoxes.push({
+        x: openX,
+        y: openY,
+        w: openW,
+        h: openH,
+        onClick: () => confirmBookSelection(activeIdx)
+      });
+    }
+  }
+
+  // Left ◀ and Right ▶ Carousel Arrow Buttons
+  const arrowW = 54;
+  const arrowH = 88;
+  const arrowY = Math.round(centerY - arrowH * 0.5);
+  const leftArrowX = 46;
+  const rightArrowX = W - 46 - arrowW;
+
+  const arrows = [
+    { x: leftArrowX, label: "◀", delta: -1 },
+    { x: rightArrowX, label: "▶", delta: 1 }
+  ];
+
+  for (const ar of arrows) {
+    ctx.save();
+    ctx.fillStyle = "rgba(30, 41, 59, 0.94)";
+    ctx.fillRect(ar.x, arrowY, arrowW, arrowH);
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ar.x, arrowY, arrowW, arrowH);
+
+    ctx.fillStyle = "#facc15";
+    ctx.font = "bold 26px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(ar.label, ar.x + arrowW * 0.5, arrowY + arrowH * 0.5);
+    ctx.restore();
+
+    setup.uiBoxes.push({
+      x: ar.x,
+      y: arrowY,
+      w: arrowW,
+      h: arrowH,
+      onClick: () => shiftBookRing(ar.delta)
+    });
+  }
+
+  ctx.textAlign = "left";
+}
+
 function drawWrappedGuideLines(lines, x, startY, maxWidth, lineHeight, font, color) {
   ctx.save();
   ctx.font = font;
@@ -2143,7 +2539,7 @@ function drawHowToPlayScreen() {
       accent: "#38bdf8",
       goalTitle: "OBJECTIVE",
       goalLines: [
-        "Survive infinite dungeon floors. After 10+ rooms, press [B] to face the Boss, then claim the Treasure Vault!"
+        "Survive infinite floors across Exercise Books. After 10+ rooms, press [B] to face the Boss, then claim the Treasure Vault!"
       ],
       ctrlTitle: "CONTROLS",
       ctrlLines: [
@@ -2155,9 +2551,9 @@ function drawHowToPlayScreen() {
         "• F : Super Cannon (2/Room, 200 AoE)",
         "• M : Mute BGM  |  ESC : Char Select"
       ],
-      tipTitle: "TRAITS & RELICS",
+      tipTitle: "TRAITS & BOOKS",
       tipLines: [
-        "• Pick 1 / 3 / 5 traits by difficulty; each alters speed, sight, hearing, or stamina.",
+        "• Book 01: Ink Ruins (flat stone & ladders). Book 02: Snow Peak (slippery slopes & chasms).",
         "• Defeat Room 0's Hat Alien to loot the Super Cannon Hat! Eat Chicken (+50 HP, +2 Bones)."
       ]
     },
@@ -2166,7 +2562,7 @@ function drawHowToPlayScreen() {
       accent: "#facc15",
       goalTitle: "遊戲目標",
       goalLines: [
-        "闖過無盡地牢關卡！通過 10 房後按 [B] 召喚首領 (BOSS)，擊敗首領即可進入寶庫奪取珍寶！"
+        "挑戰不同作業簿的無盡關卡！通過 10 房後按 [B] 召喚首領 (BOSS)，擊敗首領即可進入寶庫奪取珍寶！"
       ],
       ctrlTitle: "操作方式",
       ctrlLines: [
@@ -2178,9 +2574,9 @@ function drawHowToPlayScreen() {
         "• F 鍵 ：頂帽大炮 (每房2發，200範圍傷)",
         "• M 鍵 ：靜音切換  |  ESC ：返回選角"
       ],
-      tipTitle: "特質與道具",
+      tipTitle: "特質與作業簿",
       tipLines: [
-        "• 依難度選擇 1 / 3 / 5 項身體特質，每項皆會改變速度、視野、聽覺或哮喘體力。",
+        "• 第一冊《墨跡遺跡》為平地梯子；第二冊《雪山攀登》含斜坡、微滑雪地與無底深淵。",
         "• 擊敗起始房「頂帽外星人」可奪取頂帽大炮！吃烤雞回復 50 HP 並加 2 骨頭。"
       ]
     },
@@ -2189,7 +2585,7 @@ function drawHowToPlayScreen() {
       accent: "#4ade80",
       goalTitle: "ゲーム目的",
       goalLines: [
-        "無限ダンジョンを突破しよう！10部屋クリア後に [B] でボス戦へ挑み、撃破して宝物庫の財宝を獲得！"
+        "練習帳ごとの無限ダンジョンを突破しよう！10部屋クリア後に [B] でボス戦へ挑み、撃破して宝物庫の財宝を獲得！"
       ],
       ctrlTitle: "操作方法",
       ctrlLines: [
@@ -2201,9 +2597,9 @@ function drawHowToPlayScreen() {
         "• F キー ：シルクハット大砲 (各部屋2発)",
         "• M キー ：消音切替  |  ESC ：キャラ選択"
       ],
-      tipTitle: "特性とアイテム",
+      tipTitle: "特性と練習帳",
       tipLines: [
-        "• 難易度別に 1 / 3 / 5 個の特性を選択。移動速度・視界・聴覚・スタミナが変化！",
+        "• 第1冊「インク遺跡」は平地とはしご、第2冊「雪山クライム」は坂道・滑りやすい雪・底なし谷が登場！",
         "• 最初の部屋のハット星人を倒すとシルクハット大砲を入手！チキンでHP50回復＆骨+2。"
       ]
     }
@@ -2307,18 +2703,52 @@ function drawSelectScreen() {
   ctx.lineWidth = 2;
   ctx.strokeRect(28, 16, W - 56, H - 32);
 
+  // Top-left [CHANGE BOOK 更換作業簿] switcher button
+  const activeBook = (typeof STAGE_BOOKS !== "undefined" && STAGE_BOOKS.length > 0)
+    ? (STAGE_BOOKS.find(b => b.id === game.stageId) || STAGE_BOOKS[0])
+    : { bookNo: "BOOK 01", titleZh: "墨跡遺跡", themeColor: "#f472b6" };
+  const bookBtnX = 36;
+  const bookBtnY = 20;
+  const bookBtnW = 218;
+  const bookBtnH = 24;
+
+  ctx.save();
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(bookBtnX, bookBtnY, bookBtnW, bookBtnH);
+  ctx.strokeStyle = activeBook.themeColor || "#facc15";
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(bookBtnX, bookBtnY, bookBtnW, bookBtnH);
+
+  ctx.fillStyle = activeBook.themeColor || "#facc15";
+  ctx.font = "bold 11px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(`◀ CHANGE BOOK: ${activeBook.bookNo} ${activeBook.titleZh}`, bookBtnX + bookBtnW * 0.5, bookBtnY + 16);
+  ctx.restore();
+
+  setup.uiBoxes.push({
+    x: bookBtnX,
+    y: bookBtnY,
+    w: bookBtnW,
+    h: bookBtnH,
+    onClick: () => {
+      game.state = "BOOK_SELECT";
+      game.bookRingOffset = 0;
+      SFX.beep(480, 0.08, "triangle", 0.07);
+    }
+  });
+
   ctx.textAlign = "center";
   ctx.fillStyle = "#facc15";
-  ctx.font = "bold 21px sans-serif";
+  ctx.font = "bold 19px sans-serif";
   const titleText = "UNBOUND SEEKERS  無界尋寶錄  無界のトレジャーハンター";
   ctx.fillText(titleText, W / 2, 47);
 
   if (typeof drawGameBadge === "function") {
     const titleHalfW = ctx.measureText(titleText).width * 0.5;
-    const miniBadgeSize = 42;
-    const badgeOffsetX = titleHalfW + miniBadgeSize * 0.5 + 12;
-    drawGameBadge(HALF_W - badgeOffsetX, 44, miniBadgeSize, 0.96);
-    drawGameBadge(HALF_W + badgeOffsetX, 44, miniBadgeSize, 0.96);
+    const miniBadgeSize = 36;
+    const badgeOffsetX = titleHalfW + miniBadgeSize * 0.5 + 8;
+    drawGameBadge(HALF_W - badgeOffsetX, 43, miniBadgeSize, 0.96);
+    drawGameBadge(HALF_W + badgeOffsetX, 43, miniBadgeSize, 0.96);
   }
 
   ctx.fillStyle = "#cbd5e1";
@@ -2485,7 +2915,7 @@ function drawSelectScreen() {
   ctx.font = "bold 16px sans-serif";
   ctx.fillText(
     ready
-      ? "START RUN  |  開始尋寶  |  冒険開始   [ENTER]"
+      ? `START ${activeBook.bookNo}  |  開始尋寶  |  冒険開始   [ENTER]`
       : `SELECT ${needed} TRAIT(S)  |  請選 ${needed} 項特質  |  特性を ${needed} つ選択`,
     btnX + btnW / 2,
     btnY + 32
