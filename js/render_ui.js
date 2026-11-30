@@ -16,6 +16,59 @@ const UI_I18N = {
   }
 };
 
+let _canvasFilterSupported = null;
+let _iosBlurCanvas = null;
+let _iosBlurCtx = null;
+
+function supportsCanvasFilter(testCtx) {
+  if (_canvasFilterSupported !== null) return _canvasFilterSupported;
+  if (!testCtx || typeof testCtx.filter !== "string") {
+    _canvasFilterSupported = false;
+    return false;
+  }
+  const prev = testCtx.filter;
+  testCtx.filter = "blur(1px)";
+  _canvasFilterSupported = testCtx.filter !== "none" && testCtx.filter !== "";
+  testCtx.filter = prev || "none";
+  return _canvasFilterSupported;
+}
+
+function drawBlurredBlindBackdrop() {
+  blurCtx.save();
+  blurCtx.setTransform(1, 0, 0, 1, 0, 0);
+  blurCtx.clearRect(0, 0, W, H);
+
+  if (supportsCanvasFilter(blurCtx)) {
+    blurCtx.filter = "blur(5.5px) brightness(0.44)";
+    blurCtx.drawImage(canvas, 0, 0, W, H);
+    blurCtx.filter = "none";
+    blurCtx.restore();
+    return;
+  }
+
+  // iPhone Safari fallback: bilinear downscale -> upscale + dark tint matching brightness(0.44)
+  const miniW = Math.max(16, Math.round(W / 12));
+  const miniH = Math.max(12, Math.round(H / 12));
+  if (!_iosBlurCanvas) {
+    _iosBlurCanvas = document.createElement("canvas");
+    _iosBlurCtx = _iosBlurCanvas.getContext("2d");
+  }
+  if (_iosBlurCanvas.width !== miniW || _iosBlurCanvas.height !== miniH) {
+    _iosBlurCanvas.width = miniW;
+    _iosBlurCanvas.height = miniH;
+  }
+
+  _iosBlurCtx.imageSmoothingEnabled = true;
+  _iosBlurCtx.clearRect(0, 0, miniW, miniH);
+  _iosBlurCtx.drawImage(canvas, 0, 0, miniW, miniH);
+
+  blurCtx.imageSmoothingEnabled = true;
+  blurCtx.drawImage(_iosBlurCanvas, 0, 0, miniW, miniH, 0, 0, W, H);
+  blurCtx.fillStyle = "rgba(8, 12, 24, 0.56)";
+  blurCtx.fillRect(0, 0, W, H);
+  blurCtx.restore();
+}
+
 function drawBlindSightMask() {
   if (!hero.traits.blind || game.state === "VICTORY_WALK") return;
 
@@ -24,11 +77,7 @@ function drawBlindSightMask() {
   const sy = (hero.y + hero.h * 0.45 - game.camY) * zoom;
   const sightRadius = (hero.stats?.sightRadius ?? 225) * zoom;
 
-  blurCtx.save();
-  blurCtx.clearRect(0, 0, W, H);
-  blurCtx.filter = "blur(5.5px) brightness(0.44)";
-  blurCtx.drawImage(canvas, 0, 0);
-  blurCtx.restore();
+  drawBlurredBlindBackdrop();
 
   blurCtx.save();
   blurCtx.globalCompositeOperation = "destination-out";
@@ -41,7 +90,7 @@ function drawBlindSightMask() {
   blurCtx.fill();
   blurCtx.restore();
 
-  ctx.drawImage(blurCanvas, 0, 0);
+  ctx.drawImage(blurCanvas, 0, 0, W, H);
 }
 
 function drawHUD() {
@@ -826,63 +875,4 @@ function drawSelectScreen() {
   ctx.lineWidth = 2.5;
   ctx.strokeRect(btnX, btnY, btnW, btnH);
 
-  ctx.fillStyle = ready ? "#ffffff" : "#94a3b8";
-  ctx.font = "bold 16px sans-serif";
-  ctx.fillText(
-    ready
-      ? `START ${activeBook.bookNo}  |  開始尋寶  |  冒険開始   [ENTER]`
-      : `SELECT ${needed} TRAIT(S)  |  請選 ${needed} 項特質  |  特性を ${needed} つ選択`,
-    btnX + btnW / 2, btnY + 32
-  );
-
-  if (ready) {
-    setup.uiBoxes.push({ x: btnX, y: btnY, w: btnW, h: btnH, onClick: () => startStageWithSelectedTraits() });
-  }
-
-  const howX = prevX;
-  const howY = 496;
-  const howW = prevW;
-  const howH = 52;
-
-  ctx.fillStyle = "#1d4ed8";
-  ctx.fillRect(howX, howY, howW, howH);
-  ctx.strokeStyle = "#93c5fd";
-  ctx.lineWidth = 2.2;
-  ctx.strokeRect(howX, howY, howW, howH);
-
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 14px monospace";
-  ctx.fillText("HOW TO PLAY [?]", howX + howW / 2, howY + 22);
-
-  ctx.fillStyle = "#fef08a";
-  ctx.font = "bold 12px sans-serif";
-  ctx.fillText("玩法說明 ・ 遊び方", howX + howW / 2, howY + 41);
-
-  setup.uiBoxes.push({
-    x: howX, y: howY, w: howW, h: howH,
-    onClick: () => {
-      setup.showHowToPlay = true;
-      SFX.beep(540, 0.08, "square", 0.07);
-    }
-  });
-  ctx.textAlign = "left";
-}
-
-window.addEventListener("keydown", (e) => {
-  if (typeof game === "undefined" || game.state !== "SELECT" || typeof setup === "undefined") return;
-  if (setup.showIntroScreen !== false) return;
-
-  if (setup.showHowToPlay) {
-    if (["Escape", "Enter", " ", "?", "/", "F1", "t", "T"].includes(e.key)) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      setup.showHowToPlay = false;
-      SFX.beep(420, 0.08, "square", 0.07);
-    }
-  } else if (["?", "F1", "t", "T"].includes(e.key)) {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    setup.showHowToPlay = true;
-    SFX.beep(540, 0.08, "square", 0.07);
-  }
-}, true);
+  ctx.fillStyle = ready
