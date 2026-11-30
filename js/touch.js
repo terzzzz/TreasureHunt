@@ -3,7 +3,7 @@
 
 const touchUI = {
   enabled: ("ontouchstart" in window) || (navigator.maxTouchPoints > 0),
-  activeTouches: new Map(), // identifier -> { x, y, role, btnId }
+  activeTouches: new Map(), // identifier -> { x, y, startX, startY, role, btnId }
   virtualInput: {
     aHeld: false,
     dHeld: false,
@@ -97,6 +97,8 @@ function syncTouchControlsToInput(input) {
   let jumpHeld = false, gunHeld = false, boneHeld = false, hatHeld = false;
 
   for (const t of touchUI.activeTouches.values()) {
+    if (t.role === "BOOK_SWIPE") continue;
+
     if (t.role === "AIM_FIRE") {
       mouse.screenX = t.x;
       mouse.screenY = t.y;
@@ -198,6 +200,47 @@ function drawTouchControls() {
   ctx.restore();
 }
 
+function handleMenuTouchTap(pt) {
+  const boxes = [
+    ...((typeof setup !== "undefined" && Array.isArray(setup.bookSelectBoxes)) ? setup.bookSelectBoxes : []),
+    ...((typeof setup !== "undefined" && Array.isArray(setup.uiBoxes)) ? setup.uiBoxes : []),
+    ...(Array.isArray(game.bookSelectBoxes) ? game.bookSelectBoxes : [])
+  ];
+
+  for (const box of boxes) {
+    if (pt.x >= box.x && pt.x <= box.x + box.w && pt.y >= box.y && pt.y <= box.y + box.h) {
+      if (typeof box.onClick === "function") {
+        box.onClick();
+        return true;
+      }
+    }
+  }
+
+  if (game.state === "BOOK_SELECT" && typeof handleBookClick === "function") {
+    return Boolean(handleBookClick(pt.x, pt.y));
+  }
+  if (typeof handleSelectClick === "function") {
+    return Boolean(handleSelectClick(pt.x, pt.y));
+  }
+  return false;
+}
+
+function shiftBookRingByTouch(dir) {
+  if (typeof shiftBookRing === "function") {
+    shiftBookRing(dir);
+    return;
+  }
+  const books = (typeof STAGE_BOOKS !== "undefined" && Array.isArray(STAGE_BOOKS) && STAGE_BOOKS.length > 0)
+    ? STAGE_BOOKS
+    : (typeof STAGE_GENERATORS !== "undefined" ? Object.keys(STAGE_GENERATORS) : ["001", "002"]);
+  const count = books.length || 2;
+  game.bookRingIndex = (((game.bookRingIndex || 0) + dir) % count + count) % count;
+  game.bookRingOffset = -dir;
+  if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
+    SFX.beep(420, 0.06, "triangle", 0.06, 560);
+  }
+}
+
 function initTouchListeners() {
   buildTouchLayout();
 
@@ -218,20 +261,9 @@ function initTouchListeners() {
     for (const t of e.changedTouches) {
       const pt = clientToCanvasCoords(t.clientX, t.clientY);
 
-      // 1. Character Select screen cards/buttons
-      if (game.state === "SELECT") {
-        for (const box of setup.uiBoxes) {
-          if (pt.x >= box.x && pt.x <= box.x + box.w && pt.y >= box.y && pt.y <= box.y + box.h) {
-            box.onClick();
-            break;
-          }
-        }
-        continue;
-      }
-
-      // 2. Top HUD buttons ([B] BOSS, [ESC] CHAR, [M] BGM) & End-screen buttons
+      // 1. Top HUD buttons ([B] BOSS, [ESC] CHAR, [M] BGM) & End-screen buttons
       let hitHud = false;
-      for (const btn of game.hudButtons) {
+      for (const btn of (game.hudButtons || [])) {
         if (pt.x >= btn.x && pt.x <= btn.x + btn.w && pt.y >= btn.y && pt.y <= btn.y + btn.h) {
           btn.onClick();
           hitHud = true;
@@ -239,6 +271,23 @@ function initTouchListeners() {
         }
       }
       if (hitHud) continue;
+
+      // 2. Exercise Book Carousel ("BOOK_SELECT") & Character Select ("SELECT")
+      if (game.state === "BOOK_SELECT" || game.state === "SELECT") {
+        const hitMenu = handleMenuTouchTap(pt);
+        if (!hitMenu && game.state === "BOOK_SELECT") {
+          // Track touch in case the player swipes left/right across the carousel
+          touchUI.activeTouches.set(t.identifier, {
+            x: pt.x,
+            y: pt.y,
+            startX: pt.x,
+            startY: pt.y,
+            role: "BOOK_SWIPE",
+            btnId: null
+          });
+        }
+        continue;
+      }
 
       if (game.state !== "PLAY") continue;
 
@@ -278,6 +327,14 @@ function initTouchListeners() {
   const endTouch = (e) => {
     e.preventDefault();
     for (const t of e.changedTouches) {
+      const tracked = touchUI.activeTouches.get(t.identifier);
+      if (tracked && tracked.role === "BOOK_SWIPE" && game.state === "BOOK_SELECT") {
+        const dx = tracked.x - tracked.startX;
+        const dy = tracked.y - tracked.startY;
+        if (Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy)) {
+          shiftBookRingByTouch(dx < 0 ? 1 : -1);
+        }
+      }
       touchUI.activeTouches.delete(t.identifier);
     }
   };
@@ -285,3 +342,4 @@ function initTouchListeners() {
   canvas.addEventListener("touchend", endTouch, { passive: false });
   canvas.addEventListener("touchcancel", endTouch, { passive: false });
 }
+
