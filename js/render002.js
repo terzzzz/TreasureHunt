@@ -148,6 +148,49 @@ function drawStage002OneWayPlatform(p) {
   ctx.restore();
 }
 
+// Helper to draw the standalone bowman arrow sprite (Row 2, Col 5) in flight
+function drawBowmanArrowProjectile(proj) {
+  const arrowSprite =
+    typeof EXTRA_SPRITES !== "undefined" &&
+    EXTRA_SPRITES.bowman &&
+    EXTRA_SPRITES.bowman.loaded &&
+    EXTRA_SPRITES.bowman.frames
+      ? EXTRA_SPRITES.bowman.frames.arrow
+      : null;
+
+  const cx = proj.x + (proj.w || 28) * 0.5;
+  const cy = proj.y + (proj.h || 6) * 0.5;
+  const vx = proj.vx ?? -360;
+  const vy = proj.vy ?? 0;
+  const facing = vx < 0 ? -1 : 1;
+  const tilt = Math.atan2(vy, Math.abs(vx) || 1) * facing;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(cx, cy);
+  if (facing < 0) ctx.scale(-1, 1);
+  if (tilt) ctx.rotate(tilt);
+
+  if (arrowSprite) {
+    const drawW = 46;
+    const drawH = Math.max(8, Math.round(drawW * (arrowSprite.height / Math.max(1, arrowSprite.width))));
+    ctx.drawImage(arrowSprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+  } else {
+    // Crisp fallback bolt if sheet hasn't finished decoding
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillRect(-16, -1.5, 28, 3);
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.moveTo(16, 0);
+    ctx.lineTo(10, -4);
+    ctx.lineTo(10, 4);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+  return true;
+}
+
 window.STAGE_RENDERERS["002"] = {
   isDarkDungeon() {
     return true;
@@ -273,6 +316,85 @@ window.STAGE_RENDERERS["002"] = {
   },
 
   drawEnemy(e) {
+    if (!e || e.kind !== "bowman") return false;
+    const sheet = typeof EXTRA_SPRITES !== "undefined" ? EXTRA_SPRITES.bowman : null;
+    if (!sheet || !sheet.loaded || !sheet.frames) return false;
+
+    const f = sheet.frames;
+    const isDead = !e.alive || e.aiState === "DEAD";
+    const isStunned = !isDead && (e.stunTimer || 0) > 0;
+    const state = e.aiState || "IDLE";
+
+    let sprite = f.idle;
+    if (isDead || isStunned) {
+      sprite = f.stun || f.idle;
+    } else if (state === "DRAW1") {
+      sprite = f.draw1 || f.idle;
+    } else if (state === "DRAW2") {
+      sprite = f.draw2 || f.draw1 || f.idle;
+    } else if (state === "AIM") {
+      sprite = f.aim || f.idle;
+    } else if (state === "FIRE") {
+      sprite = f.fire || f.aim || f.idle;
+    }
+
+    if (!sprite) return false;
+
+    const targetH = Math.round(e.h * (isStunned || isDead ? 1.03 : 1.08));
+    const drawW = Math.max(24, Math.round(targetH * (sprite.width / Math.max(1, sprite.height))));
+    const footX = e.x + e.w * 0.5;
+    const footY = e.y + e.h + 2;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    if (isDead && typeof e.deadAlpha === "number") {
+      ctx.globalAlpha = Math.max(0, Math.min(1, e.deadAlpha));
+    }
+
+    ctx.translate(footX, footY);
+    if ((e.facing ?? -1) < 0) ctx.scale(-1, 1);
+    if (isDead) {
+      // Collapse backward on death since the sheet uses Row 3 Col 1 for stun
+      ctx.rotate(-0.45);
+    }
+    ctx.drawImage(sprite, -drawW * 0.5, -targetH, drawW, targetH);
+    ctx.restore();
+
+    // Subtle crossbow glint during AIM telegraph
+    if (!isDead && !isStunned && state === "AIM") {
+      const tipX = (e.facing ?? -1) < 0 ? e.x - 4 : e.x + e.w + 4;
+      const tipY = e.y + e.h * 0.36;
+      ctx.save();
+      ctx.fillStyle = "#bae6fd";
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Stun indicator above head during the 0.8s <30% HP stun window
+    if (isStunned) {
+      const t = performance.now() * 0.009;
+      ctx.save();
+      ctx.fillStyle = "#fde047";
+      for (let i = 0; i < 3; i++) {
+        const ang = t + (i * Math.PI * 2) / 3;
+        const sx = footX + Math.cos(ang) * 14;
+        const sy = e.y - 8 + Math.sin(ang) * 4;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    return true;
+  },
+
+  drawProjectile(proj) {
+    if (proj && (proj.kind === "arrow" || proj.type === "arrow")) {
+      return drawBowmanArrowProjectile(proj);
+    }
     return false;
   }
 };
