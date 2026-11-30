@@ -875,4 +875,63 @@ function drawSelectScreen() {
   ctx.lineWidth = 2.5;
   ctx.strokeRect(btnX, btnY, btnW, btnH);
 
-  ctx.fillStyle = ready
+  ctx.fillStyle = ready ? "#ffffff" : "#94a3b8";
+  ctx.font = "bold 16px sans-serif";
+  ctx.fillText(
+    ready
+      ? `START ${activeBook.bookNo}  |  開始尋寶  |  冒険開始   [ENTER]`
+      : `SELECT ${needed} TRAIT(S)  |  請選 ${needed} 項特質  |  特性を ${needed} つ選択`,
+    btnX + btnW / 2, btnY + 32
+  );
+
+  if (ready) {
+    setup.uiBoxes.push({ x: btnX, y: btnY, w: btnW, h: btnH, onClick: () => startStageWithSelectedTraits() });
+  }
+
+  const howX = prevX;
+  const howY = 496;
+  const howW = prevW;
+  const howH = 52;
+
+  ctx.fillStyle = "#1d4ed8";
+  ctx.fillRect(howX, howY, howW, howH);
+  ctx.strokeStyle = "#93c5fd";
+  ctx.lineWidth = 2.2;
+  ctx.strokeRect(howX, howY, howW, howH);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 14px monospace";
+  ctx.fillText("HOW TO PLAY [?]", howX + howW / 2, howY + 22);
+
+  ctx.fillStyle = "#fef08a";
+  ctx.font = "bold 12px sans-serif";
+  ctx.fillText("玩法說明 ・ 遊び方", howX + howW / 2, howY + 41);
+
+  setup.uiBoxes.push({
+    x: howX, y: howY, w: howW, h: howH,
+    onClick: () => {
+      setup.showHowToPlay = true;
+      SFX.beep(540, 0.08, "square", 0.07);
+    }
+  });
+  ctx.textAlign = "left";
+}
+
+window.addEventListener("keydown", (e) => {
+  if (typeof game === "undefined" || game.state !== "SELECT" || typeof setup === "undefined") return;
+  if (setup.showIntroScreen !== false) return;
+
+  if (setup.showHowToPlay) {
+    if (["Escape", "Enter", " ", "?", "/", "F1", "t", "T"].includes(e.key)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setup.showHowToPlay = false;
+      SFX.beep(420, 0.08, "square", 0.07);
+    }
+  } else if (["?", "F1", "t", "T"].includes(e.key)) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    setup.showHowToPlay = true;
+    SFX.beep(540, 0.08, "square", 0.07);
+  }
+}, true);
