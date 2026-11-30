@@ -312,10 +312,11 @@ function isRoomPassable(room, params = PROCGEN_PARAMS) {
   const queue = [startNode];
   visited[startNode.id] = 1;
   let head = 0;
+  let exitReached = false;
 
   while (head < queue.length) {
     const cur = queue[head++];
-    if (reachesExit(cur)) return true;
+    if (reachesExit(cur)) exitReached = true;
 
     for (let li = 0; li < ladders.length; li++) {
       const l = ladders[li];
@@ -384,7 +385,24 @@ function isRoomPassable(room, params = PROCGEN_PARAMS) {
     }
   }
 
-  return false;
+  if (!exitReached) return false;
+
+  // Ensure every pickup (crowns & 10th-room healing chickens) is reachable from spawn
+  for (const p of (room.pickups || [])) {
+    const px = p.x + (p.w || 28) * 0.5;
+    const py = p.y + (p.h || 26);
+    let canReachPickup = false;
+    for (let i = 0; i < nodes.length; i++) {
+      if (!visited[i]) continue;
+      if (Math.abs(nodes[i].x - px) <= 44 && Math.abs(nodes[i].y - py) <= 52) {
+        canReachPickup = true;
+        break;
+      }
+    }
+    if (!canReachPickup) return false;
+  }
+
+  return true;
 }
 
 // ============================================================================
@@ -512,9 +530,7 @@ function generateProceduralScreen(runSeed, stageIndex = 1) {
 
       addShaftLadder(ladders, hatchMap, "Y2", Y2, Y1, leftLadderX);
       addShaftLadder(ladders, hatchMap, "Y2", Y2, Y1, rightLadderX);
-      if (rng() < 0.72) {
-        addShaftLadder(ladders, hatchMap, "Y3", Y3, Y2, topLadderX);
-      }
+      addShaftLadder(ladders, hatchMap, "Y3", Y3, Y2, topLadderX);
 
       buildTierFloor(solids, oneWay, innerL, innerR, Y1, 34, []);
       buildTierFloor(solids, oneWay, innerL + 48, innerR - 48, Y2, 18, hatchMap.Y2);
@@ -522,7 +538,9 @@ function generateProceduralScreen(runSeed, stageIndex = 1) {
 
       addHighDividerWall(solids, wallX, Y1, highH);
 
-      const cover2X = snap4(randInt(370, 580));
+      const cover2X = topLadderX > 485
+        ? snap4(randInt(350, topLadderX - 56))
+        : snap4(randInt(topLadderX + 56, 610));
       addLowCoverWall(solids, cover2X, Y2);
       const cover1RightX = snap4(randInt(wallX + 90, rightLadderX - 60));
       if (cover1RightX > wallX + 70 && cover1RightX < rightLadderX - 48) {
@@ -627,17 +645,21 @@ function generateProceduralScreen(runSeed, stageIndex = 1) {
       const wall1X = snap4(randInt(460, 530));
       const leftLadX = snap4(randInt(200, 290));
       const rightLadX = snap4(randInt(690, 790));
+      const topLadX = rng() < 0.5
+        ? snap4(randInt(280, 352))
+        : snap4(randInt(628, 700));
 
       addShaftLadder(ladders, hatchMap, "Y2", Y2, Y1, leftLadX);
       addShaftLadder(ladders, hatchMap, "Y2", Y2, Y1, rightLadX);
+      addShaftLadder(ladders, hatchMap, "Y3", Y3, Y2, topLadX);
 
       buildTierFloor(solids, oneWay, innerL, innerR, Y1, 34, []);
       buildTierFloor(solids, oneWay, innerL + 40, 390, Y2, 18, hatchMap.Y2);
       buildTierFloor(solids, oneWay, 594, innerR - 40, Y2, 18, hatchMap.Y2);
       oneWay.push({ x: 390, y: Y2, w: 204, h: 10 });
 
-      buildTierFloor(solids, oneWay, 220, 420, Y3, 18, []);
-      buildTierFloor(solids, oneWay, 564, 764, Y3, 18, []);
+      buildTierFloor(solids, oneWay, 220, 420, Y3, 18, hatchMap.Y3);
+      buildTierFloor(solids, oneWay, 564, 764, Y3, 18, hatchMap.Y3);
       oneWay.push({ x: 420, y: Y3, w: 144, h: 10 });
 
       addHighDividerWall(solids, wall1X, Y1, 156);
@@ -731,13 +753,13 @@ function generateProceduralScreen(runSeed, stageIndex = 1) {
       });
     }
 
-    // Place 1–2 score crowns on random tiers
-    const crownTiers = [Y2, Y3, Y1];
+    // Place 1–2 score crowns on valid, built floor zones
+    const validCrownZones = spawnZones.filter(z => (z.x2 - z.x1) >= 48);
     const numCrowns = randInt(1, 2);
-    for (let p = 0; p < numCrowns; p++) {
-      const tierY = crownTiers[randInt(0, crownTiers.length - 1)];
-      const px = snap4(randInt(200, 780));
-      pickups.push({ type: "crown", x: px, y: tierY - 30, w: 28, h: 26, collected: false });
+    for (let p = 0; p < numCrowns && validCrownZones.length > 0; p++) {
+      const zone = validCrownZones[randInt(0, validCrownZones.length - 1)];
+      const px = snap4(randInt(Math.round(zone.x1 + 12), Math.round(zone.x2 - 28)));
+      pickups.push({ type: "crown", x: px, y: zone.y - 30, w: 28, h: 26, collected: false });
     }
 
     // Fully random background selection on every floor
