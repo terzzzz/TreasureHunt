@@ -70,6 +70,39 @@ function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0,
     };
   }
 
+  if (kind === "bowman") {
+    const w = 36;
+    const h = 58;
+    const hp = Math.round(48 * scale);
+    return {
+      kind: "bowman",
+      isBoss: false,
+      name: "SNOW CROSSBOWMAN",
+      x: Math.round(centerX - w * 0.5),
+      y: floorY - h,
+      w,
+      h,
+      vx: 0,
+      visionRange: 390,
+      arrowSpeed: 390,
+      reloadSec: 1.45,
+      shootCooldown: 0.35,
+      alerted: false,
+      minX,
+      maxX,
+      facing: -1,
+      hp,
+      maxHp: hp,
+      atk: Math.round(16 * atkMult),
+      scoreValue: 320,
+      aiState: "IDLE",
+      aiTimer: 0,
+      animTimer: 0,
+      hurtTimer: 0,
+      alive: true
+    };
+  }
+
   if (kind === "giant") {
     const w = 56;
     const h = 92;
