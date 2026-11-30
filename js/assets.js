@@ -316,7 +316,7 @@ function loadBookCoverSprite(sources, fallbackTheme = "pink") {
   return entry;
 }
 
-// Loads horizontal snow path image, removes white background (including between icicles), and crops top/bottom
+// Loads horizontal snow path image (path.jpg), removes white background (including between icicles), and crops top/bottom
 function loadSnowPathSprite(sources) {
   const entry = { img: new Image(), canvas: null, loaded: false };
   let srcIndex = 0;
@@ -374,6 +374,77 @@ function loadSnowPathSprite(sources) {
   }
 
   entry.img.onload = () => processPath(entry.img);
+  entry.img.onerror = () => tryNext();
+  tryNext();
+  return entry;
+}
+
+// Extracts the clean, grid-free top-right horizontal snow strip from Stages/002/path2
+function loadSnowPath2Sprite(sources) {
+  const entry = { img: new Image(), canvas: null, loaded: false };
+  let srcIndex = 0;
+
+  function processPath2(img) {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const sx = Math.floor(w * 0.51);
+    const sw = w - sx;
+    const sh = Math.floor(h * 0.49);
+    if (sw <= 16 || sh <= 16) return;
+
+    const off = document.createElement("canvas");
+    off.width = sw;
+    off.height = sh;
+    const octx = off.getContext("2d");
+    octx.drawImage(img, sx, 0, sw, sh, 0, 0, sw, sh);
+
+    let minX = sw, maxX = 0, minY = sh, maxY = 0;
+    try {
+      const imgData = octx.getImageData(0, 0, sw, sh);
+      const d = imgData.data;
+
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          const p = (y * sw + x) * 4;
+          const r = d[p], g = d[p + 1], b = d[p + 2];
+          if (d[p + 3] === 0 || (r > 240 && g > 240 && b > 240)) {
+            d[p + 3] = 0;
+          } else {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      octx.putImageData(imgData, 0, 0);
+
+      if (maxX > minX && maxY > minY) {
+        const cropW = maxX - minX + 1;
+        const cropH = maxY - minY + 1;
+        const cropped = document.createElement("canvas");
+        cropped.width = cropW;
+        cropped.height = cropH;
+        cropped.getContext("2d").drawImage(off, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+        entry.canvas = cropped;
+        entry.loaded = true;
+        return;
+      }
+    } catch (_) {}
+
+    entry.canvas = off;
+    entry.loaded = true;
+  }
+
+  function tryNext() {
+    if (srcIndex >= sources.length) {
+      entry.loaded = false;
+      return;
+    }
+    entry.img.src = sources[srcIndex++];
+  }
+
+  entry.img.onload = () => processPath2(entry.img);
   entry.img.onerror = () => tryNext();
   tryNext();
   return entry;
@@ -693,6 +764,12 @@ const STAGE_002_BG_TEMPLATES = {
   bg003: loadImageWithExtFallback("./Stages/002/bg/bg003"),
   bg004: loadImageWithExtFallback("./Stages/002/bg/bg004")
 };
+
+const STAGE_002_PATH2_SPRITE = loadSnowPath2Sprite([
+  "./Stages/002/path2.png",
+  "./Stages/002/path2.jpg",
+  "./Stages/002/path2.jpeg"
+]);
 
 const STAGE_002_PATH_SPRITE = loadSnowPathSprite([
   "./Stages/002/path.png",
