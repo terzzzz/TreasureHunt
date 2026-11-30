@@ -27,15 +27,53 @@ function drawSnowLayer(pool) {
   ctx.restore();
 }
 
-// Deterministic hash so rock crags and icicle lengths stay steady across frames
+// Tiles Stages/002/path.jpg along any flat, uphill, or downhill segment using vertical shear
+function drawTiledSnowPathSprite(x1, y1, x2, y2, stripH = 54) {
+  if (
+    typeof STAGE_002_PATH_SPRITE === "undefined" ||
+    !STAGE_002_PATH_SPRITE.loaded ||
+    !STAGE_002_PATH_SPRITE.canvas
+  ) {
+    return false;
+  }
+
+  const dx = x2 - x1;
+  if (dx <= 1) return true;
+
+  const src = STAGE_002_PATH_SPRITE.canvas;
+  const m = (y2 - y1) / dx;
+  const naturalTileW = Math.max(96, Math.round(stripH * (src.width / Math.max(1, src.height))));
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  let offset = 0;
+  while (offset < dx) {
+    const segW = Math.min(naturalTileW, dx - offset);
+    const srcW = Math.max(1, Math.round((segW / naturalTileW) * src.width));
+    const sx = x1 + offset;
+    const sy = y1 + offset * m;
+
+    ctx.save();
+    ctx.transform(1, m, 0, 1, sx, sy);
+    ctx.drawImage(src, 0, 0, srcW, src.height, 0, -2, segW, stripH);
+    ctx.restore();
+
+    offset += segW;
+  }
+
+  ctx.restore();
+  return true;
+}
+
+// Procedural fallback if path.jpg has not loaded yet
 function snowTerrainHash(a, b) {
   let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) ^ 0x5bf03635;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-// Draws jagged brown-grey rock chunks + hanging icicles underneath a snow ledge or slope edge
-function drawCragsAndIciclesAlongSpan(x1, y1, x2, y2, scale = 1.0) {
+function drawProceduralCragsAndIcicles(x1, y1, x2, y2, scale = 1.0) {
   const dx = x2 - x1;
   if (dx <= 6) return;
   const slope = (y2 - y1) / dx;
@@ -54,7 +92,6 @@ function drawCragsAndIciclesAlongSpan(x1, y1, x2, y2, scale = 1.0) {
     const baseY = y1 + (midX - x1) * slope + 8 * scale;
 
     if (h2 < 0.56) {
-      // Jagged brown-grey rock crag (matching sample art #574c46 / #443b36)
       const rockH = Math.round((12 + h1 * 14) * scale);
       ctx.fillStyle = h1 > 0.5 ? "#574c46" : "#443b36";
       ctx.beginPath();
@@ -68,38 +105,13 @@ function drawCragsAndIciclesAlongSpan(x1, y1, x2, y2, scale = 1.0) {
       ctx.strokeStyle = "#1e293b";
       ctx.lineWidth = 1.2;
       ctx.stroke();
-
-      // Occasional small icicle tip poking below the rock chunk
-      if (h1 > 0.68 && segW >= 6) {
-        const tipLen = Math.round((8 + h2 * 14) * scale);
-        ctx.fillStyle = "#b8d4e8";
-        ctx.beginPath();
-        ctx.moveTo(midX - 2.5 * scale, baseY + rockH - 1);
-        ctx.lineTo(midX + 2.5 * scale, baseY + rockH - 1);
-        ctx.lineTo(midX, baseY + rockH + tipLen);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = "#334155";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
     } else {
-      // Sharp pale-blue hanging icicle cluster
       const icicleLen = Math.round((14 + h1 * 24) * scale);
       ctx.fillStyle = h1 > 0.45 ? "#cbd9e6" : "#93b4cc";
       ctx.beginPath();
       ctx.moveTo(curX, baseY - 2);
       ctx.lineTo(curX + segW, baseY - 2);
       ctx.lineTo(midX, baseY + icicleLen);
-      ctx.closePath();
-      ctx.fill();
-
-      // Highlight facet on left side of icicle
-      ctx.fillStyle = "#f1f5f9";
-      ctx.beginPath();
-      ctx.moveTo(curX + 1, baseY - 1);
-      ctx.lineTo(midX, baseY - 1);
-      ctx.lineTo(midX, baseY + icicleLen * 0.88);
       ctx.closePath();
       ctx.fill();
 
@@ -115,49 +127,23 @@ function drawCragsAndIciclesAlongSpan(x1, y1, x2, y2, scale = 1.0) {
     curX += segW;
     stepIdx++;
   }
-
   ctx.restore();
 }
 
-// Draws floating one-way snow ledges using Stages/002/path.jpg if loaded, or matching procedural art
 function drawStage002OneWayPlatform(p) {
-  ctx.save();
-  if (typeof STAGE_002_PATH_SPRITE !== "undefined" && STAGE_002_PATH_SPRITE.loaded && STAGE_002_PATH_SPRITE.canvas) {
-    const srcCanvas = STAGE_002_PATH_SPRITE.canvas;
-    const drawH = Math.max(28, Math.round((srcCanvas.height / Math.max(1, srcCanvas.width)) * p.w));
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(srcCanvas, p.x, p.y - 2, p.w, drawH);
-    ctx.restore();
+  if (drawTiledSnowPathSprite(p.x, p.y, p.x + p.w, p.y, 44)) {
     return;
   }
 
-  // Procedural match of sample snowy crag + hanging icicles
-  drawCragsAndIciclesAlongSpan(p.x + 2, p.y + 1, p.x + p.w - 2, p.y + 1, 0.78);
-
-  // Layered icy-blue snow top slab
+  ctx.save();
+  drawProceduralCragsAndIcicles(p.x + 2, p.y + 1, p.x + p.w - 2, p.y + 1, 0.78);
   ctx.fillStyle = "#e2eef8";
   ctx.fillRect(p.x, p.y, p.w, 8);
   ctx.fillStyle = "#cbd9e6";
   ctx.fillRect(p.x + 1, p.y + 5, p.w - 2, 3);
-
-  // Crisp top highlight & dark slate outline
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(p.x + 1, p.y + 1, p.w - 2, 2);
-
   ctx.strokeStyle = "#334155";
   ctx.lineWidth = 1.5;
   ctx.strokeRect(p.x, p.y, p.w, 8);
-
-  // Subtle horizontal ice-crack accents on the snow surface
-  ctx.strokeStyle = "#94a3b8";
-  ctx.lineWidth = 1;
-  for (let cx = p.x + 14; cx < p.x + p.w - 22; cx += 34) {
-    ctx.beginPath();
-    ctx.moveTo(cx, p.y + 4);
-    ctx.lineTo(cx + 14, p.y + 4);
-    ctx.stroke();
-  }
-
   ctx.restore();
 }
 
@@ -166,7 +152,6 @@ window.STAGE_RENDERERS["002"] = {
     return true;
   },
 
-  // Layer 1 & Layer 2: Mountain background + ruled lines + snowing1 (behind terrain)
   drawBack(scr) {
     const customBg = resolveStage002Bg(scr);
 
@@ -187,7 +172,6 @@ window.STAGE_RENDERERS["002"] = {
     }
   },
 
-  // Layer 3a: Bottomless chasms, icy-crag snow slopes, cliff stakes & floating icicle ledges
   drawLandscape(scr) {
     if (Array.isArray(scr.chasms)) {
       for (const ch of scr.chasms) {
@@ -204,66 +188,52 @@ window.STAGE_RENDERERS["002"] = {
       for (const sl of scr.slopes) {
         ctx.save();
         ctx.beginPath();
-        ctx.moveTo(sl.x1, sl.y1);
-        ctx.lineTo(sl.x2, sl.y2);
+        ctx.moveTo(sl.x1, sl.y1 + 10);
+        ctx.lineTo(sl.x2, sl.y2 + 10);
         ctx.lineTo(sl.x2, botY);
         ctx.lineTo(sl.x1, botY);
         ctx.closePath();
 
-        // Deep mountain rock fill
+        // Deep mountain rock fill below the snowy crag crust
         const rockGrad = ctx.createLinearGradient(0, Math.min(sl.y1, sl.y2), 0, botY);
-        rockGrad.addColorStop(0.0, "#443b36");
-        rockGrad.addColorStop(0.14, "#292524");
-        rockGrad.addColorStop(0.45, "#1e293b");
+        rockGrad.addColorStop(0.0, "#332c28");
+        rockGrad.addColorStop(0.22, "#1e293b");
         rockGrad.addColorStop(1.0, "#0f172a");
         ctx.fillStyle = rockGrad;
         ctx.fill();
 
-        // Jagged crag & icicle fringe along the upper snow-rock boundary
-        drawCragsAndIciclesAlongSpan(sl.x1, sl.y1, sl.x2, sl.y2, 0.85);
-
-        // Layered icy-blue & white snow top crust (matching sample art)
-        ctx.beginPath();
-        ctx.moveTo(sl.x1, sl.y1);
-        ctx.lineTo(sl.x2, sl.y2);
-        ctx.lineTo(sl.x2, sl.y2 + 11);
-        ctx.lineTo(sl.x1, sl.y1 + 11);
-        ctx.closePath();
-        ctx.fillStyle = "#e2eef8";
-        ctx.fill();
-
-        // Lower shaded ice band
-        ctx.beginPath();
-        ctx.moveTo(sl.x1, sl.y1 + 6);
-        ctx.lineTo(sl.x2, sl.y2 + 6);
-        ctx.lineTo(sl.x2, sl.y2 + 11);
-        ctx.lineTo(sl.x1, sl.y1 + 11);
-        ctx.closePath();
-        ctx.fillStyle = "#cbd9e6";
-        ctx.fill();
-
-        // Bright white top highlight rim
-        ctx.strokeStyle = "#ffffff";
+        // Dark cliff wall edges
+        ctx.strokeStyle = "#1e293b";
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(sl.x1, sl.y1 + 1.5);
-        ctx.lineTo(sl.x2, sl.y2 + 1.5);
-        ctx.stroke();
-
-        // Crisp dark outline around snow crust and cliff walls
-        ctx.strokeStyle = "#334155";
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
         ctx.moveTo(sl.x1, botY);
-        ctx.lineTo(sl.x1, sl.y1);
-        ctx.lineTo(sl.x2, sl.y2);
+        ctx.lineTo(sl.x1, sl.y1 + 10);
+        ctx.moveTo(sl.x2, sl.y2 + 10);
         ctx.lineTo(sl.x2, botY);
         ctx.stroke();
         ctx.restore();
+
+        // Render sheared snowy crag & icicles strip along uphill/downhill slope
+        const drewSprite = drawTiledSnowPathSprite(sl.x1, sl.y1, sl.x2, sl.y2, 54);
+        if (!drewSprite) {
+          ctx.save();
+          drawProceduralCragsAndIcicles(sl.x1, sl.y1, sl.x2, sl.y2, 0.85);
+          ctx.beginPath();
+          ctx.moveTo(sl.x1, sl.y1);
+          ctx.lineTo(sl.x2, sl.y2);
+          ctx.lineTo(sl.x2, sl.y2 + 11);
+          ctx.lineTo(sl.x1, sl.y1 + 11);
+          ctx.closePath();
+          ctx.fillStyle = "#e2eef8";
+          ctx.fill();
+          ctx.strokeStyle = "#334155";
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     }
 
-    // Red-and-white cliff warning stakes near chasm drops
     if (Array.isArray(scr.cliffStakes)) {
       for (const st of scr.cliffStakes) {
         ctx.save();
@@ -282,30 +252,25 @@ window.STAGE_RENDERERS["002"] = {
       }
     }
 
-    // Draw custom snowy icicle ledges for oneWay platforms
     if (Array.isArray(scr.oneWay)) {
       for (const p of scr.oneWay) {
         drawStage002OneWayPlatform(p);
       }
     }
 
-    // Draw boundary walls and any ladders via shared helper (skip oneWay since drawn above)
     drawSharedSolidsAndLadders({ ...scr, oneWay: [] }, { dark: true, snow: true });
   },
 
-  // Layer 4: Foreground snowfall (snowing2 in front of hero & enemies)
   drawFront() {
     if (typeof SNOW_SYSTEM !== "undefined") {
       drawSnowLayer(SNOW_SYSTEM.layer2);
     }
   },
 
-  // Stage 002 Exclusive Pickups / Items (return true when drawn)
   drawPickup(p, bob) {
     return false;
   },
 
-  // Stage 002 Exclusive Monsters (return true when drawn)
   drawEnemy(e) {
     return false;
   }
