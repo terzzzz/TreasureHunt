@@ -4,8 +4,6 @@
 const BGM_MASTER_VOLUME = 0.40; // 40% of actual volume for all game music
 const SFX_MASTER_GAIN = 2.0;    // +100% (2x) volume for all sound effects
 
-
-
 function loadKeyedSprite(src, keyBg = true, eraseOriginalGun = false) {
   const entry = { img: new Image(), canvas: null, loaded: false };
   entry.img.onload = () => {
@@ -219,6 +217,106 @@ function loadSpriteFloodFill(primarySrc, fallbackSrc) {
   return entry;
 }
 
+// Loads Exercise Book cover images, strips outer white background via flood-fill, and crops tightly
+function loadBookCoverSprite(sources, fallbackTheme = "pink") {
+  const entry = { img: new Image(), canvas: null, loaded: false, fallbackTheme };
+  let srcIndex = 0;
+
+  function processCover(img) {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const off = document.createElement("canvas");
+    off.width = w;
+    off.height = h;
+    const octx = off.getContext("2d");
+    octx.drawImage(img, 0, 0);
+
+    let minX = w, minY = h, maxX = 0, maxY = 0;
+    try {
+      const imgData = octx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+      const visited = new Uint8Array(w * h);
+      const queue = new Int32Array(w * h);
+      let head = 0;
+      let tail = 0;
+
+      const isOuterWhite = (idx) => {
+        const p = idx * 4;
+        if (d[p + 3] === 0) return true;
+        const r = d[p], g = d[p + 1], b = d[p + 2];
+        return r > 236 && g > 236 && b > 236 && Math.abs(r - b) < 18;
+      };
+
+      for (let x = 0; x < w; x++) {
+        const topIdx = x;
+        const botIdx = (h - 1) * w + x;
+        if (!visited[topIdx] && isOuterWhite(topIdx)) { visited[topIdx] = 1; queue[tail++] = topIdx; }
+        if (!visited[botIdx] && isOuterWhite(botIdx)) { visited[botIdx] = 1; queue[tail++] = botIdx; }
+      }
+      for (let y = 1; y < h - 1; y++) {
+        const leftIdx = y * w;
+        const rightIdx = y * w + (w - 1);
+        if (!visited[leftIdx] && isOuterWhite(leftIdx)) { visited[leftIdx] = 1; queue[tail++] = leftIdx; }
+        if (!visited[rightIdx] && isOuterWhite(rightIdx)) { visited[rightIdx] = 1; queue[tail++] = rightIdx; }
+      }
+
+      while (head < tail) {
+        const idx = queue[head++];
+        d[idx * 4 + 3] = 0;
+        const x = idx % w;
+        const y = (idx - x) / w;
+        if (x > 0 && !visited[idx - 1] && isOuterWhite(idx - 1)) { visited[idx - 1] = 1; queue[tail++] = idx - 1; }
+        if (x + 1 < w && !visited[idx + 1] && isOuterWhite(idx + 1)) { visited[idx + 1] = 1; queue[tail++] = idx + 1; }
+        if (y > 0 && !visited[idx - w] && isOuterWhite(idx - w)) { visited[idx - w] = 1; queue[tail++] = idx - w; }
+        if (y + 1 < h && !visited[idx + w] && isOuterWhite(idx + w)) { visited[idx + w] = 1; queue[tail++] = idx + w; }
+      }
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const idx = y * w + x;
+          if (!visited[idx] && d[idx * 4 + 3] > 0) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      octx.putImageData(imgData, 0, 0);
+
+      if (maxX > minX && maxY > minY) {
+        const cropW = maxX - minX + 1;
+        const cropH = maxY - minY + 1;
+        const cropped = document.createElement("canvas");
+        cropped.width = cropW;
+        cropped.height = cropH;
+        cropped.getContext("2d").drawImage(off, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+        entry.canvas = cropped;
+        entry.loaded = true;
+        return;
+      }
+    } catch (_) {}
+
+    entry.canvas = off;
+    entry.loaded = true;
+  }
+
+  function tryNext() {
+    if (srcIndex >= sources.length) {
+      entry.loaded = false;
+      return;
+    }
+    entry.img.src = sources[srcIndex++];
+  }
+
+  entry.img.onload = () => processCover(entry.img);
+  entry.img.onerror = () => tryNext();
+  tryNext();
+  return entry;
+}
+
+// Loads horizontal snow path image, removes white background (including between icicles), and crops top/bottom
 function loadSnowPathSprite(sources) {
   const entry = { img: new Image(), canvas: null, loaded: false };
   let srcIndex = 0;
@@ -276,27 +374,6 @@ function loadSnowPathSprite(sources) {
   }
 
   entry.img.onload = () => processPath(entry.img);
-  entry.img.onerror = () => tryNext();
-  tryNext();
-  return entry;
-}
-
-const STAGE_002_PATH_SPRITE = loadSnowPathSprite([
-  "./Stages/002/path.png",
-  "./Stages/002/path.jpg",
-  "./Stages/002/path.jpeg"
-]);
-
-
-  function tryNext() {
-    if (srcIndex >= sources.length) {
-      entry.loaded = false;
-      return;
-    }
-    entry.img.src = sources[srcIndex++];
-  }
-
-  entry.img.onload = () => processCover(entry.img);
   entry.img.onerror = () => tryNext();
   tryNext();
   return entry;
@@ -565,7 +642,7 @@ const EXTRA_SPRITES = {
   giant:        loadGroundEnemySprite("./char/giant.jpeg", "./char/giant.png", 0.785),
   giantAxe:     loadOptionalImage("./char/giant_axe.png"),
   blade:        loadGroundEnemySprite("./char/blade.jpeg", "./char/blade_enemy.png", 0.785),
- knifer: loadGroundEnemySprite(
+  knifer:       loadGroundEnemySprite(
     ["./char/knifer.jpg", "./char/knifer.jpeg", "./char/knifer.png"],
     1.0
   ),
@@ -617,11 +694,11 @@ const STAGE_002_BG_TEMPLATES = {
   bg004: loadImageWithExtFallback("./Stages/002/bg/bg004")
 };
 
-const STAGE_002_PATH_SPRITE = loadBookCoverSprite([
+const STAGE_002_PATH_SPRITE = loadSnowPathSprite([
   "./Stages/002/path.png",
   "./Stages/002/path.jpg",
   "./Stages/002/path.jpeg"
-], "snow");
+]);
 
 // Exercise Book Catalog for the Horizontal Shifting Ring Menu (BOOK_SELECT)
 const STAGE_BOOKS = [
