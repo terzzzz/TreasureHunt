@@ -3,7 +3,6 @@
 
 const MAX_FLOORS = 100;
 
-// Deterministic 32-bit hash for Stage 001 Floors 1..100
 function getFloorSeed(floorNum) {
   let h = (Math.floor(floorNum) * 0x9e3779b9) >>> 0;
   h ^= h >>> 16;
@@ -14,10 +13,9 @@ function getFloorSeed(floorNum) {
   return (h >>> 0) || 1;
 }
 
-// Stage-isolated seed so Stage 001 keeps exact seeds and Stage 002+ get independent deterministic streams
 function getStageFloorSeed(stageId, floorNum) {
   const baseSeed = getFloorSeed(floorNum);
-  const idStr = String(stageId || "001");
+  const idStr = String(stageId || "001").padStart(3, "0");
   if (idStr === "001") return baseSeed;
 
   let stageHash = 0x811c9dc5;
@@ -28,7 +26,6 @@ function getStageFloorSeed(stageId, floorNum) {
   return ((baseSeed ^ stageHash) >>> 0) || 1;
 }
 
-// Isolated Mulberry32 PRNG (never touches Math.random or cross-floor state)
 function createFloorRng(floorNum, stageId = "001") {
   const seed = getStageFloorSeed(stageId, floorNum);
   let state = seed;
@@ -55,584 +52,638 @@ function createFloorRng(floorNum, stageId = "001") {
 
 function getCompoundAttackMultiplier(transitions) {
   const depth = Math.max(0, Math.min(MAX_FLOORS, transitions || 0));
-  return Math.pow(1.035, depth);
+  return Math.pow(1.02, depth);
 }
 
 // ============================================================================
-// STAGE 001 ("RUIN CAVE") — 100-Floor Deterministic Cave Generator
+// STAGE 002 ("SNOW PEAK") — Slopes, Slippery Snow & Bottomless Chasms
 // ============================================================================
-function generateStage001Floor(floorNum) {
-  const floor = Math.max(1, Math.min(MAX_FLOORS, Math.floor(floorNum)));
-  const rng = createFloorRng(floor, "001");
+const SNOW_ARCHETYPES = [
+  "FOOTHILL_SWITCHBACKS",
+  "TWIN_PEAKS_VALLEY",
+  "GLACIER_STEPPES",
+  "CRAG_BRIDGES",
+  "AVALANCHE_RIDGE",
+  "SUMMIT_ASCENT"
+];
 
-  // Deterministic brick background template selection for Stage 001
-  let bgTemplate = "bg001";
-  if (floor % 5 === 0 || (floor >= 8 && rng.next() < 0.34)) {
-    bgTemplate = "bg003"; // Glowing rune wall on milestone & deep floors
-  } else if (rng.next() < 0.48) {
-    bgTemplate = "bg002"; // Cobweb & vine brick wall
+function getSnowSurfaceY(slopes, x) {
+  let bestY = null;
+  for (const sl of (slopes || [])) {
+    if (x >= sl.x1 && x <= sl.x2 && sl.x2 > sl.x1) {
+      const t = (x - sl.x1) / (sl.x2 - sl.x1);
+      const y = sl.y1 + t * (sl.y2 - sl.y1);
+      if (bestY === null || y < bestY) bestY = y;
+    }
   }
+  return bestY;
+}
 
+// Builds piecewise slope segments, bottomless chasm spans, and red cliff warning stakes
+function buildSnowTerrainFromChains(chains, worldW = 984, worldH = 621) {
   const wallT = 24;
-  const ceilH = 54;
-  const floorH = 34;
-  const floorY = H - floorH; // 548
-  const innerLeft = wallT;
-  const innerRight = W - wallT;
-  const innerW = innerRight - innerLeft; // 912
+  const innerL = wallT;
+  const innerR = worldW - wallT;
 
   const solids = [
-    { x: 0, y: 0, w: wallT, h: H, hatched: true },         // Left wall
-    { x: W - wallT, y: 0, w: wallT, h: H, hatched: true }, // Right wall
-    { x: 0, y: 0, w: W, h: ceilH, hatched: true },         // Ceiling
-    { x: 0, y: floorY, w: W, h: floorH, hatched: true }    // Ground floor
+    { x: 0, y: 0, w: worldW, h: 28 },
+    { x: 0, y: 0, w: wallT, h: worldH },
+    { x: innerR, y: 0, w: wallT, h: worldH }
   ];
-  const oneWay = [];
-  const ladders = [];
-  const enemies = [];
-  const pickups = [];
+  const slopes = [];
+  const chasms = [];
+  const cliffStakes = [];
 
-  // Choose 2 or 3 elevated cave tiers deterministically for this floor
-  const tierYs = rng.next() < 0.55 ? [418, 288, 164] : [406, 256];
-  const allLevels = [floorY, ...tierYs];
+  const sortedChains = [...chains].sort((a, b) => a[0][0] - b[0][0]);
 
-  // Plan guaranteed ladder X positions connecting each tier to the tier above
-  const ladderW = 36;
-  const hatchW = 48;
-  const tierLadders = [];
-  let prevLadderX = rng.int(innerLeft + 150, innerRight - 150 - ladderW);
-
-  for (let t = 0; t < tierYs.length; t++) {
-    const lowerY = allLevels[t];
-    const upperY = allLevels[t + 1];
-
-    let lx = rng.int(innerLeft + 70, innerRight - 70 - ladderW);
-    for (let tries = 0; tries < 12; tries++) {
-      const candidate = rng.int(innerLeft + 70, innerRight - 70 - ladderW);
-      if (Math.abs(candidate - prevLadderX) >= 150) {
-        lx = candidate;
-        break;
-      }
-    }
-    prevLadderX = lx;
-
-    const rungList = [{ x: lx, lowerY, upperY }];
-
-    if (rng.next() < 0.42) {
-      const altX = lx < HALF_W
-        ? rng.int(HALF_W + 80, innerRight - 80 - ladderW)
-        : rng.int(innerLeft + 80, HALF_W - 80 - ladderW);
-      if (Math.abs(altX - lx) >= 160) {
-        rungList.push({ x: altX, lowerY, upperY });
+  for (let c = 0; c < sortedChains.length; c++) {
+    const pts = sortedChains[c];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const x1 = Math.round(pts[i][0]);
+      const y1 = Math.round(pts[i][1]);
+      const x2 = Math.round(pts[i + 1][0]);
+      const y2 = Math.round(pts[i + 1][1]);
+      if (x2 > x1) {
+        slopes.push({
+          x1,
+          y1,
+          x2,
+          y2,
+          fillDepth: Math.max(120, worldH - Math.min(y1, y2) + 40)
+        });
       }
     }
 
-    tierLadders.push(rungList);
-    for (const r of rungList) {
-      ladders.push({
-        x: r.x,
-        y: r.upperY - 12,
-        w: ladderW,
-        h: (r.lowerY - r.upperY) + 12
+    const chainStart = pts[0];
+    const chainEnd = pts[pts.length - 1];
+
+    // If chain starts away from left wall, mark cliff lip with warning stake
+    if (chainStart[0] > innerL + 18) {
+      cliffStakes.push({
+        x: Math.round(chainStart[0] + 12),
+        y: Math.round(chainStart[1]),
+        side: "left"
       });
     }
+    // If chain ends before right wall, mark cliff lip with warning stake
+    if (chainEnd[0] < innerR - 18) {
+      cliffStakes.push({
+        x: Math.round(chainEnd[0] - 12),
+        y: Math.round(chainEnd[1]),
+        side: "right"
+      });
+    }
+
+    if (c + 1 < sortedChains.length) {
+      const nextStart = sortedChains[c + 1][0];
+      if (nextStart[0] > chainEnd[0] + 16) {
+        chasms.push({
+          x1: Math.round(chainEnd[0]),
+          x2: Math.round(nextStart[0])
+        });
+      }
+    }
   }
 
-  // Build horizontal platforms on each elevated tier, cutting red oneWay hatches at ladder tops
-  const walkableLedges = [
-    { x: innerLeft, y: floorY, w: innerW, tier: 0 }
+  return { solids, slopes, chasms, cliffStakes };
+}
+
+function isSnowRoomPassable(room) {
+  if (!room || !room.spawn || !room.exit || !Array.isArray(room.slopes) || room.slopes.length === 0) {
+    return false;
+  }
+
+  const maxChasmGap = 104; // Calibrated for slow Prosthesis speed + snow slide safety
+  const maxStepUp = 78;    // Safely below 92.4px hero jump apex
+  const maxSlopeGrade = 0.52;
+
+  for (const sl of room.slopes) {
+    const dx = sl.x2 - sl.x1;
+    if (dx <= 0) return false;
+    const grade = Math.abs(sl.y2 - sl.y1) / dx;
+    if (grade > maxSlopeGrade) return false;
+  }
+
+  for (const ch of (room.chasms || [])) {
+    const gapW = ch.x2 - ch.x1;
+    if (gapW > maxChasmGap) return false;
+
+    const leftY = getSnowSurfaceY(room.slopes, ch.x1 - 4);
+    const rightY = getSnowSurfaceY(room.slopes, ch.x2 + 4);
+    if (leftY === null || rightY === null) return false;
+    if (leftY - rightY > maxStepUp) return false; // Jump upward across chasm cannot exceed jump height
+
+    // Ensure at least 84px of solid landing pad after chasm so snow inertia never forces an unfair fall
+    let landSpan = 0;
+    for (let sx = ch.x2; sx <= ch.x2 + 120; sx += 8) {
+      if (getSnowSurfaceY(room.slopes, sx) !== null) landSpan += 8;
+      else break;
+    }
+    if (landSpan < 84) return false;
+  }
+
+  const spawnFootX = room.spawn.x + 17;
+  if (getSnowSurfaceY(room.slopes, spawnFootX) === null) return false;
+
+  const exitCenterX = room.exit.x + room.exit.w * 0.5;
+  if (getSnowSurfaceY(room.slopes, exitCenterX) === null) return false;
+
+  return true;
+}
+
+function createSnowEnemy(kind, centerX, slopes, minX, maxX, transitions, isBoss = false) {
+  const surfaceY = getSnowSurfaceY(slopes, centerX) ?? (H - 56);
+  if (typeof createEnemyInstance === "function") {
+    const e = createEnemyInstance(kind, centerX, Math.round(surfaceY), minX, maxX, transitions, isBoss);
+    if (isBoss) {
+      e.name = "THE FROST TITAN";
+    }
+    return e;
+  }
+  const w = isBoss ? 84 : (kind === "giant" ? 56 : (kind === "knifer" ? 32 : 34));
+  const h = isBoss ? 138 : (kind === "giant" ? 92 : (kind === "knifer" ? 51 : 56));
+  const atkMult = getCompoundAttackMultiplier(transitions);
+  return {
+    kind: kind || "blade",
+    isBoss,
+    name: isBoss ? "THE FROST TITAN" : undefined,
+    x: Math.round(centerX - w * 0.5),
+    y: Math.round(surfaceY) - h,
+    w,
+    h,
+    vx: -64,
+    chaseSpeed: 132,
+    minX,
+    maxX,
+    facing: -1,
+    hp: isBoss ? Math.round(720 * (1 + transitions * 0.03)) : 48,
+    maxHp: isBoss ? Math.round(720 * (1 + transitions * 0.03)) : 48,
+    atk: Math.round((isBoss ? 25 : 15) * atkMult),
+    scoreValue: isBoss ? 5500 : (kind === "giant" ? 850 : 260),
+    aiState: "PATROL",
+    aiTimer: 0,
+    animTimer: 0,
+    hurtTimer: 0,
+    alive: true
+  };
+}
+
+// Stage 002 Room 0: Snow Base Camp with gentle starter slope and Hat Alien
+function generateStage002Start(runSeed = 0) {
+  const worldW = W;
+  const worldH = H;
+  const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
+  const innerL = 24;
+  const innerR = worldW - 24;
+
+  const chains = [
+    [
+      [innerL, 488],
+      [220, 488],
+      [380, 556],
+      [innerR, 556]
+    ]
   ];
 
-  for (let t = 0; t < tierYs.length; t++) {
-    const y = tierYs[t];
-    const platH = 18;
-    const enteringLadders = tierLadders[t].map(r => r.x + ladderW * 0.5).sort((a, b) => a - b);
-    const exitingLadders = (t + 1 < tierLadders.length)
-      ? tierLadders[t + 1].map(r => r.x + ladderW * 0.5)
-      : [];
+  const { solids, slopes, chasms, cliffStakes } = buildSnowTerrainFromChains(chains, worldW, worldH);
+  const spawnY = getSnowSurfaceY(slopes, 76) - heroH;
+  const exitY = getSnowSurfaceY(slopes, innerR - 42) - 72;
 
-    const anchors = [...enteringLadders, ...exitingLadders];
-    const minSpan = Math.max(220, Math.min(...anchors) - 90);
-    const maxSpan = Math.min(innerRight - 24, Math.max(...anchors) + 90);
-
-    const spans = [];
-    if (maxSpan - minSpan > 560 || rng.next() < 0.45) {
-      const leftStart = rng.int(innerLeft + 24, Math.max(innerLeft + 24, Math.min(minSpan, innerLeft + 130)));
-      const rightEnd = rng.int(Math.min(innerRight - 24, Math.max(maxSpan, innerRight - 130)), innerRight - 24);
-      spans.push([leftStart, rightEnd]);
-    } else {
-      const gapCenter = rng.int(HALF_W - 70, HALF_W + 70);
-      const gapHalf = rng.int(34, 48);
-      const s1Start = rng.int(innerLeft + 24, innerLeft + 90);
-      const s1End = Math.max(s1Start + 160, gapCenter - gapHalf);
-      const s2End = rng.int(innerRight - 90, innerRight - 24);
-      const s2Start = Math.min(s2End - 160, gapCenter + gapHalf);
-      spans.push([s1Start, s1End], [s2Start, s2End]);
-    }
-
-    for (const [sx, ex] of spans) {
-      const hatchesInSpan = enteringLadders
-        .map(cx => ({ hx: Math.round(cx - hatchW * 0.5), hw: hatchW }))
-        .filter(h => h.hx >= sx + 12 && h.hx + h.hw <= ex - 12);
-
-      let cursor = sx;
-      for (const h of hatchesInSpan) {
-        if (h.hx - cursor >= 24) {
-          solids.push({ x: cursor, y, w: h.hx - cursor, h: platH, hatched: false });
-        }
-        oneWay.push({ x: h.hx, y, w: h.hw });
-        cursor = h.hx + h.hw;
-      }
-      if (ex - cursor >= 24) {
-        solids.push({ x: cursor, y, w: ex - cursor, h: platH, hatched: false });
-      }
-
-      walkableLedges.push({ x: sx, y, w: ex - sx, tier: t + 1 });
-    }
-  }
-
-  // Place exit on the highest tier, away from the top ladder landing
-  const topLedges = walkableLedges.filter(l => l.tier === tierYs.length);
-  const topLedge = topLedges[topLedges.length - 1] || walkableLedges[walkableLedges.length - 1];
-  const topLadderCenter = tierLadders[tierLadders.length - 1][0].x + ladderW * 0.5;
-  const exitOnRight = topLadderCenter < topLedge.x + topLedge.w * 0.5;
-  const exitW = 36;
-  const exitH = 54;
-  const exitX = exitOnRight
-    ? Math.max(topLedge.x + 12, topLedge.x + topLedge.w - exitW - 14)
-    : Math.min(topLedge.x + topLedge.w - exitW - 12, topLedge.x + 14);
-  const exit = {
-    x: Math.round(exitX),
-    y: Math.round(topLedge.y - exitH),
-    w: exitW,
-    h: exitH,
-    dir: "right"
+  const scr = {
+    id: "stage002_start",
+    stageId: "002",
+    roomType: "START",
+    bgTemplate: "bg001",
+    seed: getStageFloorSeed("002", 0) ^ (runSeed >>> 0),
+    worldW,
+    worldH,
+    pageLeft: "1",
+    pageRight: "2",
+    spawn: { x: 60, y: Math.round(spawnY) },
+    heroSpawn: { x: 60, y: Math.round(spawnY) },
+    exit: { x: innerR - 42, y: Math.round(exitY), w: 36, h: 72, dir: "right" },
+    solids,
+    slopes,
+    chasms,
+    cliffStakes,
+    oneWay: [
+      { x: 250, y: 416, w: 120, h: 10 }
+    ],
+    ladders: [],
+    pickups: [
+      { type: "crown", x: 296, y: 386, w: 28, h: 26, collected: false }
+    ],
+    enemies: []
   };
 
-  // Populate enemies deterministically along walkable ledges
-  const diffScale = typeof setup !== "undefined"
-    ? (setup.difficulty === "ULTIMATE" ? 1.45 : (setup.difficulty === "HARD" ? 1.2 : 1.0))
-    : 1.0;
-  const atkMult = getCompoundAttackMultiplier(floor);
-  const hpScale = (1 + floor * 0.04) * diffScale;
+  if (typeof ensureStartScreenAlien === "function") {
+    ensureStartScreenAlien(scr);
+  }
+  return scr;
+}
 
-  for (const ledge of walkableLedges) {
-    const safeLeft = ledge.tier === 0 ? Math.max(ledge.x + 8, 220) : ledge.x + 8;
-    const safeRight = ledge.x + ledge.w - 8;
-    const usableW = safeRight - safeLeft;
-    if (usableW < 120) continue;
+// Stage 002 Procedural Mountain Floors (1..100+)
+function generateStage002Floor(runSeed, stageIndex = 1) {
+  const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
+  const worldW = W;
+  const worldH = H;
+  const innerL = 24;
+  const innerR = worldW - 24;
 
-    const enemyCount = usableW > 460 && floor >= 4 ? rng.int(1, 2) : (rng.next() < 0.78 ? 1 : 0);
-    for (let i = 0; i < enemyCount; i++) {
-      const slotW = usableW / enemyCount;
-      const minX = Math.round(safeLeft + i * slotW);
-      const maxX = Math.round(safeLeft + (i + 1) * slotW);
-      const spawnGiant = floor >= 3 && rng.next() < Math.min(0.45, 0.16 + floor * 0.003);
+  const seed = (typeof runSeed === "number" && Number.isFinite(runSeed))
+    ? (runSeed >>> 0)
+    : getStageFloorSeed("002", stageIndex);
 
-      if (spawnGiant) {
-        const gw = 54;
-        const gh = 92;
-        const gx = rng.int(minX + 6, Math.max(minX + 6, maxX - gw - 6));
-        const maxHp = Math.round(110 * hpScale);
-        enemies.push({
-          kind: "giant",
-          name: "AXE GIANT",
-          x: gx,
-          y: ledge.y - gh,
-          w: gw,
-          h: gh,
-          vx: (rng.next() < 0.5 ? -1 : 1) * 44,
-          chaseSpeed: 96,
-          chargeSpeed: 122.5,
-          chargeMaxDist: 260,
-          minX,
-          maxX,
-          hp: maxHp,
-          maxHp,
-          atk: Math.round(24 * atkMult),
-          cleaveAtk: Math.round(26 * atkMult),
-          chargeAtk: Math.round(28 * atkMult),
-          weaponLength: 68,
-          weaponAngle: -0.35,
-          visionRange: 420,
-          facing: -1,
-          aiState: "PATROL",
-          aiTimer: 0,
-          alerted: false,
-          alertTimer: 0,
-          aggroTimer: 0,
-          chargeCooldown: 0,
-          chargeDir: 1,
-          chargeDistTraveled: 0,
-          struckThisSwing: false,
-          hurtTimer: 0,
-          animTimer: 0,
-          isBoss: false,
-          scoreValue: 800,
-          alive: true
-        });
-      } else {
-        const bw = 34;
-        const bh = 54;
-        const bx = rng.int(minX + 6, Math.max(minX + 6, maxX - bw - 6));
-        const maxHp = Math.round(40 * hpScale);
-        enemies.push({
-          kind: "blade",
-          name: "BLADEMAN",
-          x: bx,
-          y: ledge.y - bh,
-          w: bw,
-          h: bh,
-          vx: (rng.next() < 0.5 ? -1 : 1) * 62,
-          chaseSpeed: 145,
-          minX,
-          maxX,
-          hp: maxHp,
-          maxHp,
-          atk: Math.round(15 * atkMult),
-          facing: -1,
-          alerted: false,
-          aggroTimer: 0,
-          slashCooldown: 0,
-          slashTimer: 0,
-          hurtTimer: 0,
-          animTimer: 0,
-          scoreValue: 250,
-          alive: true
-        });
+  const stageSalt = Math.imul((stageIndex + 1) >>> 0, 0x9E3779B1) >>> 0;
+  const baseSeed = (seed ^ stageSalt ^ 0x5A17C0DE) >>> 0;
+  const baseRng = createFloorRng(stageIndex, "002");
+
+  const archOrder = [...SNOW_ARCHETYPES];
+  for (let i = archOrder.length - 1; i > 0; i--) {
+    const j = Math.floor(baseRng.next() * (i + 1));
+    [archOrder[i], archOrder[j]] = [archOrder[j], archOrder[i]];
+  }
+
+  function pickStage2Bg(rngObj) {
+    if (stageIndex <= 2) {
+      return rngObj.next() < 0.72 ? "bg001" : "bg002";
+    }
+    if (stageIndex <= 5) {
+      const r = rngObj.next();
+      if (r < 0.30) return "bg001";
+      if (r < 0.80) return "bg002";
+      return "bg003";
+    }
+    const r = rngObj.next();
+    if (r < 0.25) return "bg002";
+    if (r < 0.78) return "bg003";
+    return "bg004";
+  }
+
+  function buildCandidate(attempt) {
+    const rng = createFloorRng(stageIndex * 31 + attempt + 1, "002");
+    const archetype = archOrder[attempt % archOrder.length];
+    let chains = [];
+    const oneWay = [];
+    const patrolSegments = [];
+
+    if (archetype === "FOOTHILL_SWITCHBACKS") {
+      const gap1X = rng.int(320, 370);
+      const gap1W = rng.int(76, 94);
+      const gap2X = rng.int(650, 700);
+      const gap2W = rng.int(76, 94);
+      const peak1Y = rng.int(445, 485);
+      const midY = rng.int(495, 535);
+      const exitY = rng.int(415, 460);
+
+      chains = [
+        [[innerL, 548], [140, 548], [gap1X, peak1Y]],
+        [[gap1X + gap1W, peak1Y + 12], [510, midY], [gap2X, midY - 24]],
+        [[gap2X + gap2W, midY - 12], [835, exitY], [innerR, exitY]]
+      ];
+      oneWay.push({ x: 430, y: midY - 82, w: 128, h: 10 });
+      patrolSegments.push(
+        { minX: 145, maxX: gap1X - 18 },
+        { minX: gap1X + gap1W + 18, maxX: gap2X - 18 },
+        { minX: gap2X + gap2W + 18, maxX: innerR - 64 }
+      );
+    } else if (archetype === "TWIN_PEAKS_VALLEY") {
+      const gapX = rng.int(445, 485);
+      const gapW = rng.int(80, 96);
+      const ridge1Y = rng.int(410, 445);
+      const valleyY = rng.int(530, 558);
+
+      chains = [
+        [[innerL, 538], [130, 538], [285, ridge1Y], [gapX, ridge1Y + 26]],
+        [[gapX + gapW, ridge1Y + 34], [655, valleyY], [805, 468], [innerR, 468]]
+      ];
+      oneWay.push({ x: gapX - 10, y: ridge1Y - 52, w: gapW + 20, h: 10 });
+      patrolSegments.push(
+        { minX: 150, maxX: gapX - 18 },
+        { minX: gapX + gapW + 18, maxX: innerR - 64 }
+      );
+    } else if (archetype === "GLACIER_STEPPES") {
+      const g1X = rng.int(300, 340);
+      const g1W = rng.int(74, 90);
+      const g2X = rng.int(620, 665);
+      const g2W = rng.int(74, 90);
+
+      chains = [
+        [[innerL, 554], [160, 554], [g1X, 496]],
+        [[g1X + g1W, 482], [470, 482], [g2X, 422]],
+        [[g2X + g2W, 408], [820, 408], [innerR, 376]]
+      ];
+      oneWay.push({ x: 390, y: 392, w: 136, h: 10 });
+      patrolSegments.push(
+        { minX: 140, maxX: g1X - 18 },
+        { minX: g1X + g1W + 18, maxX: g2X - 18 },
+        { minX: g2X + g2W + 18, maxX: innerR - 64 }
+      );
+    } else if (archetype === "CRAG_BRIDGES") {
+      const g1X = rng.int(275, 315);
+      const g1W = rng.int(78, 94);
+      const g2X = rng.int(655, 695);
+      const g2W = rng.int(78, 94);
+
+      chains = [
+        [[innerL, 465], [145, 465], [g1X, 505]],
+        [[g1X + g1W, 515], [485, 472], [g2X, 515]],
+        [[g2X + g2W, 505], [825, 455], [innerR, 455]]
+      ];
+      oneWay.push(
+        { x: 255, y: 412, w: 132, h: 10 },
+        { x: 635, y: 412, w: 132, h: 10 }
+      );
+      patrolSegments.push(
+        { minX: 135, maxX: g1X - 18 },
+        { minX: g1X + g1W + 18, maxX: g2X - 18 },
+        { minX: g2X + g2W + 18, maxX: innerR - 64 }
+      );
+    } else if (archetype === "AVALANCHE_RIDGE") {
+      const gapX = rng.int(470, 520);
+      const gapW = rng.int(82, 98);
+
+      chains = [
+        [[innerL, 420], [140, 420], [295, 495], [gapX, 545]],
+        [[gapX + gapW, 545], [690, 480], [835, 535], [innerR, 535]]
+      ];
+      oneWay.push({ x: 350, y: 410, w: 150, h: 10 });
+      patrolSegments.push(
+        { minX: 150, maxX: gapX - 18 },
+        { minX: gapX + gapW + 18, maxX: innerR - 64 }
+      );
+    } else {
+      // SUMMIT_ASCENT: Sustained diagonal climb with two crevasse hops
+      const g1X = rng.int(315, 355);
+      const g1W = rng.int(74, 88);
+      const g2X = rng.int(635, 675);
+      const g2W = rng.int(74, 88);
+
+      chains = [
+        [[innerL, 558], [145, 558], [g1X, 484]],
+        [[g1X + g1W, 470], [500, 402], [g2X, 344]],
+        [[g2X + g2W, 330], [820, 272], [innerR, 272]]
+      ];
+      oneWay.push({ x: 430, y: 315, w: 124, h: 10 });
+      patrolSegments.push(
+        { minX: 145, maxX: g1X - 18 },
+        { minX: g1X + g1W + 18, maxX: g2X - 18 },
+        { minX: g2X + g2W + 18, maxX: innerR - 64 }
+      );
+    }
+
+    const { solids, slopes, chasms, cliffStakes } = buildSnowTerrainFromChains(chains, worldW, worldH);
+    const spawnX = 56;
+    const spawnFootY = getSnowSurfaceY(slopes, spawnX + 17) ?? 548;
+    const exitX = innerR - 42;
+    const exitFootY = getSnowSurfaceY(slopes, exitX + 18) ?? 548;
+
+    const enemies = [];
+    const pickups = [];
+    const maxRoomEnemies = Math.min(8, 3 + Math.floor(stageIndex * 0.55));
+    const giantChance = Math.min(0.32, 0.14 + stageIndex * 0.015);
+    const kniferChance = 0.40;
+
+    for (const seg of patrolSegments) {
+      if (enemies.length >= maxRoomEnemies) break;
+      const span = seg.maxX - seg.minX;
+      if (span < 96) continue;
+
+      const count = span > 260 && enemies.length + 2 <= maxRoomEnemies ? 2 : 1;
+      for (let i = 0; i < count; i++) {
+        const typeRoll = rng.next();
+        let kind = "blade";
+        if (typeRoll < giantChance) kind = "giant";
+        else if (typeRoll < giantChance + kniferChance) kind = "knifer";
+
+        const cx = Math.round(seg.minX + ((i + 0.5) / count) * span);
+        const enemy = createSnowEnemy(kind, cx, slopes, seg.minX, seg.maxX, stageIndex, false);
+        const dirSign = rng.next() < 0.5 ? -1 : 1;
+        enemy.vx = dirSign * Math.abs(enemy.vx);
+        enemy.facing = dirSign;
+        enemy.animTimer = rng.next() * 6;
+        enemies.push(enemy);
       }
+    }
+
+    // Healing chicken every 10th floor
+    if (stageIndex > 0 && stageIndex % 10 === 0 && enemies.length > 0) {
+      const host = enemies[enemies.length - 1];
+      pickups.push({
+        type: "chicken",
+        x: Math.round(host.x + host.w * 0.5 - 16),
+        y: Math.round(host.y + host.h - 28),
+        w: 32,
+        h: 28,
+        collected: false
+      });
+    }
+
+    // Score crown on one-way ice ledge or safe slope
+    if (oneWay.length > 0) {
+      const p = oneWay[0];
+      pickups.push({
+        type: "crown",
+        x: Math.round(p.x + p.w * 0.5 - 14),
+        y: p.y - 30,
+        w: 28,
+        h: 26,
+        collected: false
+      });
+    }
+
+    return {
+      id: `stage002_floor_${String(stageIndex).padStart(3, "0")}`,
+      stageId: "002",
+      roomType: "RANDOM",
+      archetype,
+      bgTemplate: pickStage2Bg(rng),
+      floorNumber: stageIndex,
+      seed: baseSeed,
+      worldW,
+      worldH,
+      pageLeft: stageIndex * 2 + 1,
+      pageRight: stageIndex * 2 + 2,
+      spawn: { x: spawnX, y: Math.round(spawnFootY - heroH) },
+      heroSpawn: { x: spawnX, y: Math.round(spawnFootY - heroH) },
+      exit: { x: exitX, y: Math.round(exitFootY - 72), w: 36, h: 72, dir: "right" },
+      solids,
+      slopes,
+      chasms,
+      cliffStakes,
+      oneWay,
+      ladders: [],
+      pickups,
+      enemies
+    };
+  }
+
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const candidate = buildCandidate(attempt);
+    if (isSnowRoomPassable(candidate)) {
+      return candidate;
     }
   }
 
-  // Deterministic pickups
-  const midLedges = walkableLedges.filter(l => l.tier > 0);
-  if (midLedges.length > 0 && (floor % 2 === 0 || rng.next() < 0.45)) {
-    const healLedge = rng.pick(midLedges);
-    const px = rng.int(healLedge.x + 18, Math.max(healLedge.x + 18, healLedge.x + healLedge.w - 50));
-    pickups.push({
-      type: "chicken",
-      x: px,
-      y: healLedge.y - 28,
-      w: 34,
-      h: 28,
-      collected: false
-    });
-  }
-  if (midLedges.length > 0 && rng.next() < 0.65) {
-    const crownLedge = midLedges[0];
-    const cx = rng.int(crownLedge.x + 18, Math.max(crownLedge.x + 18, crownLedge.x + crownLedge.w - 44));
-    pickups.push({
-      type: "crown",
-      x: cx,
-      y: crownLedge.y - 24,
-      w: 26,
-      h: 24,
-      collected: false
-    });
-  }
-
+  // Guaranteed passable fallback snow valley
+  const fbChains = [
+    [[innerL, 540], [220, 540], [420, 480]],
+    [[504, 480], [720, 530], [innerR, 530]]
+  ];
+  const { solids, slopes, chasms, cliffStakes } = buildSnowTerrainFromChains(fbChains, worldW, worldH);
   return {
-    id: `stage001_floor_${String(floor).padStart(3, "0")}`,
-    stageId: "001",
-    bgTemplate,
-    floorNumber: floor,
-    seed: rng.seed,
-    pageLeft: floor * 2 + 1,
-    pageRight: floor * 2 + 2,
-    heroSpawn: { x: 64, y: floorY - hero.h },
+    id: `stage002_floor_${String(stageIndex).padStart(3, "0")}`,
+    stageId: "002",
+    roomType: "RANDOM",
+    archetype: "FOOTHILL_SWITCHBACKS",
+    bgTemplate: "bg001",
+    floorNumber: stageIndex,
+    seed: baseSeed,
+    worldW,
+    worldH,
+    pageLeft: stageIndex * 2 + 1,
+    pageRight: stageIndex * 2 + 2,
+    spawn: { x: 56, y: 540 - heroH },
+    heroSpawn: { x: 56, y: 540 - heroH },
+    exit: { x: innerR - 42, y: 530 - 72, w: 36, h: 72, dir: "right" },
     solids,
-    oneWay,
-    ladders,
-    enemies,
-    pickups,
-    exit
+    slopes,
+    chasms,
+    cliffStakes,
+    oneWay: [],
+    ladders: [],
+    pickups: [{ type: "crown", x: 600, y: 470, w: 28, h: 26, collected: false }],
+    enemies: [
+      createSnowEnemy("blade", 310, slopes, 160, 405, stageIndex, false),
+      createSnowEnemy("knifer", 640, slopes, 520, 820, stageIndex, false)
+    ]
   };
 }
 
-function generateStage001Boss(floorNum) {
-  const floorY = H - 34;
-  const atkMult = getCompoundAttackMultiplier(floorNum);
-  const diffScale = typeof setup !== "undefined"
-    ? (setup.difficulty === "ULTIMATE" ? 1.5 : (setup.difficulty === "HARD" ? 1.25 : 1.0))
-    : 1.0;
-  const bossHp = Math.round((480 + floorNum * 12) * diffScale);
+// Stage 002 Summit Boss Chamber (uses bg004 flat-topped mesa)
+function generateStage002Boss(transitions = 10) {
+  const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
+  const innerL = 24;
+  const innerR = W - 24;
+  const mesaY = 548;
+
+  // Wide central summit mesa flanked by two small crevasses
+  const chains = [
+    [[innerL, 534], [126, 534]],
+    [[208, mesaY], [776, mesaY]],
+    [[858, 534], [innerR, 534]]
+  ];
+  const { solids, slopes, chasms, cliffStakes } = buildSnowTerrainFromChains(chains, W, H);
 
   return {
-    id: "stage001_boss_chamber",
-    stageId: "001",
-    bgTemplate: "bg003",
-    pageLeft: 201,
-    pageRight: 202,
-    heroSpawn: { x: 68, y: floorY - hero.h },
-    solids: [
-      { x: 0, y: 0, w: 24, h: H, hatched: true },
-      { x: W - 24, y: 0, w: 24, h: H, hatched: true },
-      { x: 0, y: 0, w: W, h: 54, hatched: true },
-      { x: 0, y: floorY, w: W, h: 34, hatched: true },
-      { x: 90, y: 390, w: 220, h: 18, hatched: false },
-      { x: W - 310, y: 390, w: 220, h: 18, hatched: false },
-      { x: HALF_W - 150, y: 265, w: 300, h: 18, hatched: false }
-    ],
-    oneWay: [],
-    ladders: [
-      { x: 130, y: 378, w: 36, h: floorY - 378 },
-      { x: W - 166, y: 378, w: 36, h: floorY - 378 }
-    ],
-    enemies: [
-      {
-        kind: "giant",
-        name: "ABYSS EXECUTIONER",
-        x: W - 240,
-        y: floorY - 124,
-        w: 74,
-        h: 124,
-        vx: -54,
-        chaseSpeed: 112,
-        chargeSpeed: 155,
-        chargeMaxDist: 360,
-        minX: 30,
-        maxX: W - 30,
-        hp: bossHp,
-        maxHp: bossHp,
-        atk: Math.round(32 * atkMult),
-        cleaveAtk: Math.round(36 * atkMult),
-        chargeAtk: Math.round(40 * atkMult),
-        weaponLength: 92,
-        weaponAngle: -0.35,
-        visionRange: 640,
-        facing: -1,
-        aiState: "CHASE",
-        aiTimer: 0,
-        alerted: true,
-        alertTimer: 0,
-        aggroTimer: 999,
-        chargeCooldown: 1.5,
-        chargeDir: -1,
-        chargeDistTraveled: 0,
-        struckThisSwing: false,
-        hurtTimer: 0,
-        animTimer: 0,
-        isBoss: true,
-        scoreValue: 5000,
-        alive: true
-      }
-    ],
-    pickups: [
-      { type: "chicken", x: HALF_W - 17, y: 265 - 28, w: 34, h: 28, collected: false }
-    ],
+    id: "stage002_boss_chamber",
+    stageId: "002",
+    roomType: "BOSS",
+    bgTemplate: "bg004",
+    worldW: W,
+    worldH: H,
+    pageLeft: "SUMMIT",
+    pageRight: "BOSS",
+    spawn: { x: 46, y: 534 - heroH },
+    heroSpawn: { x: 46, y: 534 - heroH },
     exit: {
-      x: W - 78,
-      y: floorY - 58,
-      w: 42,
-      h: 58,
+      x: innerR - 44,
+      y: 534 - 72,
+      w: 36,
+      h: 72,
       dir: "right",
       lockedUntilBossDead: true
-    }
+    },
+    solids,
+    slopes,
+    chasms,
+    cliffStakes,
+    oneWay: [
+      { x: 250, y: 462, w: 124, h: 12 },
+      { x: 610, y: 462, w: 124, h: 12 }
+    ],
+    ladders: [],
+    pickups: [
+      { type: "chicken", x: 294, y: 462 - 28, w: 34, h: 28, collected: false },
+      { type: "chicken", x: 654, y: 462 - 28, w: 34, h: 28, collected: false }
+    ],
+    enemies: [
+      createSnowEnemy("giant", W * 0.64, slopes, 224, 760, transitions, true)
+    ]
   };
 }
 
-function generateStage001Vault() {
+// Stage 002 Summit Treasure Vault (solid snow plateau — no fatal pits in reward room)
+function generateStage002Vault() {
+  const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
+  const innerL = 24;
+  const innerR = W - 24;
   const floorY = H - 34;
+
+  const chains = [
+    [[innerL, floorY], [innerR, floorY]]
+  ];
+  const { solids, slopes, chasms, cliffStakes } = buildSnowTerrainFromChains(chains, W, H);
+
   return {
-    id: "stage001_treasure_vault",
-    stageId: "001",
+    id: "stage002_treasure_vault",
+    stageId: "002",
+    roomType: "TREASURE",
     bgTemplate: "bg003",
     isFinal: true,
-    pageLeft: 203,
-    pageRight: 204,
-    heroSpawn: { x: 68, y: floorY - hero.h },
-    solids: [
-      { x: 0, y: 0, w: 24, h: H, hatched: true },
-      { x: W - 24, y: 0, w: 24, h: H, hatched: true },
-      { x: 0, y: 0, w: W, h: 54, hatched: true },
-      { x: 0, y: floorY, w: W, h: 34, hatched: true },
-      { x: 140, y: 400, w: 250, h: 18, hatched: false },
-      { x: 570, y: 400, w: 250, h: 18, hatched: false },
-      { x: 330, y: 270, w: 300, h: 18, hatched: false }
-    ],
-    oneWay: [],
-    ladders: [
-      { x: 220, y: 388, w: 36, h: floorY - 388 },
-      { x: 462, y: 258, w: 36, h: floorY - 258 },
-      { x: 704, y: 388, w: 36, h: floorY - 388 }
-    ],
-    enemies: [],
-    pickups: [], // Populated by scatterTreasureRoomItems(scr) in js/physics.js
+    worldW: W,
+    worldH: H,
+    pageLeft: "SUMMIT",
+    pageRight: "VAULT",
+    spawn: { x: 76, y: floorY - heroH },
+    heroSpawn: { x: 76, y: floorY - heroH },
     exit: {
-      x: W - 82,
-      y: floorY - 62,
-      w: 46,
-      h: 62,
+      x: W - 92,
+      y: floorY - 110,
+      w: 54,
+      h: 110,
       dir: "right",
       label: "VAULT"
-    }
+    },
+    solids,
+    slopes,
+    chasms,
+    cliffStakes,
+    oneWay: [
+      { x: 220, y: 440, w: 180, h: 12 },
+      { x: 584, y: 440, w: 180, h: 12 }
+    ],
+    ladders: [],
+    pickups: [
+      { type: "crown", x: 735, y: floorY - 26, w: 28, h: 24, collected: false }
+    ],
+    enemies: []
   };
 }
 
 // ============================================================================
-// STAGE REGISTRY — Add Stage 002+ landscape templates here without editing core flow
+// STAGE REGISTRY & UNIFIED DISPATCHER
 // ============================================================================
 const STAGE_GENERATORS = {
   "001": {
     stageId: "001",
-    stageName: "RUIN CAVE",
+    stageName: "INK RUINS",
     bgm: "music/music001.mp3",
+    maxFloors: 100
+  },
+  "002": {
+    stageId: "002",
+    stageName: "SNOW PEAK",
+    bgm: "music/music002.mp3",
     maxFloors: 100,
-    nextStageId: null, // Change to "002" once Stage 002 landscape templates are registered
-    generateFloor: generateStage001Floor,
-    generateBoss: generateStage001Boss,
-    generateVault: generateStage001Vault
+    generateStart: generateStage002Start,
+    generateFloor: generateStage002Floor,
+    generateBoss: generateStage002Boss,
+    generateVault: generateStage002Vault
   }
 };
 
-function registerStageGenerator(stageId, config) {
-  const key = String(stageId).padStart(3, "0");
-  STAGE_GENERATORS[key] = {
-    stageId: key,
-    stageName: config.stageName || `STAGE ${key}`,
-    bgm: config.bgm || `music/music${key}.mp3`,
-    maxFloors: config.maxFloors || MAX_FLOORS,
-    nextStageId: config.nextStageId || null,
-    generateStart: config.generateStart || null,
-    generateFloor: config.generateFloor,
-    generateBoss: config.generateBoss,
-    generateVault: config.generateVault
-  };
-}
-
 function getActiveStageGenerator() {
-  const id = String(game.stageId || "001").padStart(3, "0");
+  const id = String((typeof game !== "undefined" && game.stageId) || "001").padStart(3, "0");
   return STAGE_GENERATORS[id] || STAGE_GENERATORS["001"];
-}
-
-function applyScreenToGame(scr) {
-  game.activeScreen = scr;
-  game.bullets.length = 0;
-  game.bones.length = 0;
-  game.missiles.length = 0;
-  game.particles.length = 0;
-  game.shockwaves.length = 0;
-
-  const spawn = scr.heroSpawn || { x: 112, y: (H - 34) - hero.h };
-  hero.x = spawn.x;
-  hero.y = spawn.y;
-  hero.vx = 0;
-  hero.vy = 0;
-  hero.grounded = true;
-  hero.onLadder = false;
-  hero.activeLadder = null;
-  hero.dropThroughTimer = 0;
-  hero.invulnTimer = 0.5;
-  game.camX = 0;
-  game.camY = 0;
-}
-
-async function switchToStage(nextStageId) {
-  const id = String(nextStageId).padStart(3, "0");
-  const gen = STAGE_GENERATORS[id];
-  if (!gen) return false;
-
-  game.stageId = id;
-  game.transitions = 0;
-  game.bossArmed = false;
-  game.bossDefeated = false;
-
-  if (typeof stageManager !== "undefined") {
-    stageManager.stageFolder = `./Stages/${id}`;
-    stageManager.bgImages = {};
-    if (!stageManager.data) stageManager.data = {};
-    stageManager.data.stageName = gen.stageName;
-    stageManager.data.bgm = gen.bgm;
-
-    try {
-      const res = await fetch(`${stageManager.stageFolder}/stage.json`, { cache: "no-store" });
-      if (res.ok) {
-        const parsed = await res.json();
-        if (parsed) {
-          stageManager.data = { ...stageManager.data, ...parsed };
-          if (Array.isArray(parsed.screens)) {
-            parsed.screens.forEach((scr, idx) => {
-              const key = scr.id || scr.file || String(idx);
-              const imgFile = scr.image || scr.file;
-              if (imgFile) {
-                stageManager.bgImages[key] = loadOptionalImage(`${stageManager.stageFolder}/${imgFile}`);
-              }
-            });
-          }
-        }
-      }
-    } catch (_) {}
-
-    if (typeof resolveStageBgmPath === "function" && typeof createStage001BgmAudio === "function") {
-      const resolvedBgmSrc = resolveStageBgmPath(stageManager.stageFolder, stageManager.data.bgm);
-      if (stageManager.bgmAudio) stageManager.bgmAudio.pause();
-      stageManager.bgmAudio = createStage001BgmAudio(resolvedBgmSrc);
-      SFX.syncBgm();
-    }
-  }
-
-  // Start Stage 2+ either on its custom ENTRY screen (if defined) or directly on Floor 1
-  if (typeof gen.generateStart === "function") {
-    game.roomType = "START";
-    const startScr = gen.generateStart();
-    game.runSeed = startScr.seed || getStageFloorSeed(id, 0);
-    applyScreenToGame(startScr);
-  } else {
-    game.transitions = 1;
-    game.roomType = "RANDOM";
-    const floor1 = gen.generateFloor(1);
-    game.runSeed = floor1.seed || getStageFloorSeed(id, 1);
-    applyScreenToGame(floor1);
-  }
-  return true;
-}
-
-function advanceToNextScreen() {
-  const gen = getActiveStageGenerator();
-  const stageMaxFloors = gen.maxFloors || MAX_FLOORS;
-
-  if (game.roomType === "TREASURE") {
-    if (gen.nextStageId && STAGE_GENERATORS[gen.nextStageId]) {
-      switchToStage(gen.nextStageId);
-      SFX.beep(520, 0.22, "triangle", 0.1, 880);
-      return;
-    }
-    game.state = "VICTORY";
-    if (typeof SFX !== "undefined" && typeof SFX.playVictoryFanfare === "function") {
-      SFX.playVictoryFanfare();
-    }
-    SFX.syncBgm();
-    return;
-  }
-
-  if (game.roomType === "BOSS") {
-    game.roomType = "TREASURE";
-    game.runSeed = getStageFloorSeed(gen.stageId, stageMaxFloors + 2);
-    const vault = gen.generateVault(game.transitions);
-    if (typeof scatterTreasureRoomItems === "function") {
-      scatterTreasureRoomItems(vault);
-    }
-    applyScreenToGame(vault);
-    SFX.beep(580, 0.22, "triangle", 0.1, 980);
-    return;
-  }
-
-  // Enter Boss Chamber if player armed [B] after Floor 10 OR reached the stage's 100-floor summit
-  if ((game.transitions >= 10 && game.bossArmed) || game.transitions >= stageMaxFloors) {
-    game.roomType = "BOSS";
-    game.bossArmed = false;
-    game.bossDefeated = false;
-    game.runSeed = getStageFloorSeed(gen.stageId, stageMaxFloors + 1);
-    applyScreenToGame(gen.generateBoss(game.transitions));
-    SFX.beep(140, 0.35, "sawtooth", 0.12, 65);
-    return;
-  }
-
-  // Advance to the next deterministic floor (1..100) for the active stage
-  game.transitions = Math.min(stageMaxFloors, game.transitions + 1);
-  game.roomType = "RANDOM";
-  const nextScr = gen.generateFloor(game.transitions);
-  game.runSeed = nextScr.seed || getStageFloorSeed(gen.stageId, game.transitions);
-  applyScreenToGame(nextScr);
-  SFX.beep(440, 0.12, "triangle", 0.08, 660);
 }
