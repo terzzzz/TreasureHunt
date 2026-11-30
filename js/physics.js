@@ -16,6 +16,15 @@ const BLADE_POST_HIT_IDLE_SEC = 4.0;
 const KNIFER_POST_HIT_IDLE_SEC = 4.0;
 const GIANT_POST_HIT_IDLE_SEC = 2.0;
 
+// Universal Low-HP Stun Tuning (< 30% HP)
+const ENEMY_LOW_HP_STUN_SEC = 0.8;
+const ENEMY_LOW_HP_THRESHOLD = 0.30;
+
+// Bowman Crossbow Tuning (Stage 002)
+const BOWMAN_SIGHT_RANGE = 390;
+const BOWMAN_ARROW_SPEED = 390;
+const BOWMAN_RELOAD_SEC = 1.45;
+
 // Super Cannon (頂帽大炮) Tuning
 const CANNON_ROUNDS_PER_ROOM = 2;                        // Limited to 2 rounds per room
 const CANNON_DAMAGE = 200;                               // 200 AoE damage
@@ -65,6 +74,7 @@ const game = {
   bullets: [],
   bones: [],
   missiles: [],
+  enemyProjectiles: [],
   particles: [],
   shockwaves: []
 };
@@ -322,6 +332,7 @@ function stepHero(input, scr) {
     game._cannonRoomRef = scr;
     hero.hatMaxAmmo = CANNON_ROUNDS_PER_ROOM;
     hero.hatAmmo = hero.hasMissileHat ? CANNON_ROUNDS_PER_ROOM : 0;
+    if (Array.isArray(game.enemyProjectiles)) game.enemyProjectiles.length = 0;
     scatterTreasureRoomItems(scr);
   }
 
@@ -761,6 +772,7 @@ function findSurfaceHit(scr, x1, y1, x2, y2) {
 function stepProjectilesAndPickups(scr) {
   scatterTreasureRoomItems(scr);
   const snowMode = isSnowStageActive(scr);
+  if (!Array.isArray(game.enemyProjectiles)) game.enemyProjectiles = [];
 
   for (const p of scr.pickups) {
     if (p.collected) continue;
@@ -863,6 +875,41 @@ function stepProjectilesAndPickups(scr) {
       }
     }
     if (hitEnemy) game.bones.splice(i, 1);
+  }
+
+  // Enemy ranged projectiles (e.g. Bowman crossbow bolts)
+  for (let i = game.enemyProjectiles.length - 1; i >= 0; i--) {
+    const proj = game.enemyProjectiles[i];
+    proj.life = (proj.life ?? 3.0) - DT;
+    if (proj.life <= 0) {
+      game.enemyProjectiles.splice(i, 1);
+      continue;
+    }
+
+    const prevCx = proj.x + (proj.w || 28) * 0.5;
+    const prevCy = proj.y + (proj.h || 6) * 0.5;
+    proj.vy += (proj.gravity ?? 95) * DT;
+    proj.x += proj.vx * DT;
+    proj.y += proj.vy * DT;
+    const curCx = proj.x + (proj.w || 28) * 0.5;
+    const curCy = proj.y + (proj.h || 6) * 0.5;
+
+    const hitSurface = findSurfaceHit(scr, prevCx, prevCy, curCx, curCy);
+    if (hitSurface || curCy > game.worldH || curCx < -30 || curCx > game.worldW + 30) {
+      const fx = hitSurface ? hitSurface.x : curCx;
+      const fy = hitSurface ? hitSurface.y : curCy;
+      spawnParticles(fx, fy, snowMode ? "#e0f2fe" : "#cbd5e1", 6, 100);
+      SFX.beep(310, 0.05, "triangle", 0.05, 190);
+      game.enemyProjectiles.splice(i, 1);
+      continue;
+    }
+
+    if (segmentHitsBox(prevCx, prevCy, curCx, curCy, hero) || rectsOverlap(proj, hero)) {
+      const knockDir = proj.vx >= 0 ? 1 : -1;
+      damageHero(proj.damage || 16, knockDir);
+      spawnParticles(curCx, curCy, "#bae6fd", 8, 130);
+      game.enemyProjectiles.splice(i, 1);
+    }
   }
 
   for (let i = game.missiles.length - 1; i >= 0; i--) {
@@ -1055,32 +1102,23 @@ function snapEnemyToGround(scr, e) {
 }
 
 function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
+  if (!enemy || !enemy.alive) return;
+  const maxHp = enemy.maxHp || enemy.hp || 1;
+  const prevHp = enemy.hp;
+
   enemy.hp -= dmg;
   enemy.hurtTimer = 0.14;
   enemy.seenByPlayer = true;
   spawnParticles(hitX, hitY, "#dc2626", 6, 120);
   SFX.beep(190, 0.07, "square", 0.07, 110);
 
-  if (enemy.hp > 0) {
-    // Super Cannon blasts can knock non-boss enemies off snow ledges into chasms!
-    if (isCannonBlast && !enemy.isBoss && isSnowStageActive()) {
-      const pushDir = (enemy.x + enemy.w * 0.5) >= hitX ? 1 : -1;
-      enemy.knockVx = pushDir * 255;
-      enemy.knockTimer = 0.34;
-    }
-
-    if (enemy.kind === "giant") {
-      alertGiantAxeman(enemy);
-    } else if (enemy.kind === "blade" || enemy.kind === "knifer") {
-      enemy.alerted = true;
-      enemy.aggroTimer = 5.0;
-      enemy.facing = (hero.x + hero.w * 0.5) < (enemy.x + enemy.w * 0.5) ? -1 : 1;
-    }
-  }
-
   if (enemy.hp <= 0) {
+    // Dead -> skip stun and go straight to death state
+    enemy.hp = 0;
     enemy.alive = false;
-    game.score += enemy.scoreValue || (enemy.kind === "giant" ? 800 : 250);
+    enemy.stunTimer = 0;
+    enemy.aiState = "DEAD";
+    game.score += enemy.scoreValue || (enemy.kind === "giant" ? 800 : (enemy.kind === "bowman" ? 320 : 250));
 
     if (enemy.kind === "alien" && game.activeScreen && Array.isArray(game.activeScreen.pickups)) {
       game.activeScreen.pickups.push({
@@ -1103,6 +1141,38 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     }
     spawnParticles(enemy.x + enemy.w / 2, enemy.y + enemy.h / 2, "#1e293b", 16, 200);
     SFX.beep(150, 0.22, "sawtooth", 0.1, 55);
+    return;
+  }
+
+  // Trigger 0.8s stun once when HP passes below 30% (still takes damage while stunned)
+  const threshold30 = maxHp * ENEMY_LOW_HP_THRESHOLD;
+  if (!enemy._below30StunDone && prevHp >= threshold30 && enemy.hp < threshold30) {
+    enemy._below30StunDone = true;
+    enemy.stunTimer = ENEMY_LOW_HP_STUN_SEC;
+    enemy.aiState = "STUN";
+    enemy.cannonWindingUp = false;
+    enemy.aiTimer = 0;
+    enemy.slashTimer = 0;
+    spawnParticles(enemy.x + enemy.w * 0.5, enemy.y + 8, "#fde047", 10, 130);
+    SFX.beep(310, 0.14, "triangle", 0.08, 170);
+  }
+
+  // Super Cannon blasts can knock non-boss enemies off snow ledges into chasms!
+  if (isCannonBlast && !enemy.isBoss && isSnowStageActive()) {
+    const pushDir = (enemy.x + enemy.w * 0.5) >= hitX ? 1 : -1;
+    enemy.knockVx = pushDir * 255;
+    enemy.knockTimer = 0.34;
+  }
+
+  if (enemy.kind === "giant") {
+    alertGiantAxeman(enemy);
+  } else if (enemy.kind === "blade" || enemy.kind === "knifer") {
+    enemy.alerted = true;
+    enemy.aggroTimer = 5.0;
+    enemy.facing = (hero.x + hero.w * 0.5) < (enemy.x + enemy.w * 0.5) ? -1 : 1;
+  } else if (enemy.kind === "bowman") {
+    enemy.alerted = true;
+    enemy.facing = (hero.x + hero.w * 0.5) < (enemy.x + enemy.w * 0.5) ? -1 : 1;
   }
 }
 
@@ -1133,12 +1203,111 @@ function stepEnemies(scr) {
     // Handle Super Cannon knockback displacement
     if (e.knockTimer > 0) {
       e.knockTimer = Math.max(0, e.knockTimer - DT);
+      if ((e.stunTimer || 0) > 0) e.stunTimer = Math.max(0, e.stunTimer - DT);
       e.x = Math.max(24, Math.min(game.worldW - 24 - e.w, e.x + (e.knockVx || 0) * DT));
       snapEnemyToGround(scr, e);
       continue;
     }
 
+    // Universal < 30% HP 0.8s stun lock (enemy freezes in place but still takes damage)
+    if ((e.stunTimer || 0) > 0) {
+      e.stunTimer = Math.max(0, e.stunTimer - DT);
+      snapEnemyToGround(scr, e);
+      if (e.stunTimer === 0 && e.aiState === "STUN") {
+        if (e.kind === "giant") e.aiState = e.alerted ? "CHASE" : "PATROL";
+        else if (e.kind === "bowman" || e.kind === "alien") e.aiState = "IDLE";
+        else e.aiState = "PATROL";
+      }
+      continue;
+    }
+
     const playerSawEnemy = hasPlayerSeenEnemy(e);
+
+    if (e.kind === "bowman") {
+      if (e.shootCooldown > 0) e.shootCooldown = Math.max(0, e.shootCooldown - DT);
+      snapEnemyToGround(scr, e);
+
+      const ex = e.x + e.w * 0.5;
+      const ey = e.y + e.h * 0.36;
+      const hx = hero.x + hero.w * 0.5;
+      const hy = hero.y + hero.h * 0.45;
+      const dx = hx - ex;
+      const absDx = Math.abs(dx);
+      const absDy = Math.abs(hy - ey);
+      const sightRange = e.visionRange || BOWMAN_SIGHT_RANGE;
+      const state = e.aiState || "IDLE";
+
+      const canEngage =
+        game.state === "PLAY" &&
+        (playerSawEnemy || e.alerted) &&
+        absDx <= sightRange &&
+        absDy <= 185 &&
+        !findSurfaceHit(scr, ex, ey, hx, hy);
+
+      if (state === "IDLE") {
+        if (canEngage) {
+          e.facing = dx < 0 ? -1 : 1;
+          if (e.shootCooldown <= 0) {
+            e.aiState = "DRAW1";
+            e.aiTimer = 0.22;
+          }
+        }
+      } else if (state === "DRAW1") {
+        e.facing = dx < 0 ? -1 : 1;
+        e.aiTimer -= DT;
+        if (e.aiTimer <= 0) {
+          e.aiState = "DRAW2";
+          e.aiTimer = 0.22;
+        }
+      } else if (state === "DRAW2") {
+        e.facing = dx < 0 ? -1 : 1;
+        e.aiTimer -= DT;
+        if (e.aiTimer <= 0) {
+          e.aiState = "AIM";
+          e.aiTimer = 0.34;
+          SFX.beep(290, 0.09, "triangle", 0.06, 420);
+        }
+      } else if (state === "AIM") {
+        e.facing = dx < 0 ? -1 : 1;
+        e.aiTimer -= DT;
+        if (e.aiTimer <= 0) {
+          const dir = e.facing || (dx < 0 ? -1 : 1);
+          const muzzleX = dir === 1 ? (e.x + e.w + 4) : (e.x - 32);
+          const muzzleY = e.y + e.h * 0.34;
+          const rawPitch = Math.atan2(hy - muzzleY, Math.max(28, Math.abs(hx - muzzleX)));
+          const clampedPitch = Math.max(-0.52, Math.min(0.52, rawPitch));
+          const spd = e.arrowSpeed || BOWMAN_ARROW_SPEED;
+
+          if (!Array.isArray(game.enemyProjectiles)) game.enemyProjectiles = [];
+          game.enemyProjectiles.push({
+            kind: "arrow",
+            type: "arrow",
+            x: muzzleX,
+            y: muzzleY,
+            w: 28,
+            h: 6,
+            vx: dir * Math.cos(clampedPitch) * spd,
+            vy: Math.sin(clampedPitch) * spd,
+            gravity: 95,
+            damage: e.atk || Math.round(16 * atkMult),
+            life: 3.0
+          });
+
+          spawnParticles(muzzleX + (dir === 1 ? 6 : 22), muzzleY + 3, "#e0f2fe", 6, 95);
+          SFX.beep(520, 0.08, "triangle", 0.08, 220);
+
+          e.aiState = "FIRE";
+          e.aiTimer = 0.18;
+        }
+      } else if (state === "FIRE") {
+        e.aiTimer -= DT;
+        if (e.aiTimer <= 0) {
+          e.aiState = "IDLE";
+          e.shootCooldown = e.reloadSec || BOWMAN_RELOAD_SEC;
+        }
+      }
+      continue;
+    }
 
     if (e.kind === "alien") {
       if (game.state === "PLAY" && playerSawEnemy) {
