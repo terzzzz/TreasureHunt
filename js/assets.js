@@ -217,6 +217,105 @@ function loadSpriteFloodFill(primarySrc, fallbackSrc) {
   return entry;
 }
 
+// Loads Exercise Book cover images, strips outer white background via flood-fill, and crops tightly
+function loadBookCoverSprite(sources, fallbackTheme = "pink") {
+  const entry = { img: new Image(), canvas: null, loaded: false, fallbackTheme };
+  let srcIndex = 0;
+
+  function processCover(img) {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const off = document.createElement("canvas");
+    off.width = w;
+    off.height = h;
+    const octx = off.getContext("2d");
+    octx.drawImage(img, 0, 0);
+
+    let minX = w, minY = h, maxX = 0, maxY = 0;
+    try {
+      const imgData = octx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+      const visited = new Uint8Array(w * h);
+      const queue = new Int32Array(w * h);
+      let head = 0;
+      let tail = 0;
+
+      const isOuterWhite = (idx) => {
+        const p = idx * 4;
+        if (d[p + 3] === 0) return true;
+        const r = d[p], g = d[p + 1], b = d[p + 2];
+        return r > 236 && g > 236 && b > 236 && Math.abs(r - b) < 18;
+      };
+
+      for (let x = 0; x < w; x++) {
+        const topIdx = x;
+        const botIdx = (h - 1) * w + x;
+        if (!visited[topIdx] && isOuterWhite(topIdx)) { visited[topIdx] = 1; queue[tail++] = topIdx; }
+        if (!visited[botIdx] && isOuterWhite(botIdx)) { visited[botIdx] = 1; queue[tail++] = botIdx; }
+      }
+      for (let y = 1; y < h - 1; y++) {
+        const leftIdx = y * w;
+        const rightIdx = y * w + (w - 1);
+        if (!visited[leftIdx] && isOuterWhite(leftIdx)) { visited[leftIdx] = 1; queue[tail++] = leftIdx; }
+        if (!visited[rightIdx] && isOuterWhite(rightIdx)) { visited[rightIdx] = 1; queue[tail++] = rightIdx; }
+      }
+
+      while (head < tail) {
+        const idx = queue[head++];
+        d[idx * 4 + 3] = 0;
+        const x = idx % w;
+        const y = (idx - x) / w;
+        if (x > 0 && !visited[idx - 1] && isOuterWhite(idx - 1)) { visited[idx - 1] = 1; queue[tail++] = idx - 1; }
+        if (x + 1 < w && !visited[idx + 1] && isOuterWhite(idx + 1)) { visited[idx + 1] = 1; queue[tail++] = idx + 1; }
+        if (y > 0 && !visited[idx - w] && isOuterWhite(idx - w)) { visited[idx - w] = 1; queue[tail++] = idx - w; }
+        if (y + 1 < h && !visited[idx + w] && isOuterWhite(idx + w)) { visited[idx + w] = 1; queue[tail++] = idx + w; }
+      }
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const idx = y * w + x;
+          if (!visited[idx] && d[idx * 4 + 3] > 0) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      octx.putImageData(imgData, 0, 0);
+
+      if (maxX > minX && maxY > minY) {
+        const cropW = maxX - minX + 1;
+        const cropH = maxY - minY + 1;
+        const cropped = document.createElement("canvas");
+        cropped.width = cropW;
+        cropped.height = cropH;
+        cropped.getContext("2d").drawImage(off, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+        entry.canvas = cropped;
+        entry.loaded = true;
+        return;
+      }
+    } catch (_) {}
+
+    entry.canvas = off;
+    entry.loaded = true;
+  }
+
+  function tryNext() {
+    if (srcIndex >= sources.length) {
+      entry.loaded = false;
+      return;
+    }
+    entry.img.src = sources[srcIndex++];
+  }
+
+  entry.img.onload = () => processCover(entry.img);
+  entry.img.onerror = () => tryNext();
+  tryNext();
+  return entry;
+}
+
 // Extracts the 3 treasure chest icons side-by-side from Stages/001/treasure.jpeg into separate cropped canvases
 function loadTreasureSheetSprite(sources) {
   const entry = { img: new Image(), items: [], loaded: false };
@@ -297,7 +396,6 @@ function loadTreasureSheetSprite(sources) {
 
       octx.putImageData(imgData, 0, 0);
 
-      // Find contiguous horizontal column runs for each of the 3 treasure chests
       const colHasInk = new Uint8Array(w);
       for (let x = 0; x < w; x++) {
         for (let y = 0; y < h; y++) {
@@ -329,7 +427,6 @@ function loadTreasureSheetSprite(sources) {
           if (itemCanvas) extracted.push(itemCanvas);
         }
       } else {
-        // Fallback: split into 3 equal horizontal thirds and tight-crop each
         const thirdW = Math.floor(w / 3);
         for (let k = 0; k < 3; k++) {
           const sx = k * thirdW;
@@ -346,7 +443,6 @@ function loadTreasureSheetSprite(sources) {
       }
     } catch (_) {}
 
-    // Tainted-canvas fallback if opened directly via file:// without a local server
     const thirdW = Math.floor(w / 3);
     for (let k = 0; k < 3; k++) {
       const c = document.createElement("canvas");
@@ -517,6 +613,123 @@ const STAGE_001_BG_TEMPLATES = {
   bg003: loadImageWithExtFallback("./Stages/001/bg/bg003")
 };
 
+const STAGE_002_BG_TEMPLATES = {
+  bg001: loadImageWithExtFallback("./Stages/002/bg/bg001"),
+  bg002: loadImageWithExtFallback("./Stages/002/bg/bg002"),
+  bg003: loadImageWithExtFallback("./Stages/002/bg/bg003"),
+  bg004: loadImageWithExtFallback("./Stages/002/bg/bg004")
+};
+
+// Exercise Book Catalog for the Horizontal Shifting Ring Menu (BOOK_SELECT)
+const STAGE_BOOKS = [
+  {
+    id: "001",
+    bookNo: "BOOK 01",
+    titleEn: "INK RUINS",
+    titleZh: "墨跡遺跡",
+    titleJp: "インク遺跡",
+    subtitle: "FLAT STONE & LADDERS • NORMAL GRIP",
+    themeColor: "#f472b6",
+    accentColor: "#1e293b",
+    cover: loadBookCoverSprite([
+      "./Stages/001/book.jpg",
+      "./Stages/001/book.jpeg",
+      "./Stages/001/book.png"
+    ], "pink")
+  },
+  {
+    id: "002",
+    bookNo: "BOOK 02",
+    titleEn: "SNOW PEAK",
+    titleZh: "雪山攀登",
+    titleJp: "雪山クライム",
+    subtitle: "SLOPES • SLIPPERY SNOW • BOTTOMLESS CHASMS",
+    themeColor: "#b48a60",
+    accentColor: "#991b1b",
+    cover: loadBookCoverSprite([
+      "./Stages/002/book.jpg",
+      "./Stages/002/book.jpeg",
+      "./Stages/002/book.png"
+    ], "brown")
+  }
+];
+
+// Two-layer snowfall particle pools for Stage 002:
+// layer1 -> drawn between background and landscape+chars
+// layer2 -> drawn lightly in front of landscape+chars
+const SNOW_SYSTEM = {
+  layer1: [],
+  layer2: [],
+  initialized: false,
+
+  init(worldW = 984, worldH = 621) {
+    this.layer1.length = 0;
+    this.layer2.length = 0;
+    for (let i = 0; i < 52; i++) {
+      this.layer1.push({
+        x: Math.random() * worldW,
+        y: Math.random() * worldH,
+        r: 1.5 + Math.random() * 1.4,
+        vy: 30 + Math.random() * 26,
+        vx: -10 + Math.random() * 20,
+        phase: Math.random() * Math.PI * 2,
+        alpha: 0.55 + Math.random() * 0.35
+      });
+    }
+    for (let i = 0; i < 16; i++) {
+      this.layer2.push({
+        x: Math.random() * worldW,
+        y: Math.random() * worldH,
+        r: 2.8 + Math.random() * 1.6,
+        vy: 72 + Math.random() * 40,
+        vx: -18 + Math.random() * 36,
+        phase: Math.random() * Math.PI * 2,
+        alpha: 0.45 + Math.random() * 0.25
+      });
+    }
+    this.initialized = true;
+  },
+
+  step(dt, worldW = 984, worldH = 621, windOffset = 0) {
+    if (!this.initialized) this.init(worldW, worldH);
+    const updatePool = (pool, swayAmp) => {
+      for (const f of pool) {
+        f.phase += dt * 2.1;
+        f.x += (f.vx + windOffset + Math.sin(f.phase) * swayAmp) * dt;
+        f.y += f.vy * dt;
+        if (f.y > worldH + 8) {
+          f.y = -8;
+          f.x = Math.random() * worldW;
+        }
+        if (f.x < -12) f.x += worldW + 24;
+        else if (f.x > worldW + 12) f.x -= worldW + 24;
+      }
+    };
+    updatePool(this.layer1, 12);
+    updatePool(this.layer2, 22);
+  }
+};
+
+function getFloorYAtX(scr, sampleX, fallbackY) {
+  let bestY = null;
+  if (Array.isArray(scr.slopes)) {
+    for (const sl of scr.slopes) {
+      if (sampleX >= sl.x1 && sampleX <= sl.x2 && sl.x2 > sl.x1) {
+        const t = (sampleX - sl.x1) / (sl.x2 - sl.x1);
+        const y = sl.y1 + t * (sl.y2 - sl.y1);
+        if (bestY === null || y < bestY) bestY = y;
+      }
+    }
+  }
+  if (bestY !== null) return Math.round(bestY);
+
+  if (Array.isArray(scr.solids)) {
+    const floorSolid = scr.solids.find(s => s.w > 80 && s.y > 120 && sampleX >= s.x && sampleX <= s.x + s.w);
+    if (floorSolid) return floorSolid.y;
+  }
+  return fallbackY;
+}
+
 function ensureStartScreenAlien(scr) {
   if (!scr) return;
   if (!scr.bgTemplate) scr.bgTemplate = "bg001";
@@ -524,11 +737,8 @@ function ensureStartScreenAlien(scr) {
   scr.pickups = (scr.pickups || []).filter(p => p.type !== "hat");
 
   const alienX = 560;
-  let floorY = (typeof H === "number" ? H - 34 : 548);
-  if (Array.isArray(scr.solids)) {
-    const floorSolid = scr.solids.find(s => s.w > 80 && s.y > 120 && alienX >= s.x && alienX <= s.x + s.w);
-    if (floorSolid) floorY = floorSolid.y;
-  }
+  const fallbackY = (typeof H === "number" ? H - 34 : 587);
+  const floorY = getFloorYAtX(scr, alienX + 22, fallbackY);
 
   scr.enemies.push({
     kind: "alien",
@@ -661,7 +871,7 @@ const SFX = {
       return;
     }
 
-    if (state === "SELECT") {
+    if (state === "SELECT" || state === "BOOK_SELECT") {
       if (stageBgm && !stageBgm.paused) {
         stageBgm.pause();
         stageBgm.currentTime = 0;
@@ -736,7 +946,6 @@ const SFX = {
   }
 };
 
-// Attempt title BGM immediately at game start and unlock on first user interaction
 SFX.syncBgm();
 ["pointerdown", "keydown"].forEach((evt) => {
   window.addEventListener(evt, () => SFX.unlock(), { passive: true });
