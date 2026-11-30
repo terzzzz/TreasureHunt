@@ -27,20 +27,21 @@ function drawSnowLayer(pool) {
   ctx.restore();
 }
 
-// Tiles Stages/002/path.jpg along any flat, uphill, or downhill segment using vertical shear
+// Tiles Stages/002/path2 (or path fallback) along any flat, uphill, or downhill segment using vertical shear
 function drawTiledSnowPathSprite(x1, y1, x2, y2, stripH = 54) {
-  if (
-    typeof STAGE_002_PATH_SPRITE === "undefined" ||
-    !STAGE_002_PATH_SPRITE.loaded ||
-    !STAGE_002_PATH_SPRITE.canvas
-  ) {
-    return false;
-  }
+  const spriteEntry =
+    (typeof STAGE_002_PATH2_SPRITE !== "undefined" && STAGE_002_PATH2_SPRITE.loaded && STAGE_002_PATH2_SPRITE.canvas)
+      ? STAGE_002_PATH2_SPRITE
+      : (typeof STAGE_002_PATH_SPRITE !== "undefined" && STAGE_002_PATH_SPRITE.loaded && STAGE_002_PATH_SPRITE.canvas)
+        ? STAGE_002_PATH_SPRITE
+        : null;
+
+  if (!spriteEntry) return false;
 
   const dx = x2 - x1;
   if (dx <= 1) return true;
 
-  const src = STAGE_002_PATH_SPRITE.canvas;
+  const src = spriteEntry.canvas;
   const m = (y2 - y1) / dx;
   const naturalTileW = Math.max(96, Math.round(stripH * (src.width / Math.max(1, src.height))));
 
@@ -66,7 +67,7 @@ function drawTiledSnowPathSprite(x1, y1, x2, y2, stripH = 54) {
   return true;
 }
 
-// Procedural fallback if path.jpg has not loaded yet
+// Procedural fallback if path2 / path have not loaded yet
 function snowTerrainHash(a, b) {
   let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) ^ 0x5bf03635;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
