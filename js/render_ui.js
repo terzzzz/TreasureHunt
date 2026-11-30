@@ -1,0 +1,888 @@
+// js/render_ui.js //
+"use strict";
+
+const UI_I18N = {
+  traits: {
+    blind:      { ja: "視覚障害", jaAnchor: "視", jaDesc: "視界制限" },
+    deaf:       { ja: "聴覚障害", jaAnchor: "聰", jaDesc: "反応遅延" },
+    tremor:     { ja: "振戦",     jaAnchor: "震", jaDesc: "照準揺れ" },
+    asthma:     { ja: "喘息",     jaAnchor: "喘", jaDesc: "息切れ硬直" },
+    prosthesis: { ja: "義足",     jaAnchor: "義", jaDesc: "移動変化" }
+  },
+  difficulty: {
+    NORMAL:   "NORMAL 普通 ノーマル",
+    HARD:     "HARD 困難 ハード",
+    ULTIMATE: "ULTIMATE 極限 アルティメット"
+  }
+};
+
+function drawBlindSightMask() {
+  if (!hero.traits.blind || game.state === "VICTORY_WALK") return;
+
+  const zoom = getActiveCamZoom();
+  const sx = (hero.x + hero.w / 2 - game.camX) * zoom;
+  const sy = (hero.y + hero.h * 0.45 - game.camY) * zoom;
+  const sightRadius = (hero.stats?.sightRadius ?? 225) * zoom;
+
+  blurCtx.save();
+  blurCtx.clearRect(0, 0, W, H);
+  blurCtx.filter = "blur(5.5px) brightness(0.44)";
+  blurCtx.drawImage(canvas, 0, 0);
+  blurCtx.restore();
+
+  blurCtx.save();
+  blurCtx.globalCompositeOperation = "destination-out";
+  const holeGrad = blurCtx.createRadialGradient(sx, sy, sightRadius * 0.68, sx, sy, sightRadius);
+  holeGrad.addColorStop(0, "rgba(0, 0, 0, 1)");
+  holeGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  blurCtx.fillStyle = holeGrad;
+  blurCtx.beginPath();
+  blurCtx.arc(sx, sy, sightRadius, 0, Math.PI * 2);
+  blurCtx.fill();
+  blurCtx.restore();
+
+  ctx.drawImage(blurCanvas, 0, 0);
+}
+
+function drawHUD() {
+  game.hudButtons.length = 0;
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+  ctx.fillRect(0, 0, W, 26);
+
+  ctx.fillStyle = "#facc15";
+  ctx.font = "bold 12px sans-serif";
+  ctx.fillText(`${hero.identity.zhName} ${hero.identity.enName} (${hero.identity.anchors})`, 8, 17);
+
+  ctx.font = "bold 11.5px sans-serif";
+  ctx.fillStyle = "#ef4444";
+  ctx.fillText(`HP命:`, 220, 17);
+  ctx.fillStyle = "#334155";
+  ctx.fillRect(256, 7, 58, 12);
+  ctx.fillStyle = "#22c55e";
+  ctx.fillRect(256, 7, Math.max(0, hero.hp * 0.58), 12);
+
+  if (hero.gunReloadTimer > 0) {
+    ctx.fillStyle = "#fb923c";
+    ctx.fillText(`GUN銃:RLD裝填`, 322, 17);
+  } else {
+    ctx.fillStyle = "#38bdf8";
+    const roundsLeft = hero.gunBurstRemaining > 0 ? hero.gunBurstRemaining : GUN_BURST_COUNT;
+    ctx.fillText(`GUN銃:${roundsLeft}/${GUN_BURST_COUNT}`, 322, 17);
+  }
+
+  ctx.fillStyle = "#fef08a";
+  ctx.fillText(`BN骨:${hero.bones}`, 414, 17);
+
+  if (!hero.hasMissileHat) {
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillText(`HAT帽:--`, 472, 17);
+  } else if (hero.hatAmmo > 0) {
+    ctx.fillStyle = "#facc15";
+    ctx.fillText(`HAT帽:${hero.hatAmmo}/${CANNON_ROUNDS_PER_ROOM}`, 472, 17);
+  } else {
+    ctx.fillStyle = "#fb923c";
+    ctx.fillText(`HAT帽:0/${CANNON_ROUNDS_PER_ROOM}`, 472, 17);
+  }
+
+  const atkMult = getCompoundAttackMultiplier(game.transitions);
+  ctx.fillStyle = "#38bdf8";
+  const stageBadge = game.roomType === "BOSS"
+    ? "BOSS首領"
+    : (game.roomType === "TREASURE" ? "VAULT寶庫" : `RM層:${game.transitions}`);
+  ctx.fillText(stageBadge, 548, 17);
+
+  ctx.fillStyle = atkMult >= 1.5 ? "#f87171" : "#fbbf24";
+  ctx.fillText(`ATK攻:x${atkMult.toFixed(2)}`, 624, 17);
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "bold 12px monospace";
+  ctx.fillText(`${game.score.toString().padStart(6, "0")}`, 714, 17);
+
+  ctx.font = "bold 11px sans-serif";
+  ctx.fillStyle = "#cbd5e1";
+  ctx.fillText(`[ESC]選角/選択`, 772, 17);
+  game.hudButtons.push({ x: 768, y: 0, w: 94, h: 26, onClick: () => returnToCharSelect() });
+
+  ctx.fillText(`[M]BGM音`, 872, 17);
+  game.hudButtons.push({ x: 868, y: 0, w: 72, h: 26, onClick: () => { if (typeof SFX.toggleMute === "function") SFX.toggleMute(); } });
+
+  if (game.roomType === "BOSS" && game.activeScreen) {
+    const boss = game.activeScreen.enemies.find(e => e.isBoss && e.alive);
+    if (boss) {
+      const bw = 460;
+      const bx = HALF_W - bw / 2;
+      const by = 34;
+      ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+      ctx.fillRect(bx - 6, by - 4, bw + 12, 26);
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(bx - 6, by - 4, bw + 12, 26);
+
+      ctx.fillStyle = "#7f1d1d";
+      ctx.fillRect(bx, by + 10, bw, 8);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(bx, by + 10, bw * Math.max(0, boss.hp / boss.maxHp), 8);
+
+      ctx.fillStyle = "#facc15";
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`BOSS 首領 ボス: ${boss.name}  (${boss.hp}/${boss.maxHp} HP | +${boss.scoreValue} PTS/分/点)`, HALF_W, by + 7);
+      ctx.textAlign = "left";
+    }
+  }
+
+  if (game.state === "PLAY" && game.roomType === "RANDOM" && game.transitions >= 10) {
+    const btnW = 356;
+    const btnH = 32;
+    const btnX = W - btnW - 14;
+    const btnY = 34;
+
+    ctx.fillStyle = game.bossArmed ? "rgba(22, 163, 74, 0.95)" : "rgba(185, 28, 28, 0.94)";
+    ctx.fillRect(btnX, btnY, btnW, btnH);
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(btnX, btnY, btnW, btnH);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 11.5px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      game.bossArmed
+        ? "[B] BOSS ARMED | 首領已鎖定 | ボス戦準備完了"
+        : "[B] FACE BOSS | 挑戰首領 | ボスに挑む",
+      btnX + btnW / 2,
+      btnY + 20
+    );
+    ctx.textAlign = "left";
+
+    game.hudButtons.push({
+      x: btnX, y: btnY, w: btnW, h: btnH,
+      onClick: () => {
+        game.bossArmed = !game.bossArmed;
+        SFX.beep(game.bossArmed ? 560 : 320, 0.12, "square", 0.08);
+      }
+    });
+  }
+
+  if (game.state === "GAMEOVER" || game.state === "VICTORY") {
+    ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = game.state === "VICTORY" ? "#facc15" : "#f87171";
+    ctx.font = "bold 32px sans-serif";
+    ctx.fillText(
+      game.state === "VICTORY"
+        ? "CONGRATZ! TREASURE CLAIMED!  |  恭喜成功尋獲秘寶！"
+        : "YOU FELL IN THE DEPTHS!  |  勇者倒於深淵之中！",
+      W / 2, H / 2 - 84
+    );
+
+    ctx.font = "bold 22px sans-serif";
+    ctx.fillText(
+      game.state === "VICTORY"
+        ? "おめでとう！お宝を獲得した！"
+        : "ダンジョンの深淵に倒れた…",
+      W / 2, H / 2 - 48
+    );
+
+    const diffLabel = UI_I18N.difficulty[setup.difficulty] || setup.difficulty;
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "bold 18px sans-serif";
+    ctx.fillText(`${hero.identity.zhName} — ${hero.identity.enName} (${hero.identity.anchors})  [${diffLabel}]`, W / 2, H / 2 - 8);
+
+    ctx.fillStyle = "#facc15";
+    ctx.font = "bold 23px sans-serif";
+    ctx.fillText(`FINAL SCORE  最終得分  最終スコア: ${game.score}`, W / 2, H / 2 + 30);
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "14px sans-serif";
+    ctx.fillText(`ROOMS 關卡 階層: ${game.transitions}   |   ENEMY ATK 敵攻: x${atkMult.toFixed(2)}   |   SEED: ${game.runSeed}`, W / 2, H / 2 + 64);
+
+    const retryX = W / 2 - 330;
+    const retryY = H / 2 + 88;
+    const retryW = 310;
+    const retryH = 42;
+    ctx.fillStyle = "#16a34a";
+    ctx.fillRect(retryX, retryY, retryW, retryH);
+    ctx.strokeStyle = "#86efac";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(retryX, retryY, retryW, retryH);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 14px sans-serif";
+    ctx.fillText("[R] NEW RUN  重新開始  もう一度", retryX + retryW / 2, retryY + 26);
+
+    const charX = W / 2 + 20;
+    const charY = H / 2 + 88;
+    const charW = 310;
+    const charH = 42;
+    ctx.fillStyle = "#1d4ed8";
+    ctx.fillRect(charX, charY, charW, charH);
+    ctx.strokeStyle = "#93c5fd";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(charX, charY, charW, charH);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText("[ESC] SELECT  更換角色  キャラ選択", charX + charW / 2, charY + 26);
+    ctx.textAlign = "left";
+
+    game.hudButtons.push({ x: retryX, y: retryY, w: retryW, h: retryH, onClick: () => startNewRun() });
+    game.hudButtons.push({ x: charX, y: charY, w: charW, h: charH, onClick: () => returnToCharSelect() });
+  }
+}
+
+function drawProceduralExerciseBookCover(book, x, y, w, h) {
+  const isBrown = book.id === "002" || book.cover?.fallbackTheme === "brown";
+
+  ctx.save();
+  ctx.fillStyle = isBrown ? "#b08456" : "#f48fb1";
+  ctx.fillRect(x, y, w, h);
+
+  ctx.fillStyle = isBrown ? "#5d4037" : "#ad1457";
+  ctx.fillRect(x, y, Math.max(10, w * 0.08), h);
+
+  if (isBrown) {
+    ctx.fillStyle = "#b91c1c";
+    ctx.fillRect(x + w * 0.08, y + h * 0.12, w * 0.92, Math.max(4, h * 0.025));
+    ctx.fillRect(x + w * 0.08, y + h * 0.85, w * 0.92, Math.max(4, h * 0.025));
+  } else {
+    ctx.strokeStyle = "#880e4f";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + w * 0.13, y + h * 0.07, w * 0.80, h * 0.86);
+  }
+
+  const boxX = x + w * 0.24;
+  const boxY = y + h * 0.22;
+  const boxW = w * 0.60;
+  const boxH = h * 0.54;
+  ctx.fillStyle = "#fffdf9";
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+  ctx.strokeStyle = isBrown ? "#991b1b" : "#880e4f";
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+  ctx.beginPath();
+  for (let i = 1; i <= 3; i++) {
+    const ly = boxY + (boxH * i) / 4;
+    ctx.moveTo(boxX + 6, ly);
+    ctx.lineTo(boxX + boxW - 6, ly);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = isBrown ? "#7f1d1d" : "#880e4f";
+  ctx.font = `bold ${Math.max(11, Math.round(w * 0.09))}px sans-serif`;
+  ctx.textAlign = "center";
+  ctx.fillText(book.bookNo, boxX + boxW * 0.5, boxY + boxH * 0.20);
+  ctx.fillText(book.titleZh, boxX + boxW * 0.5, boxY + boxH * 0.45);
+  ctx.font = `bold ${Math.max(9, Math.round(w * 0.065))}px sans-serif`;
+  ctx.fillText(book.titleEn, boxX + boxW * 0.5, boxY + boxH * 0.68);
+  ctx.fillText("作業簿", boxX + boxW * 0.5, boxY + boxH * 0.91);
+  ctx.restore();
+}
+
+function drawBookSelectScreen() {
+  setup.uiBoxes.length = 0;
+  drawActiveScreenBackground(STAGE_001_DEFAULT.screens[0]);
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+  ctx.fillRect(28, 16, W - 56, H - 32);
+  ctx.strokeStyle = "#facc15";
+  ctx.lineWidth = 2.2;
+  ctx.strokeRect(28, 16, W - 56, H - 32);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#facc15";
+  ctx.font = "bold 22px sans-serif";
+  const headerTitle = "SELECT EXERCISE BOOK  |  選擇作業簿  |  練習帳を選択";
+  ctx.fillText(headerTitle, HALF_W, 50);
+
+  if (typeof drawGameBadge === "function") {
+    const halfTitleW = ctx.measureText(headerTitle).width * 0.5;
+    drawGameBadge(HALF_W - halfTitleW - 30, 46, 40, 0.95);
+  }
+
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "12px sans-serif";
+  ctx.fillText("◀ / ▶ or A / D: Slide Books 切換作業簿   •   Click Cover or [ENTER]: Open Book 開啟作業簿", HALF_W, 74);
+
+  const books = (typeof STAGE_BOOKS !== "undefined" && STAGE_BOOKS.length > 0) ? STAGE_BOOKS : [];
+  const total = books.length;
+  if (total === 0) return;
+
+  const activeIdx = ((game.bookRingIndex % total) + total) % total;
+  const slideShiftPx = (game.bookRingOffset || 0) * 290;
+  const slots = [
+    { rel: -1, scale: 0.68, xOffset: -305, alpha: 0.62 },
+    { rel:  1, scale: 0.68, xOffset:  305, alpha: 0.62 },
+    { rel:  0, scale: 1.00, xOffset:    0, alpha: 1.00 }
+  ];
+
+  const baseBookW = 216;
+  const baseBookH = 292;
+  const centerY = 278;
+
+  for (const slot of slots) {
+    const idx = (activeIdx + slot.rel + total) % total;
+    const book = books[idx];
+    const isCenter = slot.rel === 0;
+
+    const bw = Math.round(baseBookW * slot.scale);
+    const bh = Math.round(baseBookH * slot.scale);
+    const cx = Math.round(HALF_W + slot.xOffset + slideShiftPx * (isCenter ? 1.0 : 0.72));
+    const bx = Math.round(cx - bw * 0.5);
+    const by = Math.round(centerY - bh * 0.5);
+
+    ctx.save();
+    ctx.globalAlpha = slot.alpha;
+    ctx.fillStyle = "rgba(2, 6, 23, 0.65)";
+    ctx.fillRect(bx + 8, by + 10, bw, bh);
+
+    const coverEntry = book.cover;
+    const coverSrc = coverEntry && coverEntry.loaded ? (coverEntry.canvas || coverEntry.img) : null;
+    if (coverSrc) {
+      const sw = coverSrc.naturalWidth || coverSrc.width || bw;
+      const sh = coverSrc.naturalHeight || coverSrc.height || bh;
+      const aspect = sw / Math.max(1, sh);
+      let drawW = bw;
+      let drawH = bh;
+      if (aspect > bw / bh) drawH = Math.round(bw / aspect);
+      else drawW = Math.round(bh * aspect);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(coverSrc, Math.round(cx - drawW * 0.5), Math.round(centerY - drawH * 0.5), drawW, drawH);
+    } else {
+      drawProceduralExerciseBookCover(book, bx, by, bw, bh);
+    }
+
+    ctx.strokeStyle = isCenter ? "#facc15" : "rgba(148, 163, 184, 0.55)";
+    ctx.lineWidth = isCenter ? 3.5 : 1.5;
+    ctx.strokeRect(bx - 2, by - 2, bw + 4, bh + 4);
+    ctx.restore();
+
+    if (!isCenter) {
+      ctx.save();
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${book.bookNo}: ${book.titleZh}`, cx, by + bh + 22);
+      ctx.restore();
+
+      setup.uiBoxes.push({ x: bx - 8, y: by - 8, w: bw + 16, h: bh + 36, onClick: () => shiftBookRing(slot.rel) });
+    } else {
+      const infoY = by + bh + 18;
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.fillStyle = book.themeColor || "#facc15";
+      ctx.font = "bold 13px monospace";
+      ctx.fillText(`★ ${book.bookNo} ★`, HALF_W, infoY + 8);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 21px sans-serif";
+      ctx.fillText(`${book.titleEn}  |  ${book.titleZh}  |  ${book.titleJp}`, HALF_W, infoY + 34);
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(book.subtitle, HALF_W, infoY + 56);
+      ctx.restore();
+
+      setup.uiBoxes.push({ x: bx - 6, y: by - 6, w: bw + 12, h: bh + 12, onClick: () => confirmBookSelection(activeIdx) });
+
+      const openW = 460;
+      const openH = 46;
+      const openX = Math.round(HALF_W - openW * 0.5);
+      const openY = H - 82;
+
+      ctx.save();
+      ctx.fillStyle = "#16a34a";
+      ctx.fillRect(openX, openY, openW, openH);
+      ctx.strokeStyle = "#86efac";
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(openX, openY, openW, openH);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 16px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`OPEN ${book.bookNo}  |  開啟作業簿  |  ノートを開く   [ENTER]`, HALF_W, openY + 29);
+      ctx.restore();
+
+      setup.uiBoxes.push({ x: openX, y: openY, w: openW, h: openH, onClick: () => confirmBookSelection(activeIdx) });
+    }
+  }
+
+  const arrowW = 54;
+  const arrowH = 88;
+  const arrowY = Math.round(centerY - arrowH * 0.5);
+  for (const ar of [{ x: 46, label: "◀", delta: -1 }, { x: W - 46 - arrowW, label: "▶", delta: 1 }]) {
+    ctx.save();
+    ctx.fillStyle = "rgba(30, 41, 59, 0.94)";
+    ctx.fillRect(ar.x, arrowY, arrowW, arrowH);
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ar.x, arrowY, arrowW, arrowH);
+    ctx.fillStyle = "#facc15";
+    ctx.font = "bold 26px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(ar.label, ar.x + arrowW * 0.5, arrowY + arrowH * 0.5);
+    ctx.restore();
+
+    setup.uiBoxes.push({ x: ar.x, y: arrowY, w: arrowW, h: arrowH, onClick: () => shiftBookRing(ar.delta) });
+  }
+  ctx.textAlign = "left";
+}
+
+function drawWrappedGuideLines(lines, x, startY, maxWidth, lineHeight, font, color) {
+  ctx.save();
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textAlign = "left";
+  let curY = startY;
+
+  for (const rawLine of lines) {
+    let line = "";
+    for (let i = 0; i < rawLine.length; i++) {
+      const ch = rawLine[i];
+      const testLine = line + ch;
+      if (ctx.measureText(testLine).width > maxWidth && line.length > 0) {
+        const lastSpace = line.lastIndexOf(" ");
+        if (lastSpace > 4 && /[A-Za-z0-9]/.test(ch)) {
+          ctx.fillText(line.slice(0, lastSpace), x, curY);
+          line = line.slice(lastSpace + 1) + ch;
+        } else {
+          ctx.fillText(line, x, curY);
+          line = ch === " " ? "" : ch;
+        }
+        curY += lineHeight;
+      } else {
+        line = testLine;
+      }
+    }
+    if (line.length > 0) {
+      ctx.fillText(line, x, curY);
+      curY += lineHeight;
+    }
+  }
+  ctx.restore();
+  return curY;
+}
+
+function drawHowToPlayScreen() {
+  setup.uiBoxes.length = 0;
+  drawActiveScreenBackground(STAGE_001_DEFAULT.screens[0]);
+
+  const panelX = 28;
+  const panelY = 16;
+  const panelW = W - 56;
+  const panelH = H - 32;
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.95)";
+  ctx.fillRect(panelX, panelY, panelW, panelH);
+  ctx.strokeStyle = "#facc15";
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(panelX, panelY, panelW, panelH);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#facc15";
+  ctx.font = "bold 20px sans-serif";
+  ctx.fillText("HOW TO PLAY   |   玩法說明   |   遊び方", W / 2, panelY + 30);
+
+  const columns = [
+    {
+      lang: "ENGLISH",
+      accent: "#38bdf8",
+      goalTitle: "OBJECTIVE",
+      goalLines: ["Survive infinite floors across Exercise Books. After 10+ rooms, press [B] to face the Boss, then claim the Treasure Vault!"],
+      ctrlTitle: "CONTROLS",
+      ctrlLines: [
+        "• A / D : Move Left / Right",
+        "• W / S : Climb Ladder (S+SPACE: Drop)",
+        "• SPACE : Jump",
+        `• Mouse + L-Click : ${GUN_BURST_COUNT}-Burst Gun`,
+        "• R-Click : Throw Bone (15% Enemy HP)",
+        "• F : Super Cannon (2/Room, 200 AoE)",
+        "• M : Mute BGM  |  ESC : Char Select"
+      ],
+      tipTitle: "TRAITS & BOOKS",
+      tipLines: [
+        "• Book 01: Ink Ruins (flat stone & ladders). Book 02: Snow Peak (slippery slopes & chasms).",
+        "• Defeat Room 0's Hat Alien to loot the Super Cannon Hat! Eat Chicken (+50 HP, +2 Bones)."
+      ]
+    },
+    {
+      lang: "繁體中文",
+      accent: "#facc15",
+      goalTitle: "遊戲目標",
+      goalLines: ["挑戰不同作業簿的無盡關卡！通過 10 房後按 [B] 召喚首領 (BOSS)，擊敗首領即可進入寶庫奪取珍寶！"],
+      ctrlTitle: "操作方式",
+      ctrlLines: [
+        "• A / D ：左右移動",
+        "• W / S ：攀爬梯子 (S+空白鍵 下跳)",
+        "• 空白鍵 ：跳躍",
+        `• 滑鼠瞄準 + 左鍵 ：${GUN_BURST_COUNT}連發機槍`,
+        "• 滑鼠右鍵 ：投擲骨頭 (扣敵15%HP)",
+        "• F 鍵 ：頂帽大炮 (每房2發，200範圍傷)",
+        "• M 鍵 ：靜音切換  |  ESC ：返回選角"
+      ],
+      tipTitle: "特質與作業簿",
+      tipLines: [
+        "• 第一冊《墨跡遺跡》為平地梯子；第二冊《雪山攀登》含斜坡、微滑雪地與無底深淵。",
+        "• 擊敗起始房「頂帽外星人」可奪取頂帽大炮！吃烤雞回復 50 HP 並加 2 骨頭。"
+      ]
+    },
+    {
+      lang: "日本語",
+      accent: "#4ade80",
+      goalTitle: "ゲーム目的",
+      goalLines: ["練習帳ごとの無限ダンジョンを突破しよう！10部屋クリア後に [B] でボス戦へ挑み、撃破して宝物庫の財宝を獲得！"],
+      ctrlTitle: "操作方法",
+      ctrlLines: [
+        "• A / D ：左右移動",
+        "• W / S ：はしご昇降 (S+SPACE 降下)",
+        "• SPACE ：ジャンプ",
+        `• マウス照準 + 左クリック ：${GUN_BURST_COUNT}連射銃`,
+        "• 右クリック ：骨投げ (敵現在HPの15%傷)",
+        "• F キー ：シルクハット大砲 (各部屋2発)",
+        "• M キー ：消音切替  |  ESC ：キャラ選択"
+      ],
+      tipTitle: "特性と練習帳",
+      tipLines: [
+        "• 第1冊「インク遺跡」は平地とはしご、第2冊「雪山クライム」は坂道・滑りやすい雪・底なし谷が登場！",
+        "• 最初の部屋のハット星人を倒すとシルクハット大砲を入手！チキンでHP50回復＆骨+2。"
+      ]
+    }
+  ];
+
+  const colGap = 12;
+  const innerX = panelX + 14;
+  const innerW = panelW - 28;
+  const colW = Math.floor((innerW - colGap * 2) / 3);
+  const colY = panelY + 46;
+  const colH = panelH - 114;
+
+  columns.forEach((col, idx) => {
+    const cx = innerX + idx * (colW + colGap);
+    ctx.fillStyle = "rgba(30, 41, 59, 0.92)";
+    ctx.fillRect(cx, colY, colW, colH);
+    ctx.strokeStyle = col.accent;
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(cx, colY, colW, colH);
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.95)";
+    ctx.fillRect(cx, colY, colW, 28);
+    ctx.fillStyle = col.accent;
+    ctx.font = "bold 14px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(col.lang, cx + colW / 2, colY + 19);
+
+    const padX = 10;
+    const textMaxW = colW - padX * 2;
+    let yCursor = colY + 46;
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = col.accent;
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText(`▸ ${col.goalTitle}`, cx + padX, yCursor);
+    yCursor = drawWrappedGuideLines(col.goalLines, cx + padX, yCursor + 16, textMaxW, 15, "11.5px sans-serif", "#f8fafc");
+
+    yCursor += 8;
+    ctx.fillStyle = col.accent;
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText(`▸ ${col.ctrlTitle}`, cx + padX, yCursor);
+    yCursor = drawWrappedGuideLines(col.ctrlLines, cx + padX, yCursor + 16, textMaxW, 16, "11.5px sans-serif", "#e2e8f0");
+
+    yCursor += 8;
+    ctx.fillStyle = col.accent;
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText(`▸ ${col.tipTitle}`, cx + padX, yCursor);
+    drawWrappedGuideLines(col.tipLines, cx + padX, yCursor + 16, textMaxW, 15, "11.5px sans-serif", "#cbd5e1");
+  });
+
+  const backBtnX = panelX + 14;
+  const backBtnY = panelY + panelH - 56;
+  const backBtnW = panelW - 28;
+  const backBtnH = 44;
+
+  ctx.fillStyle = "#16a34a";
+  ctx.fillRect(backBtnX, backBtnY, backBtnW, backBtnH);
+  ctx.strokeStyle = "#86efac";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(backBtnX, backBtnY, backBtnW, backBtnH);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 15px sans-serif";
+  ctx.fillText("BACK TO CHARACTER SELECT   |   返回角色選擇   |   キャラクター選択へ戻る   [ESC / CLICK]", W / 2, backBtnY + 27);
+  ctx.textAlign = "left";
+
+  setup.uiBoxes.push({
+    x: backBtnX, y: backBtnY, w: backBtnW, h: backBtnH,
+    onClick: () => {
+      setup.showHowToPlay = false;
+      SFX.beep(420, 0.08, "square", 0.07);
+    }
+  });
+}
+
+function drawSelectScreen() {
+  if (typeof drawIntroCrawlScreen === "function" && setup.showIntroScreen !== false) {
+    drawIntroCrawlScreen();
+    return;
+  }
+
+  if (setup.showHowToPlay) {
+    drawHowToPlayScreen();
+    return;
+  }
+
+  setup.uiBoxes.length = 0;
+  drawActiveScreenBackground(STAGE_001_DEFAULT.screens[0]);
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
+  ctx.fillRect(28, 16, W - 56, H - 32);
+  ctx.strokeStyle = "#facc15";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(28, 16, W - 56, H - 32);
+
+  const activeBook = (typeof STAGE_BOOKS !== "undefined" && STAGE_BOOKS.length > 0)
+    ? (STAGE_BOOKS.find(b => b.id === game.stageId) || STAGE_BOOKS[0])
+    : { bookNo: "BOOK 01", titleZh: "墨跡遺跡", themeColor: "#f472b6" };
+  const bookBtnX = 36;
+  const bookBtnY = 20;
+  const bookBtnW = 218;
+  const bookBtnH = 24;
+
+  ctx.save();
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(bookBtnX, bookBtnY, bookBtnW, bookBtnH);
+  ctx.strokeStyle = activeBook.themeColor || "#facc15";
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(bookBtnX, bookBtnY, bookBtnW, bookBtnH);
+
+  ctx.fillStyle = activeBook.themeColor || "#facc15";
+  ctx.font = "bold 11px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(`◀ CHANGE BOOK: ${activeBook.bookNo} ${activeBook.titleZh}`, bookBtnX + bookBtnW * 0.5, bookBtnY + 16);
+  ctx.restore();
+
+  setup.uiBoxes.push({
+    x: bookBtnX, y: bookBtnY, w: bookBtnW, h: bookBtnH,
+    onClick: () => {
+      game.state = "BOOK_SELECT";
+      game.bookRingOffset = 0;
+      SFX.beep(480, 0.08, "triangle", 0.07);
+    }
+  });
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#facc15";
+  ctx.font = "bold 19px sans-serif";
+  const titleText = "UNBOUND SEEKERS  無界尋寶錄  無界のトレジャーハンター";
+  ctx.fillText(titleText, W / 2, 47);
+
+  if (typeof drawGameBadge === "function") {
+    const titleHalfW = ctx.measureText(titleText).width * 0.5;
+    const miniBadgeSize = 36;
+    const badgeOffsetX = titleHalfW + miniBadgeSize * 0.5 + 8;
+    drawGameBadge(HALF_W - badgeOffsetX, 43, miniBadgeSize, 0.96);
+    drawGameBadge(HALF_W + badgeOffsetX, 43, miniBadgeSize, 0.96);
+  }
+
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "11px sans-serif";
+  ctx.fillText(
+    `ASDW: Move/移動/移動  |  L-Click: ${GUN_BURST_COUNT}-Burst Gun/連發槍/連射銃  |  R-Click: Bone/骨頭/骨  |  F: Cannon/大炮/大砲  |  [?]: Guide/說明/遊び方`,
+    W / 2, 68
+  );
+
+  const diffBtns = [
+    { id: "NORMAL",   label: "NORMAL  普通  ノーマル (1) [N]",         x: 46,  y: 82, w: 286, h: 34 },
+    { id: "HARD",     label: "HARD  困難  ハード (3) [H]",             x: 346, y: 82, w: 286, h: 34 },
+    { id: "ULTIMATE", label: "ULTIMATE  極限  アルティメット (5) [U]", x: 646, y: 82, w: 292, h: 34 }
+  ];
+
+  for (const b of diffBtns) {
+    const active = setup.difficulty === b.id;
+    ctx.fillStyle = active ? (b.id === "ULTIMATE" ? "#c026d3" : "#eab308") : "#1e293b";
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = active ? "#fef08a" : "#64748b";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+
+    ctx.fillStyle = active ? (b.id === "ULTIMATE" ? "#ffffff" : "#0f172a") : "#f8fafc";
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText(b.label, b.x + b.w / 2, b.y + 21);
+
+    setup.uiBoxes.push({ x: b.x, y: b.y, w: b.w, h: b.h, onClick: () => setDifficulty(b.id) });
+  }
+
+  const cardW = 630;
+  const cardH = 62;
+  const startX = 46;
+  const startY = 130;
+  const gapY = 9;
+
+  TRAIT_ORDER.forEach((traitId, idx) => {
+    const t = traitsConfig.traits[traitId];
+    if (!t) return;
+    const cx = startX;
+    const cy = startY + idx * (cardH + gapY);
+    const isSelected = setup.selected.includes(traitId);
+    const i18n = UI_I18N.traits[traitId] || { ja: "", jaAnchor: t.anchor, jaDesc: "" };
+
+    ctx.fillStyle = isSelected ? "rgba(30, 58, 138, 0.94)" : "rgba(30, 41, 59, 0.9)";
+    ctx.fillRect(cx, cy, cardW, cardH);
+    ctx.strokeStyle = isSelected ? "#facc15" : "#475569";
+    ctx.lineWidth = isSelected ? 2.5 : 1.5;
+    ctx.strokeRect(cx, cy, cardW, cardH);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = isSelected ? "#facc15" : "#f8fafc";
+    ctx.font = "bold 16px sans-serif";
+    const jaTag = i18n.ja ? ` / ${i18n.ja}` : "";
+    ctx.fillText(`${t.num}. ${t.zhName} / ${t.en}${jaTag} (${t.anchor})`, cx + 14, cy + 25);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = isSelected ? "#38bdf8" : "#64748b";
+    ctx.font = "bold 11.5px sans-serif";
+    ctx.fillText(isSelected ? "SELECTED 已選 選択中" : `[KEY 鍵 ${t.num}]`, cx + cardW - 14, cy + 24);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "11.5px sans-serif";
+    const descLine = i18n.jaDesc ? `${t.desc || ""}  |  ${i18n.jaDesc}` : (t.desc || "");
+    ctx.fillText(descLine, cx + 14, cy + 48);
+
+    setup.uiBoxes.push({ x: cx, y: cy, w: cardW, h: cardH, onClick: () => toggleTraitSelection(traitId) });
+  });
+
+  const prevX = 694;
+  const prevY = 130;
+  const prevW = 244;
+  const prevH = 346;
+
+  ctx.fillStyle = "#f5f1e6";
+  ctx.fillRect(prevX, prevY, prevW, prevH);
+  ctx.strokeStyle = "#facc15";
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(prevX, prevY, prevW, prevH);
+
+  ctx.strokeStyle = "rgba(130, 145, 165, 0.35)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let ly = prevY + 36; ly < prevY + 260; ly += 22) {
+    ctx.moveTo(prevX + 12, ly);
+    ctx.lineTo(prevX + prevW - 12, ly);
+  }
+  ctx.stroke();
+
+  const previewFloorY = prevY + 252;
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(prevX + 16, previewFloorY, prevW - 32, 6);
+
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(prevX, prevY, prevW, 26);
+  ctx.fillStyle = "#facc15";
+  ctx.font = "bold 11px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("PREVIEW 預覽 プレビュー (2.8x)", prevX + prevW / 2, prevY + 17);
+
+  const nowSec = performance.now() / 1000;
+  const previewStats = computeHunterStats(setup.selected);
+  const previewBob = Math.sin(nowSec * 3.2) * 1.5;
+
+  drawLayeredCharacter(prevX + prevW / 2, previewFloorY + previewBob, 2.8, previewStats.active, nowSec, {
+    facing: 1,
+    showPuff: previewStats.active.asthma,
+    selectedOrder: previewStats.selectedOrder,
+    showAimGun: true,
+    localAimAngle: 0
+  });
+
+  const needed = requiredTraitCount();
+  const ready = setup.selected.length === needed;
+  const preview = buildHunterIdentity(setup.selected);
+  const remain = needed - setup.selected.length;
+
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(prevX + 8, prevY + 266, prevW - 16, 72);
+  ctx.fillStyle = ready ? "#facc15" : "#94a3b8";
+  ctx.font = "bold 16.5px sans-serif";
+  ctx.fillText(ready ? `${preview.zhName} (${preview.anchors})` : `${preview.zhName} / 探索者`, prevX + prevW / 2, prevY + 290);
+
+  ctx.fillStyle = ready ? "#38bdf8" : "#94a3b8";
+  ctx.font = "bold 11.5px sans-serif";
+  ctx.fillText(ready ? `${preview.enName} [${preview.code}]` : `PICK 選 選択: ${remain} MORE`, prevX + prevW / 2, prevY + 311);
+
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "11px sans-serif";
+  ctx.fillText(`SPD 速度:${Math.round(previewStats.walkSpeed)}   HP 生命:${previewStats.maxHp}`, prevX + prevW / 2, prevY + 330);
+
+  const btnX = startX;
+  const btnY = 496;
+  const btnW = cardW;
+  const btnH = 52;
+  ctx.fillStyle = ready ? "#16a34a" : "#334155";
+  ctx.fillRect(btnX, btnY, btnW, btnH);
+  ctx.strokeStyle = ready ? "#86efac" : "#475569";
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(btnX, btnY, btnW, btnH);
+
+  ctx.fillStyle = ready ? "#ffffff" : "#94a3b8";
+  ctx.font = "bold 16px sans-serif";
+  ctx.fillText(
+    ready
+      ? `START ${activeBook.bookNo}  |  開始尋寶  |  冒険開始   [ENTER]`
+      : `SELECT ${needed} TRAIT(S)  |  請選 ${needed} 項特質  |  特性を ${needed} つ選択`,
+    btnX + btnW / 2, btnY + 32
+  );
+
+  if (ready) {
+    setup.uiBoxes.push({ x: btnX, y: btnY, w: btnW, h: btnH, onClick: () => startStageWithSelectedTraits() });
+  }
+
+  const howX = prevX;
+  const howY = 496;
+  const howW = prevW;
+  const howH = 52;
+
+  ctx.fillStyle = "#1d4ed8";
+  ctx.fillRect(howX, howY, howW, howH);
+  ctx.strokeStyle = "#93c5fd";
+  ctx.lineWidth = 2.2;
+  ctx.strokeRect(howX, howY, howW, howH);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 14px monospace";
+  ctx.fillText("HOW TO PLAY [?]", howX + howW / 2, howY + 22);
+
+  ctx.fillStyle = "#fef08a";
+  ctx.font = "bold 12px sans-serif";
+  ctx.fillText("玩法說明 ・ 遊び方", howX + howW / 2, howY + 41);
+
+  setup.uiBoxes.push({
+    x: howX, y: howY, w: howW, h: howH,
+    onClick: () => {
+      setup.showHowToPlay = true;
+      SFX.beep(540, 0.08, "square", 0.07);
+    }
+  });
+  ctx.textAlign = "left";
+}
+
+window.addEventListener("keydown", (e) => {
+  if (typeof game === "undefined" || game.state !== "SELECT" || typeof setup === "undefined") return;
+  if (setup.showIntroScreen !== false) return;
+
+  if (setup.showHowToPlay) {
+    if (["Escape", "Enter", " ", "?", "/", "F1", "t", "T"].includes(e.key)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setup.showHowToPlay = false;
+      SFX.beep(420, 0.08, "square", 0.07);
+    }
+  } else if (["?", "F1", "t", "T"].includes(e.key)) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    setup.showHowToPlay = true;
+    SFX.beep(540, 0.08, "square", 0.07);
+  }
+}, true);
