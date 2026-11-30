@@ -5,6 +5,8 @@ const SCOREBOARD_API_URL = "https://script.google.com/macros/s/AKfycbyWETo6Kn9b_
 const PAGE_CHUNK_SIZE = 30;
 const CARD_BASE_W = 880;
 const CARD_BASE_H = 550;
+const SUBMIT_TIMEOUT_MS = 30000; // 30s timeout -> auto-retrieve current table
+const FETCH_TIMEOUT_MS = 15000;  // 15s timeout for table reads
 
 const SCOREBOARD_BOARDS = [
   // 5 Easy (5C1)
@@ -101,12 +103,28 @@ function saveLastPlayerName(name) {
   } catch (_) {}
 }
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, controller ? { ...options, signal: controller.signal } : options);
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      throw new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s`);
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 const ScoreboardUI = (() => {
   const boardCache = new Map();
   let activeBoardKey = "E_BLIND";
   let highlightRank = null;
   let rootEl = null;
   let cardEl = null;
+  let retryTimer = null;
 
   function applyResponsiveScale() {
     if (!cardEl || !isOpen()) return;
@@ -291,7 +309,7 @@ const ScoreboardUI = (() => {
         font-size: 12px;
         color: #94a3b8;
       }
-      #ub-sb-top-btn {
+      .ub-sb-foot-btn {
         background: #334155;
         color: #f8fafc;
         border: 1px solid #475569;
@@ -351,7 +369,10 @@ const ScoreboardUI = (() => {
         <div id="ub-sb-footer">
           <span id="ub-sb-count-info">0 players</span>
           <span id="ub-sb-status">Scroll down to load more</span>
-          <button id="ub-sb-top-btn" type="button">TOP ^</button>
+          <div style="display:flex;gap:6px;">
+            <button id="ub-sb-refresh-btn" class="ub-sb-foot-btn" type="button">REFRESH</button>
+            <button id="ub-sb-top-btn" class="ub-sb-foot-btn" type="button">TOP ^</button>
+          </div>
         </div>
       </div>
     `;
@@ -365,12 +386,12 @@ const ScoreboardUI = (() => {
     tierSel.addEventListener("change", () => {
       highlightRank = null;
       const nextKey = populateBoardDropdown(tierSel.value, null);
-      selectBoard(nextKey);
+      selectBoard(nextKey, { keepTierFilter: true });
     });
 
     boardSel.addEventListener("change", () => {
       highlightRank = null;
-      selectBoard(boardSel.value);
+      selectBoard(boardSel.value, { keepTierFilter: true });
     });
 
     const nameInput = rootEl.querySelector("#ub-sb-name-input");
@@ -385,18 +406,41 @@ const ScoreboardUI = (() => {
       if (nearBottom) loadMoreRows(activeBoardKey);
     });
 
+    rootEl.querySelector("#ub-sb-refresh-btn").addEventListener("click", () => {
+      refreshCurrentBoard();
+    });
+
     rootEl.querySelector("#ub-sb-top-btn").addEventListener("click", () => {
       scrollBox.scrollTop = 0;
     });
 
     rootEl.querySelector("#ub-sb-close").addEventListener("click", close);
+
+    // Guarantee ESC always closes the scoreboard modal immediately without freezing
+    window.addEventListener("keydown", (e) => {
+      if (!isOpen()) return;
+      if (e.key === "Escape" || e.key === "Esc") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        close();
+      }
+    }, true);
+
     window.addEventListener("resize", applyResponsiveScale);
     return rootEl;
   }
 
   function getBoardState(boardKey) {
     if (!boardCache.has(boardKey)) {
-      boardCache.set(boardKey, { rows: [], total: 0, nextOffset: 0, hasMore: true, loading: false });
+      boardCache.set(boardKey, {
+        rows: [],
+        total: 0,
+        nextOffset: 0,
+        hasMore: true,
+        loading: false,
+        reqToken: 0,
+        lastError: ""
+      });
     }
     return boardCache.get(boardKey);
   }
@@ -429,6 +473,8 @@ const ScoreboardUI = (() => {
 
     if (state.loading) {
       statusEl.textContent = `Loading #${state.nextOffset + 1}–#${state.nextOffset + PAGE_CHUNK_SIZE}...`;
+    } else if (state.lastError) {
+      statusEl.textContent = `Load error: ${state.lastError} (click REFRESH)`;
     } else if (state.rows.length === 0) {
       statusEl.textContent = "No records yet — be the first!";
     } else if (state.hasMore) {
@@ -443,38 +489,69 @@ const ScoreboardUI = (() => {
     if (state.loading || !state.hasMore) return;
 
     state.loading = true;
+    state.lastError = "";
+    const token = ++state.reqToken;
     renderRows(boardKey);
 
     try {
-      const url = `${SCOREBOARD_API_URL}?board=${encodeURIComponent(boardKey)}&offset=${state.nextOffset}&limit=${PAGE_CHUNK_SIZE}`;
-      const res = await fetch(url);
+      const url = `${SCOREBOARD_API_URL}?board=${encodeURIComponent(boardKey)}&offset=${state.nextOffset}&limit=${PAGE_CHUNK_SIZE}&_t=${Date.now()}`;
+      const res = await fetchWithTimeout(url, { cache: "no-store" }, FETCH_TIMEOUT_MS);
       const data = await res.json();
+
+      // Ignore stale response if board was refreshed/reset while this request was in flight
+      if (boardCache.get(boardKey) !== state || state.reqToken !== token) return;
       if (!data.ok) throw new Error(data.error || "Failed to load");
 
-      state.rows.push(...(data.rows || []));
+      const incoming = Array.isArray(data.rows) ? data.rows : [];
+      state.rows.push(...incoming);
       state.total = data.total || state.rows.length;
       state.nextOffset = data.nextOffset || state.rows.length;
-      state.hasMore = Boolean(data.hasMore);
+      state.hasMore = incoming.length > 0 && Boolean(data.hasMore);
     } catch (err) {
-      const el = ensureModalDOM();
-      el.querySelector("#ub-sb-status").textContent = "Load error: " + err.message;
+      if (boardCache.get(boardKey) !== state || state.reqToken !== token) return;
+      state.lastError = err.message || "Network error";
+      state.hasMore = false; // Prevent scroll loop on error; user can click REFRESH
     } finally {
-      state.loading = false;
-      if (activeBoardKey === boardKey) renderRows(boardKey);
+      if (boardCache.get(boardKey) === state && state.reqToken === token) {
+        state.loading = false;
+        if (activeBoardKey === boardKey) renderRows(boardKey);
+      }
     }
   }
 
-  function selectBoard(boardKey) {
+  async function selectBoard(boardKey, opts = {}) {
     activeBoardKey = boardKey;
     const el = ensureModalDOM();
-    el.querySelector("#ub-sb-tier-select").value = "ALL";
-    populateBoardDropdown("ALL", boardKey);
+    if (!opts.keepTierFilter) {
+      el.querySelector("#ub-sb-tier-select").value = "ALL";
+      populateBoardDropdown("ALL", boardKey);
+    }
     el.querySelector("#ub-sb-scroll").scrollTop = 0;
 
     const state = getBoardState(boardKey);
     renderRows(boardKey);
     if (state.rows.length === 0 && state.hasMore) {
-      loadMoreRows(boardKey);
+      await loadMoreRows(boardKey);
+    }
+  }
+
+  async function refreshCurrentBoard(expectedMinTotal = 0) {
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    const targetKey = activeBoardKey;
+    boardCache.delete(targetKey);
+    await selectBoard(targetKey, { keepTierFilter: true });
+
+    // If POST just succeeded (expectedMinTotal > 0) but Sheets hasn't flushed row 1 yet, retry once after 1.2s
+    const state = getBoardState(targetKey);
+    if (expectedMinTotal > 0 && state.rows.length === 0 && activeBoardKey === targetKey) {
+      retryTimer = setTimeout(async () => {
+        if (!isOpen() || activeBoardKey !== targetKey) return;
+        boardCache.delete(targetKey);
+        await selectBoard(targetKey, { keepTierFilter: true });
+      }, 1200);
     }
   }
 
@@ -509,27 +586,36 @@ const ScoreboardUI = (() => {
     nameInput.value = getDefaultPlayerName();
     summaryEl.textContent = `BOARD: ${boardKey}  |  SCORE: ${score.toLocaleString()}  |  FLOOR: ${floorBeaten}F  |  OS: ${os}  |  SITE: ${platform}`;
 
+    let isSubmitting = false;
+
     submitBtn.onclick = async () => {
+      if (isSubmitting) return;
+      isSubmitting = true;
+
       const cleanName = sanitizePlayerName(nameInput.value) || "SEEKER";
       saveLastPlayerName(cleanName);
       submitBtn.disabled = true;
-      msgEl.textContent = "Posting score...";
+      msgEl.textContent = "Posting score (auto-refreshing in 30s if slow)...";
 
       try {
         const sig = computeScoreSignature(boardKey, cleanName, score, floorBeaten);
-        const res = await fetch(SCOREBOARD_API_URL, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({
-            boardKey,
-            name: cleanName,
-            score,
-            floorBeaten,
-            os,
-            platform,
-            sig
-          })
-        });
+        const res = await fetchWithTimeout(
+          SCOREBOARD_API_URL,
+          {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              boardKey,
+              name: cleanName,
+              score,
+              floorBeaten,
+              os,
+              platform,
+              sig
+            })
+          },
+          SUBMIT_TIMEOUT_MS
+        );
         const data = await res.json();
         if (!data.ok) throw new Error(data.error || "Submit failed");
 
@@ -538,11 +624,27 @@ const ScoreboardUI = (() => {
           ? `Rank #${data.rank} of ${data.total} (${data.record.endedAtGmt})`
           : "Submitted (outside Top 5,000)";
 
-        boardCache.delete(boardKey);
-        selectBoard(boardKey);
+        await refreshCurrentBoard(data.total || 1);
       } catch (err) {
-        submitBtn.disabled = false;
-        msgEl.textContent = "Error: " + err.message;
+        // After 30s timeout (or network drop), automatically retrieve the current table
+        msgEl.textContent = `${err.message} — retrieving current table...`;
+        await refreshCurrentBoard(0);
+
+        const state = getBoardState(boardKey);
+        const savedRow = state.rows.find(
+          r => r.name === cleanName && Number(r.score) === score && Number(r.floorBeaten) === floorBeaten
+        );
+
+        if (savedRow) {
+          highlightRank = savedRow.rank;
+          renderRows(boardKey);
+          msgEl.textContent = `Saved! Rank #${savedRow.rank} of ${state.total} (${savedRow.endedAtGmt})`;
+        } else {
+          submitBtn.disabled = false;
+          msgEl.textContent = `${err.message} — table refreshed. Click POST SCORE to retry.`;
+        }
+      } finally {
+        isSubmitting = false;
       }
     };
 
@@ -560,6 +662,10 @@ const ScoreboardUI = (() => {
   }
 
   function close() {
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
     if (rootEl) rootEl.style.display = "none";
   }
 
