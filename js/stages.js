@@ -98,8 +98,8 @@ function sanitizeSnowChains(chains, maxGrade = 0.44, minY = 230, maxY = 562) {
   });
 }
 
-// Keeps a clear buffer around player spawn so enemies do not immediately charge on entry
-function enforceStage002SafeSpawn(scr, safeRadiusX = 175, safeBandY = 110) {
+// Keeps a clear buffer around player spawn so enemies do not immediately charge or snipe on entry
+function enforceStage002SafeSpawn(scr, safeRadiusX = 185, safeBandY = 110) {
   if (!scr || !scr.spawn || !Array.isArray(scr.enemies) || scr.enemies.length === 0) {
     return scr;
   }
@@ -113,7 +113,7 @@ function enforceStage002SafeSpawn(scr, safeRadiusX = 175, safeBandY = 110) {
     const eCy = e.y + e.h * 0.5;
     if (Math.abs(eCy - spawnCy) > safeBandY) return true;
 
-    const minAllowedCx = spawnCx + safeRadiusX;
+    const minAllowedCx = spawnCx + (e.kind === "bowman" ? safeRadiusX + 35 : safeRadiusX);
     const curCx = e.x + e.w * 0.5;
     if (curCx < minAllowedCx) {
       const minX = (typeof e.minX === "number") ? e.minX : 24;
@@ -252,27 +252,27 @@ function createSnowEnemy(kind, centerX, slopes, minX, maxX, transitions, isBoss 
     }
     return e;
   }
-  const w = isBoss ? 84 : (kind === "giant" ? 56 : (kind === "knifer" ? 32 : 34));
-  const h = isBoss ? 138 : (kind === "giant" ? 92 : (kind === "knifer" ? 51 : 56));
+  const w = isBoss ? 84 : (kind === "bowman" ? 36 : (kind === "giant" ? 56 : (kind === "knifer" ? 32 : 34)));
+  const h = isBoss ? 138 : (kind === "bowman" ? 58 : (kind === "giant" ? 92 : (kind === "knifer" ? 51 : 56)));
   const atkMult = getCompoundAttackMultiplier(transitions);
   return {
-    kind: kind || "blade",
+    kind: kind || "bowman",
     isBoss,
     name: isBoss ? "THE FROST TITAN" : undefined,
     x: Math.round(centerX - w * 0.5),
     y: Math.round(surfaceY) - h,
     w,
     h,
-    vx: -64,
+    vx: kind === "bowman" ? 0 : -64,
     chaseSpeed: 132,
     minX,
     maxX,
     facing: -1,
     hp: isBoss ? Math.round(720 * (1 + transitions * 0.03)) : 48,
     maxHp: isBoss ? Math.round(720 * (1 + transitions * 0.03)) : 48,
-    atk: Math.round((isBoss ? 25 : 15) * atkMult),
-    scoreValue: isBoss ? 5500 : (kind === "giant" ? 850 : 260),
-    aiState: "PATROL",
+    atk: Math.round((isBoss ? 25 : 16) * atkMult),
+    scoreValue: isBoss ? 5500 : (kind === "giant" ? 850 : (kind === "bowman" ? 320 : 260)),
+    aiState: kind === "bowman" ? "IDLE" : "PATROL",
     aiTimer: 0,
     animTimer: 0,
     hurtTimer: 0,
@@ -334,7 +334,7 @@ function generateStage002Start(runSeed = 0) {
   return scr;
 }
 
-// Stage 002 Procedural Mountain Floors (1..100+) — Chasm widths reduced by 50%
+// Stage 002 Procedural Mountain Floors (1..100+) — Includes Fur Crossbowmen ("bowman")
 function generateStage002Floor(runSeed, stageIndex = 1) {
   const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
   const worldW = W;
@@ -391,9 +391,9 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     if (archetype === "FOOTHILL_SWITCHBACKS") {
       const startY = rng.int(520, 554);
       const gap1X = rng.int(325, 385);
-      const gap1W = rng.int(36, 46); // 50% of 74..92
+      const gap1W = rng.int(36, 46);
       const gap2X = rng.int(650, 715);
-      const gap2W = rng.int(36, 46); // 50% of 74..92
+      const gap2W = rng.int(36, 46);
       const peak1Y = rng.int(448, 495);
       const midY = rng.int(490, 540);
       const exitY = rng.int(395, 455);
@@ -413,7 +413,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
       const startY = rng.int(515, 548);
       const ridge1Y = rng.int(445, 478);
       const gapX = rng.int(455, 520);
-      const gapW = rng.int(40, 48); // 50% of 80..96
+      const gapW = rng.int(40, 48);
       const valleyY = rng.int(522, 556);
       const exitY = rng.int(440, 485);
 
@@ -451,10 +451,10 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     } else if (archetype === "CRAG_BRIDGES") {
       const leftY = rng.int(440, 480);
       const g1X = rng.int(255, 310);
-      const g1W = rng.int(38, 46); // 50% of 76..92
+      const g1W = rng.int(38, 46);
       const midPeakY = rng.int(435, 475);
       const g2X = rng.int(625, 690);
-      const g2W = rng.int(38, 46); // 50% of 76..92
+      const g2W = rng.int(38, 46);
       const exitY = rng.int(425, 470);
 
       rawChains = [
@@ -475,7 +475,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
       const topY = rng.int(390, 435);
       const canyonY = rng.int(532, 558);
       const gapX = rng.int(500, 575);
-      const gapW = rng.int(40, 48); // 50% of 80..96
+      const gapW = rng.int(40, 48);
       const farRiseY = rng.int(455, 505);
 
       rawChains = [
@@ -489,7 +489,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
       );
     } else if (archetype === "SUMMIT_ASCENT") {
       const g1X = rng.int(345, 395);
-      const g1W = rng.int(37, 44); // 50% of 74..88
+      const g1W = rng.int(37, 44);
       const midStepY = rng.int(420, 455);
       const summitY = rng.int(315, 365);
 
@@ -509,7 +509,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     } else {
       const floorY = rng.int(526, 554);
       const gapX = rng.int(545, 625);
-      const gapW = rng.int(39, 47); // 50% of 78..94
+      const gapW = rng.int(39, 47);
       const rightY = rng.int(485, 535);
 
       rawChains = [
@@ -537,10 +537,12 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     const enemies = [];
     const pickups = [];
     const maxRoomEnemies = Math.min(8, 3 + Math.floor(stageIndex * 0.55));
-    const giantChance = Math.min(0.32, 0.14 + stageIndex * 0.015);
-    const kniferChance = 0.40;
+    const bowmanChance = 0.36;
+    const giantChance = Math.min(0.24, 0.10 + stageIndex * 0.012);
+    const kniferChance = 0.22;
 
-    for (const seg of patrolSegments) {
+    for (let sIdx = 0; sIdx < patrolSegments.length; sIdx++) {
+      const seg = patrolSegments[sIdx];
       if (enemies.length >= maxRoomEnemies) break;
       const span = seg.maxX - seg.minX;
       if (span < 96) continue;
@@ -549,12 +551,20 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
       for (let i = 0; i < count; i++) {
         const typeRoll = rng.next();
         let kind = "blade";
-        if (typeRoll < giantChance) kind = "giant";
-        else if (typeRoll < giantChance + kniferChance) kind = "knifer";
+        // Guarantee at least one bowman on a mid/far ridge per Snow Peak floor
+        if (sIdx === patrolSegments.length - 1 && i === count - 1 && !enemies.some(e => e.kind === "bowman")) {
+          kind = "bowman";
+        } else if (typeRoll < bowmanChance) {
+          kind = "bowman";
+        } else if (typeRoll < bowmanChance + giantChance) {
+          kind = "giant";
+        } else if (typeRoll < bowmanChance + giantChance + kniferChance) {
+          kind = "knifer";
+        }
 
         const cx = Math.round(seg.minX + ((i + 0.5) / count) * span);
         const enemy = createSnowEnemy(kind, cx, slopes, seg.minX, seg.maxX, stageIndex, false);
-        const dirSign = rng.next() < 0.5 ? -1 : 1;
+        const dirSign = kind === "bowman" ? -1 : (rng.next() < 0.5 ? -1 : 1);
         enemy.vx = dirSign * Math.abs(enemy.vx);
         enemy.facing = dirSign;
         enemy.animTimer = rng.next() * 6;
@@ -621,7 +631,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     }
   }
 
-  // Guaranteed passable fallback snow valley (42px gap — 50% of 84px)
+  // Guaranteed passable fallback snow valley (42px gap)
   const fbChains = [
     [[innerL, 540], [220, 540], [440, 480]],
     [[482, 480], [720, 530], [innerR, 530]]
@@ -651,12 +661,12 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     pickups: [{ type: "crown", x: 600, y: 470, w: 28, h: 26, collected: false }],
     enemies: [
       createSnowEnemy("blade", 320, slopes, 220, 425, stageIndex, false),
-      createSnowEnemy("knifer", 640, slopes, 500, 820, stageIndex, false)
+      createSnowEnemy("bowman", 660, slopes, 500, 820, stageIndex, false)
     ]
   });
 }
 
-// Stage 002 Summit Boss Chamber (42px side gaps — 50% of 82px)
+// Stage 002 Summit Boss Chamber
 function generateStage002Boss(transitions = 10) {
   const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
   const innerL = 24;
