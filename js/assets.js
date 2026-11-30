@@ -494,8 +494,14 @@ const TRAIT_BODY_ZONES = {
   prosthesis: [0.160, 0.64, 0.720, 0.36]
 };
 
-function loadGroundEnemySprite(primarySrc, fallbackSrc, floorCutoffRatio = 0.785) {
+function loadGroundEnemySprite(sources, fallbackOrRatio = 0.785, maybeRatio = 0.785) {
+  const srcList = Array.isArray(sources)
+    ? sources
+    : [sources, fallbackOrRatio].filter(s => typeof s === "string");
+  const floorCutoffRatio = typeof fallbackOrRatio === "number" ? fallbackOrRatio : maybeRatio;
+
   const entry = { img: new Image(), canvas: null, loaded: false };
+  let srcIdx = 0;
 
   function processImage(img) {
     const w = img.naturalWidth;
@@ -555,15 +561,17 @@ function loadGroundEnemySprite(primarySrc, fallbackSrc, floorCutoffRatio = 0.785
     entry.loaded = true;
   }
 
-  entry.img.onload = () => processImage(entry.img);
-  entry.img.onerror = () => {
-    if (fallbackSrc && entry.img.src.indexOf(fallbackSrc) === -1) {
-      entry.img.src = fallbackSrc;
-    } else {
+  function tryNext() {
+    if (srcIdx >= srcList.length) {
       entry.loaded = false;
+      return;
     }
-  };
-  entry.img.src = primarySrc;
+    entry.img.src = srcList[srcIdx++];
+  }
+
+  entry.img.onload = () => processImage(entry.img);
+  entry.img.onerror = () => tryNext();
+  tryNext();
   return entry;
 }
 
@@ -571,7 +579,10 @@ const EXTRA_SPRITES = {
   giant:        loadGroundEnemySprite("./char/giant.jpeg", "./char/giant.png", 0.785),
   giantAxe:     loadOptionalImage("./char/giant_axe.png"),
   blade:        loadGroundEnemySprite("./char/blade.jpeg", "./char/blade_enemy.png", 0.785),
-  knifer:       loadGroundEnemySprite("./char/knifer.jpeg", "./char/knifer.jpg", 0.905),
+ knifer: loadGroundEnemySprite(
+    ["./char/knifer.jpg", "./char/knifer.jpeg", "./char/knifer.png"],
+    1.0
+  ),
   alien:        loadGroundEnemySprite("./char/alien.png", "./char/alien.jpeg", 0.90),
   hat:          loadGroundEnemySprite("./char/hat.png", "./char/hat.jpeg", 1.0),
   cannonball:   loadSpriteFloodFill("./char/cannonball.png", "./char/cannonball.jpeg"),
