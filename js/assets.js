@@ -1,8 +1,8 @@
 // js/assets.js //
 "use strict";
 
-const BGM_MASTER_VOLUME = 0.40; // 40% of actual volume for all game music
-const SFX_MASTER_GAIN = 2.0;    // +100% (2x) volume for all sound effects
+const BGM_MASTER_VOLUME = 0.30; // 40% of actual volume for all game music
+const SFX_MASTER_GAIN = 3.6; // +80% over previous 2.0
 
 function loadKeyedSprite(src, keyBg = true, eraseOriginalGun = false) {
   const entry = { img: new Image(), canvas: null, loaded: false };
@@ -1227,7 +1227,11 @@ const SFX = {
     osc.type = type;
     osc.frequency.setValueAtTime(freq * (hero.traits.deaf ? 0.68 : 1), t);
     if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
-    gain.gain.setValueAtTime(Math.min(1.0, gainVal * deafMult * SFX_MASTER_GAIN), t);
+
+    // Replace Math.min(1.0, gainVal * deafMult * SFX_MASTER_GAIN) with:
+const finalGain = Math.min(1.8, gainVal * deafMult * SFX_MASTER_GAIN);
+gain.gain.setValueAtTime(finalGain, t);
+  
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
