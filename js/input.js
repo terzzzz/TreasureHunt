@@ -16,6 +16,34 @@ let prevEffectiveInput = {
   jumpHeld: false, gunHeld: false, boneHeld: false, hatHeld: false
 };
 
+function shiftBookRing(delta) {
+  if (typeof STAGE_BOOKS === "undefined" || STAGE_BOOKS.length === 0) return;
+  const total = STAGE_BOOKS.length;
+  game.bookRingIndex = (game.bookRingIndex + delta + total) % total;
+  game.bookRingOffset = delta;
+  if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
+    SFX.beep(480, 0.06, "triangle", 0.06, delta > 0 ? 560 : 400);
+  }
+}
+
+function confirmBookSelection(targetIdx) {
+  if (typeof STAGE_BOOKS === "undefined" || STAGE_BOOKS.length === 0) {
+    game.stageId = "001";
+    game.state = "SELECT";
+    return;
+  }
+  const idx = (typeof targetIdx === "number")
+    ? ((targetIdx % STAGE_BOOKS.length) + STAGE_BOOKS.length) % STAGE_BOOKS.length
+    : game.bookRingIndex;
+  game.bookRingIndex = idx;
+  game.bookRingOffset = 0;
+  game.stageId = STAGE_BOOKS[idx].id || "001";
+  game.state = "SELECT";
+  if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
+    SFX.beep(640, 0.11, "square", 0.08);
+  }
+}
+
 window.addEventListener("contextmenu", e => e.preventDefault());
 
 window.addEventListener("mousemove", e => {
@@ -32,7 +60,7 @@ window.addEventListener("mousedown", e => {
   const cx = ((e.clientX - rect.left) / rect.width) * W;
   const cy = ((e.clientY - rect.top) / rect.height) * H;
 
-  if (game.state === "SELECT") {
+  if (game.state === "BOOK_SELECT" || game.state === "SELECT") {
     for (const box of setup.uiBoxes) {
       if (cx >= box.x && cx <= box.x + box.w && cy >= box.y && cy <= box.y + box.h) {
         box.onClick();
@@ -66,6 +94,24 @@ window.addEventListener("keydown", e => {
 
   SFX.unlock();
   keys[e.code] = true;
+
+  if (game.state === "BOOK_SELECT") {
+    if (e.code === "ArrowLeft" || e.code === "KeyA") {
+      e.preventDefault();
+      shiftBookRing(-1);
+    } else if (e.code === "ArrowRight" || e.code === "KeyD") {
+      e.preventDefault();
+      shiftBookRing(1);
+    } else if (e.code === "Enter" || e.code === "Space") {
+      e.preventDefault();
+      confirmBookSelection();
+    } else if (e.code === "KeyL" && typeof openGlobalScoreboardBrowser === "function") {
+      openGlobalScoreboardBrowser();
+    } else if (e.code === "KeyM") {
+      SFX.toggleMute();
+    }
+    return;
+  }
 
   if (game.state === "SELECT") {
     if (e.code === "Digit1") toggleTraitSelection("blind");
