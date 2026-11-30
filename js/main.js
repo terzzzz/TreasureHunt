@@ -249,7 +249,9 @@ function advanceToNextScreen() {
     return;
   }
 
-  game.transitions++;
+  game.transitions += 1;
+const levelBonus = Math.floor(200 + game.transitions / 5);
+game.score += levelBonus;
   game.screenIdx = game.transitions;
   game.state = "SCREEN_FADE";
   game.fadeTimer = 0.24;
