@@ -22,8 +22,8 @@ const ENEMY_LOW_HP_THRESHOLD = 0.30;
 
 // Bowman Crossbow Tuning (Stage 002)
 const BOWMAN_SIGHT_RANGE = 390;
-const BOWMAN_ARROW_SPEED = 390;
-const BOWMAN_RELOAD_SEC = 1.45;
+const BOWMAN_ARROW_SPEED = 190;
+const BOWMAN_RELOAD_SEC = 3.45;
 
 // Super Cannon (頂帽大炮) Tuning
 const CANNON_ROUNDS_PER_ROOM = 2;                        // Limited to 2 rounds per room
