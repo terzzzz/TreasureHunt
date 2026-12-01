@@ -1,25 +1,29 @@
 // js/render002.js //
 "use strict";
 
-window.STAGE_RENDERERS = window.STAGE_RENDERERS || {};
+// Flip to -1 if your wolf sprite sheet faces left in its raw PNG
+const WOLF_SPRITE_NATIVE_FACING = 1;
+const BOWMAN_SPRITE_NATIVE_FACING = 1;
 
-function resolveStage002Bg(scr) {
-  if (!scr || typeof STAGE_002_BG_TEMPLATES === "undefined") return null;
-  const tplKey = scr.bgTemplate || "bg001";
-  const tplImg = STAGE_002_BG_TEMPLATES[tplKey] || STAGE_002_BG_TEMPLATES.bg001;
-  if (tplImg && tplImg.loaded) return tplImg;
-  for (const img of Object.values(STAGE_002_BG_TEMPLATES)) {
-    if (img && img.loaded) return img;
+function drawFlippedOrNormal(ctx, drawable, x, y, w, h, flipX) {
+  if (!drawable) return;
+  ctx.save();
+  if (flipX) {
+    ctx.translate(Math.round(x + w), Math.round(y));
+    ctx.scale(-1, 1);
+    ctx.drawImage(drawable, 0, 0, Math.round(w), Math.round(h));
+  } else {
+    ctx.drawImage(drawable, Math.round(x), Math.round(y), Math.round(w), Math.round(h));
   }
-  return null;
+  ctx.restore();
 }
 
-function drawSnowLayer(pool) {
-  if (!Array.isArray(pool) || pool.length === 0) return;
+function drawSnowParticles(ctx, pool) {
+  if (!Array.isArray(pool)) return;
   ctx.save();
   for (const f of pool) {
-    ctx.globalAlpha = f.alpha ?? 0.7;
-    ctx.fillStyle = "#ffffff";
+    ctx.globalAlpha = f.alpha;
+    ctx.fillStyle = "#f8fafc";
     ctx.beginPath();
     ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
     ctx.fill();
@@ -27,374 +31,502 @@ function drawSnowLayer(pool) {
   ctx.restore();
 }
 
-// Tiles Stages/002/path2 (or path fallback) along any flat, uphill, or downhill segment using vertical shear
-function drawTiledSnowPathSprite(x1, y1, x2, y2, stripH = 54) {
-  const spriteEntry =
-    (typeof STAGE_002_PATH2_SPRITE !== "undefined" && STAGE_002_PATH2_SPRITE.loaded && STAGE_002_PATH2_SPRITE.canvas)
-      ? STAGE_002_PATH2_SPRITE
-      : (typeof STAGE_002_PATH_SPRITE !== "undefined" && STAGE_002_PATH_SPRITE.loaded && STAGE_002_PATH_SPRITE.canvas)
-        ? STAGE_002_PATH_SPRITE
-        : null;
+function drawStage002Background(ctx, scr, worldW, worldH) {
+  const tplKey = scr.bgTemplate || "bg001";
+  const bgImg = (typeof STAGE_002_BG_TEMPLATES !== "undefined")
+    ? STAGE_002_BG_TEMPLATES[tplKey]
+    : null;
 
-  if (!spriteEntry) return false;
+  if (bgImg && bgImg.loaded) {
+    ctx.drawImage(bgImg, 0, 0, worldW, worldH);
+    // Subtle alpine mist tint so foreground snow platforms pop cleanly
+    ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+    ctx.fillRect(0, 0, worldW, worldH);
+  } else {
+    const grad = ctx.createLinearGradient(0, 0, 0, worldH);
+    grad.addColorStop(0, "#1e293b");
+    grad.addColorStop(0.55, "#475569");
+    grad.addColorStop(1, "#cbd5e1");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, worldW, worldH);
+  }
+}
 
-  const dx = x2 - x1;
-  if (dx <= 1) return true;
+function drawBottomlessChasmAbyss(ctx, scr, worldW, worldH) {
+  // Visual abyssal fog + jagged ice stalagmites along the bottom chasm line
+  const abyssGrad = ctx.createLinearGradient(0, worldH - 46, 0, worldH);
+  abyssGrad.addColorStop(0, "rgba(15, 23, 42, 0)");
+  abyssGrad.addColorStop(0.55, "rgba(15, 23, 42, 0.58)");
+  abyssGrad.addColorStop(1, "rgba(2, 6, 23, 0.92)");
+  ctx.fillStyle = abyssGrad;
+  ctx.fillRect(0, worldH - 46, worldW, 46);
 
-  const src = spriteEntry.canvas;
-  const m = (y2 - y1) / dx;
-  const naturalTileW = Math.max(96, Math.round(stripH * (src.width / Math.max(1, src.height))));
-
+  // Mark open chasm gaps along the bottom tier (Y = worldH - 34)
+  const floorY = worldH - 34;
   ctx.save();
-  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = "rgba(186, 230, 253, 0.24)";
+  for (let x = 32; x < worldW - 32; x += 24) {
+    const hasFloor = (scr.solids || []).some(
+      s => s.y >= floorY - 8 && x >= s.x && x <= s.x + s.w
+    );
+    if (!hasFloor) {
+      ctx.beginPath();
+      ctx.moveTo(x - 7, worldH);
+      ctx.lineTo(x, worldH - 13);
+      ctx.lineTo(x + 7, worldH);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
 
-  let offset = 0;
-  while (offset < dx) {
-    const segW = Math.min(naturalTileW, dx - offset);
-    const srcW = Math.max(1, Math.round((segW / naturalTileW) * src.width));
-    const sx = x1 + offset;
-    const sy = y1 + offset * m;
+function drawStage002Terrain(ctx, scr, worldW, worldH) {
+  const pathSprite = (typeof STAGE_002_PATH2_SPRITE !== "undefined" && STAGE_002_PATH2_SPRITE.loaded)
+    ? STAGE_002_PATH2_SPRITE.canvas
+    : ((typeof STAGE_002_PATH_SPRITE !== "undefined" && STAGE_002_PATH_SPRITE.loaded)
+      ? STAGE_002_PATH_SPRITE.canvas
+      : null);
 
+  // 1. Diagonal Snow Slopes
+  for (const sl of (scr.slopes || [])) {
+    const depth = sl.thickness || 26;
     ctx.save();
-    ctx.transform(1, m, 0, 1, sx, sy);
-    ctx.drawImage(src, 0, 0, srcW, src.height, 0, -2, segW, stripH);
-    ctx.restore();
+    ctx.beginPath();
+    ctx.moveTo(sl.x1, sl.y1);
+    ctx.lineTo(sl.x2, sl.y2);
+    ctx.lineTo(sl.x2, sl.y2 + depth);
+    ctx.lineTo(sl.x1, sl.y1 + depth);
+    ctx.closePath();
 
-    offset += segW;
+    const rockGrad = ctx.createLinearGradient(0, Math.min(sl.y1, sl.y2), 0, Math.max(sl.y1, sl.y2) + depth);
+    rockGrad.addColorStop(0, "#bae6fd");
+    rockGrad.addColorStop(0.35, "#64748b");
+    rockGrad.addColorStop(1, "#334155");
+    ctx.fillStyle = rockGrad;
+    ctx.fill();
+
+    // Thick white snow crust + icy highlight along slope surface
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 7;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(sl.x1, sl.y1 + 2);
+    ctx.lineTo(sl.x2, sl.y2 + 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = sl.slippery !== false ? "#38bdf8" : "#cbd5e1";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(sl.x1, sl.y1 + 6);
+    ctx.lineTo(sl.x2, sl.y2 + 6);
+    ctx.stroke();
+    ctx.restore();
   }
 
-  ctx.restore();
-  return true;
-}
-
-// Procedural fallback if path2 / path have not loaded yet
-function snowTerrainHash(a, b) {
-  let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) ^ 0x5bf03635;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-function drawProceduralCragsAndIcicles(x1, y1, x2, y2, scale = 1.0) {
-  const dx = x2 - x1;
-  if (dx <= 6) return;
-  const slope = (y2 - y1) / dx;
-
-  ctx.save();
-  let curX = x1;
-  let stepIdx = 0;
-
-  while (curX < x2 - 2) {
-    const h1 = snowTerrainHash(Math.round(x1) + stepIdx * 17, Math.round(y1));
-    const h2 = snowTerrainHash(Math.round(x2) - stepIdx * 31, Math.round(y2));
-    const segW = Math.min(x2 - curX, Math.round((10 + h1 * 12) * scale));
-    if (segW <= 1) break;
-
-    const midX = curX + segW * 0.5;
-    const baseY = y1 + (midX - x1) * slope + 8 * scale;
-
-    if (h2 < 0.56) {
-      const rockH = Math.round((12 + h1 * 14) * scale);
-      ctx.fillStyle = h1 > 0.5 ? "#574c46" : "#443b36";
-      ctx.beginPath();
-      ctx.moveTo(curX, baseY - 2);
-      ctx.lineTo(curX + segW, baseY - 2);
-      ctx.lineTo(curX + segW * 0.85, baseY + rockH);
-      ctx.lineTo(curX + segW * 0.18, baseY + rockH * 0.92);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = "#1e293b";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    } else {
-      const icicleLen = Math.round((14 + h1 * 24) * scale);
-      ctx.fillStyle = h1 > 0.45 ? "#cbd9e6" : "#93b4cc";
-      ctx.beginPath();
-      ctx.moveTo(curX, baseY - 2);
-      ctx.lineTo(curX + segW, baseY - 2);
-      ctx.lineTo(midX, baseY + icicleLen);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = "#334155";
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(curX, baseY - 1);
-      ctx.lineTo(midX, baseY + icicleLen);
-      ctx.lineTo(curX + segW, baseY - 1);
-      ctx.stroke();
+  // 2. Solid Snow Floors & Frosted Stone Walls
+  for (const s of (scr.solids || [])) {
+    const isWall = s.h > s.w && s.y < worldH - 40;
+    if (isWall) {
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(s.x, s.y, s.w, s.h);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(s.x + 1, s.y + 1, s.w - 2, s.h - 2);
+      // Snow cap on top of vertical wall
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillRect(s.x - 1, s.y - 2, s.w + 2, 6);
+      continue;
     }
 
-    curX += segW;
-    stepIdx++;
+    if (s.y <= 32) {
+      // Ceiling with icicle fringe
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(s.x, s.y, s.w, s.h);
+      ctx.fillStyle = "#e0f2fe";
+      for (let ix = s.x + 14; ix < s.x + s.w - 14; ix += 28) {
+        ctx.beginPath();
+        ctx.moveTo(ix - 5, s.y + s.h);
+        ctx.lineTo(ix, s.y + s.h + 12);
+        ctx.lineTo(ix + 5, s.y + s.h);
+        ctx.closePath();
+        ctx.fill();
+      }
+      continue;
+    }
+
+    if (pathSprite && s.w >= 48) {
+      const tileH = Math.max(22, Math.min(36, s.h + 6));
+      const scale = tileH / pathSprite.height;
+      const tileW = Math.max(32, Math.round(pathSprite.width * scale));
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(s.x, s.y - 3, s.w, s.h + 8);
+      ctx.clip();
+      for (let tx = s.x; tx < s.x + s.w; tx += tileW) {
+        ctx.drawImage(pathSprite, tx, s.y - 2, tileW, tileH);
+      }
+      ctx.restore();
+    } else {
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(s.x, s.y, s.w, s.h);
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillRect(s.x, s.y, s.w, Math.min(8, s.h));
+      ctx.fillStyle = "#7dd3fc";
+      ctx.fillRect(s.x, s.y + Math.min(8, s.h), s.w, 3);
+    }
   }
-  ctx.restore();
+
+  // 3. One-way Frosted Snow Bridges
+  for (const p of (scr.oneWay || [])) {
+    ctx.fillStyle = "#64748b";
+    ctx.fillRect(p.x, p.y + 3, p.w, Math.max(6, p.h - 3));
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(p.x, p.y, p.w, 4);
+    ctx.fillStyle = "#bae6fd";
+    ctx.fillRect(p.x, p.y + 4, p.w, 2);
+  }
+
+  // 4. Snow-Dusted Ladders
+  for (const l of (scr.ladders || [])) {
+    ctx.save();
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(l.x + 4, l.y);
+    ctx.lineTo(l.x + 4, l.y + l.h);
+    ctx.moveTo(l.x + l.w - 4, l.y);
+    ctx.lineTo(l.x + l.w - 4, l.y + l.h);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#f8fafc";
+    ctx.lineWidth = 2.5;
+    for (let ry = l.y + 10; ry < l.y + l.h - 6; ry += 16) {
+      ctx.beginPath();
+      ctx.moveTo(l.x + 4, ry);
+      ctx.lineTo(l.x + l.w - 4, ry);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 5. Exit Portal / Peak Gate
+  if (scr.exit) {
+    const ex = scr.exit;
+    ctx.save();
+    ctx.fillStyle = "rgba(14, 165, 233, 0.22)";
+    ctx.fillRect(ex.x, ex.y, ex.w, ex.h);
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(ex.x, ex.y, ex.w, ex.h);
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 11px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("EXIT", ex.x + ex.w * 0.5, ex.y - 6);
+    ctx.restore();
+  }
 }
 
-function drawStage002OneWayPlatform(p) {
-  if (drawTiledSnowPathSprite(p.x, p.y, p.x + p.w, p.y, 44)) {
+function drawWolfEnemy(ctx, e) {
+  const sheet = (typeof EXTRA_SPRITES !== "undefined") ? EXTRA_SPRITES[e.kind] : null;
+  const frames = sheet && sheet.loaded ? sheet.frames : null;
+
+  let sprite = null;
+  if (frames) {
+    if (e.aiState === "ROAR" && frames.roar) {
+      sprite = frames.roar;
+    } else if (e.aiState === "LEAP_WINDUP") {
+      sprite = frames.jump1;
+    } else if (e.aiState === "LEAP") {
+      sprite = (e.vy || 0) < 40 ? frames.jump2 : frames.jump1;
+    } else if (Math.abs(e.vx || 0) > 8) {
+      sprite = (Math.floor(e.animTimer || 0) % 2 === 0) ? frames.walk1 : frames.walk2;
+    } else {
+      sprite = frames.idle;
+    }
+  }
+
+  // Howl shockwave rings when Silver Alpha Wolf roars
+  if (e.aiState === "ROAR") {
+    const pulse = ((Date.now() % 450) / 450);
+    const cx = e.x + e.w * 0.5;
+    const cy = e.y + e.h * 0.42;
+    ctx.save();
+    ctx.strokeStyle = `rgba(125, 211, 252, ${0.85 * (1 - pulse)})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 18 + pulse * 44, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (sprite) {
+    const aspect = sprite.width / Math.max(1, sprite.height);
+    const drawH = Math.round(e.h * 1.18);
+    const drawW = Math.max(e.w, Math.round(drawH * aspect));
+    const drawX = Math.round(e.x + (e.w - drawW) * 0.5);
+    const drawY = Math.round(e.y + e.h - drawH);
+    const flipX = (e.facing || -1) !== WOLF_SPRITE_NATIVE_FACING;
+
+    ctx.save();
+    if (e.hurtTimer > 0) ctx.filter = "brightness(1.85) saturate(1.6)";
+    drawFlippedOrNormal(ctx, sprite, drawX, drawY, drawW, drawH, flipX);
+    ctx.restore();
+  } else {
+    // Crisp pixel fallback if wolf.png / alpha_wolf.png has not loaded yet
+    ctx.save();
+    ctx.fillStyle = e.kind === "alpha_wolf" ? "#e2e8f0" : "#93c5fd";
+    ctx.fillRect(e.x, e.y + 8, e.w, e.h - 8);
+    ctx.fillStyle = "#1e293b";
+    const headX = (e.facing || -1) > 0 ? e.x + e.w - 14 : e.x;
+    ctx.fillRect(headX, e.y + 2, 14, 14);
+    ctx.restore();
+  }
+
+  // Mid-leap ice fang / claw slash trail
+  if (e.aiState === "LEAP") {
+    ctx.save();
+    ctx.strokeStyle = e.kind === "alpha_wolf" ? "rgba(224, 242, 254, 0.85)" : "rgba(56, 189, 248, 0.8)";
+    ctx.lineWidth = 2.5;
+    const frontX = (e.facing || -1) > 0 ? e.x + e.w + 6 : e.x - 6;
+    ctx.beginPath();
+    ctx.arc(frontX, e.y + e.h * 0.45, 14, -0.7, 0.7);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Diegetic HP bar & Alpha badge
+  if (e.hp < e.maxHp || e.kind === "alpha_wolf") {
+    const barW = e.kind === "alpha_wolf" ? 48 : 38;
+    const bx = Math.round(e.x + (e.w - barW) * 0.5);
+    const by = Math.round(e.y - 12);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    ctx.fillRect(bx - 1, by - 1, barW + 2, 6);
+    ctx.fillStyle = e.kind === "alpha_wolf" ? "#38bdf8" : "#f87171";
+    ctx.fillRect(bx, by, Math.round(barW * Math.max(0, e.hp / e.maxHp)), 4);
+  }
+}
+
+function drawBowmanEnemy(ctx, e) {
+  const sheet = (typeof EXTRA_SPRITES !== "undefined") ? EXTRA_SPRITES.bowman : null;
+  const frames = sheet && sheet.loaded ? sheet.frames : null;
+
+  let sprite = null;
+  if (frames) {
+    if (e.aiState === "STUN") sprite = frames.stun || frames.idle;
+    else if (e.aiState === "DRAW1") sprite = frames.draw1 || frames.idle;
+    else if (e.aiState === "DRAW2") sprite = frames.draw2 || frames.idle;
+    else if (e.aiState === "AIM") sprite = frames.aim || frames.idle;
+    else if (e.aiState === "FIRE") sprite = frames.fire || frames.idle;
+    else sprite = frames.idle;
+  }
+
+  if (sprite) {
+    const aspect = sprite.width / Math.max(1, sprite.height);
+    const drawH = Math.round(e.h * 1.12);
+    const drawW = Math.max(e.w, Math.round(drawH * aspect));
+    const drawX = Math.round(e.x + (e.w - drawW) * 0.5);
+    const drawY = Math.round(e.y + e.h - drawH);
+    const flipX = (e.facing || -1) !== BOWMAN_SPRITE_NATIVE_FACING;
+
+    ctx.save();
+    if (e.hurtTimer > 0) ctx.filter = "brightness(1.8)";
+    drawFlippedOrNormal(ctx, sprite, drawX, drawY, drawW, drawH, flipX);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(e.x, e.y, e.w, e.h);
+  }
+
+  if (e.hp < e.maxHp) {
+    const barW = 36;
+    const bx = Math.round(e.x + (e.w - barW) * 0.5);
+    const by = Math.round(e.y - 10);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    ctx.fillRect(bx - 1, by - 1, barW + 2, 6);
+    ctx.fillStyle = "#f87171";
+    ctx.fillRect(bx, by, Math.round(barW * Math.max(0, e.hp / e.maxHp)), 4);
+  }
+}
+
+function drawStage002PickupsAndProjectiles(ctx, scr) {
+  const bob = Math.sin(Date.now() * 0.005) * 3;
+
+  for (const p of (scr.pickups || [])) {
+    if (p.collected) continue;
+    const py = Math.round(p.y + bob);
+    if (p.type === "crown" && EXTRA_SPRITES?.crown?.loaded) {
+      ctx.drawImage(EXTRA_SPRITES.crown, p.x, py, p.w, p.h);
+    } else if (p.type === "chicken" && EXTRA_SPRITES?.chicken?.loaded) {
+      ctx.drawImage(EXTRA_SPRITES.chicken, p.x, py, p.w, p.h);
+    } else {
+      ctx.fillStyle = p.type === "chicken" ? "#4ade80" : "#fbbf24";
+      ctx.fillRect(p.x + 4, py + 4, p.w - 8, p.h - 8);
+    }
+  }
+
+  const arrowSprite = EXTRA_SPRITES?.bowman?.frames?.arrow;
+  const ballSprite = EXTRA_SPRITES?.cannonball?.loaded ? EXTRA_SPRITES.cannonball.canvas : null;
+
+  for (const proj of (game.projectiles || [])) {
+    if (proj.kind === "arrow") {
+      if (arrowSprite) {
+        drawFlippedOrNormal(ctx, arrowSprite, proj.x, proj.y, proj.w, proj.h, proj.vx < 0);
+      } else {
+        ctx.save();
+        ctx.strokeStyle = "#f8fafc";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(proj.x, proj.y + proj.h * 0.5);
+        ctx.lineTo(proj.x + proj.w, proj.y + proj.h * 0.5);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (proj.kind === "cannonball") {
+      if (ballSprite) {
+        ctx.drawImage(ballSprite, proj.x, proj.y, proj.w, proj.h);
+      } else {
+        ctx.fillStyle = "#1e293b";
+        ctx.beginPath();
+        ctx.arc(proj.x + proj.w * 0.5, proj.y + proj.h * 0.5, proj.w * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+}
+
+function drawHeroOnStage002(ctx, heroEntity) {
+  if (!heroEntity) return;
+  if (heroEntity.invulnTimer > 0 && Math.floor(heroEntity.invulnTimer * 18) % 2 === 0) {
     return;
   }
 
-  ctx.save();
-  drawProceduralCragsAndIcicles(p.x + 2, p.y + 1, p.x + p.w - 2, p.y + 1, 0.78);
-  ctx.fillStyle = "#e2eef8";
-  ctx.fillRect(p.x, p.y, p.w, 8);
-  ctx.fillStyle = "#cbd9e6";
-  ctx.fillRect(p.x + 1, p.y + 5, p.w - 2, 3);
-  ctx.strokeStyle = "#334155";
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(p.x, p.y, p.w, 8);
-  ctx.restore();
-}
+  const baseLayer = CHAR_LAYERS?.base?.loaded ? CHAR_LAYERS.base.canvas : null;
+  const flipX = (heroEntity.facing || 1) < 0;
+  const drawW = Math.round(heroEntity.w * 1.35);
+  const drawH = Math.round(heroEntity.h * 1.08);
+  const drawX = Math.round(heroEntity.x + (heroEntity.w - drawW) * 0.5);
+  const drawY = Math.round(heroEntity.y + heroEntity.h - drawH);
 
-// Helper to draw the standalone bowman arrow sprite (Row 2, Col 5) in flight
-function drawBowmanArrowProjectile(proj) {
-  const arrowSprite =
-    typeof EXTRA_SPRITES !== "undefined" &&
-    EXTRA_SPRITES.bowman &&
-    EXTRA_SPRITES.bowman.loaded &&
-    EXTRA_SPRITES.bowman.frames
-      ? EXTRA_SPRITES.bowman.frames.arrow
-      : null;
-
-  const cx = proj.x + (proj.w || 28) * 0.5;
-  const cy = proj.y + (proj.h || 6) * 0.5;
-  const vx = proj.vx ?? -360;
-  const vy = proj.vy ?? 0;
-  const facing = vx < 0 ? -1 : 1;
-  const tilt = Math.atan2(vy, Math.abs(vx) || 1) * facing;
-
-  ctx.save();
-  ctx.imageSmoothingEnabled = false;
-  ctx.translate(cx, cy);
-  if (facing < 0) ctx.scale(-1, 1);
-  if (tilt) ctx.rotate(tilt);
-
-  if (arrowSprite) {
-    const drawW = 46;
-    const drawH = Math.max(8, Math.round(drawW * (arrowSprite.height / Math.max(1, arrowSprite.width))));
-    ctx.drawImage(arrowSprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+  if (baseLayer) {
+    drawFlippedOrNormal(ctx, baseLayer, drawX, drawY, drawW, drawH, flipX);
+    for (const traitKey of ["blind", "deaf", "prosthesis", "tremor", "asthma"]) {
+      if (heroEntity.traits?.[traitKey] && CHAR_LAYERS[traitKey]?.loaded) {
+        drawFlippedOrNormal(ctx, CHAR_LAYERS[traitKey].canvas, drawX, drawY, drawW, drawH, flipX);
+      }
+    }
   } else {
-    // Crisp fallback bolt if sheet hasn't finished decoding
-    ctx.fillStyle = "#cbd5e1";
-    ctx.fillRect(-16, -1.5, 28, 3);
-    ctx.fillStyle = "#38bdf8";
-    ctx.beginPath();
-    ctx.moveTo(16, 0);
-    ctx.lineTo(10, -4);
-    ctx.lineTo(10, 4);
-    ctx.closePath();
-    ctx.fill();
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(heroEntity.x, heroEntity.y, heroEntity.w, heroEntity.h);
   }
-  ctx.restore();
-  return true;
+
+  if (heroEntity.hasMissileHat && EXTRA_SPRITES?.hat?.loaded) {
+    drawFlippedOrNormal(
+      ctx,
+      EXTRA_SPRITES.hat.canvas,
+      drawX + 4,
+      drawY - 12,
+      drawW - 8,
+      18,
+      flipX
+    );
+  }
+
+  // Melee slash arc
+  if (heroEntity.swingTimer > 0) {
+    ctx.save();
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 4;
+    const cx = heroEntity.facing > 0 ? heroEntity.x + heroEntity.w : heroEntity.x;
+    const cy = heroEntity.y + heroEntity.h * 0.48;
+    ctx.beginPath();
+    if (heroEntity.facing > 0) {
+      ctx.arc(cx, cy, 34, -0.9, 0.9);
+    } else {
+      ctx.arc(cx, cy, 34, Math.PI - 0.9, Math.PI + 0.9);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
-window.STAGE_RENDERERS["002"] = {
-  isDarkDungeon() {
-    return true;
-  },
+function renderStage002(ctx, scr, heroEntity, gameState) {
+  const worldW = scr.worldW || (typeof W === "number" ? W : 984);
+  const worldH = scr.worldH || (typeof H === "number" ? H : 621);
 
-  drawBack(scr) {
-    const customBg = resolveStage002Bg(scr);
-
-    drawNotebookPaperBase(scr, true, customBg, {
-      alpha: 0.86,
-      tintRgba: "rgba(186, 230, 253, 0.06)",
-      fallbackStops: [
-        [0.00, "#0f172a"],
-        [0.50, "#1e3a5f"],
-        [1.00, "#0f172a"]
-      ]
-    });
-
-    drawNotebookHeaderOverlay(true, "SNOW PEAK 雪山攀登 雪山クライム", "#7dd3fc");
-
-    if (typeof SNOW_SYSTEM !== "undefined") {
-      drawSnowLayer(SNOW_SYSTEM.layer1);
-    }
-  },
-
-  drawLandscape(scr) {
-    if (Array.isArray(scr.chasms)) {
-      for (const ch of scr.chasms) {
-        const abyssGrad = ctx.createLinearGradient(0, game.worldH - 72, 0, game.worldH);
-        abyssGrad.addColorStop(0, "rgba(2, 6, 23, 0)");
-        abyssGrad.addColorStop(1, "rgba(2, 6, 23, 0.88)");
-        ctx.fillStyle = abyssGrad;
-        ctx.fillRect(ch.x1, game.worldH - 72, ch.x2 - ch.x1, 72);
-      }
-    }
-
-    if (Array.isArray(scr.slopes)) {
-      const botY = game.worldH + 20;
-      for (const sl of scr.slopes) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(sl.x1, sl.y1 + 10);
-        ctx.lineTo(sl.x2, sl.y2 + 10);
-        ctx.lineTo(sl.x2, botY);
-        ctx.lineTo(sl.x1, botY);
-        ctx.closePath();
-
-        // Deep mountain rock fill below the snowy crag crust
-        const rockGrad = ctx.createLinearGradient(0, Math.min(sl.y1, sl.y2), 0, botY);
-        rockGrad.addColorStop(0.0, "#332c28");
-        rockGrad.addColorStop(0.22, "#1e293b");
-        rockGrad.addColorStop(1.0, "#0f172a");
-        ctx.fillStyle = rockGrad;
-        ctx.fill();
-
-        // Dark cliff wall edges
-        ctx.strokeStyle = "#1e293b";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(sl.x1, botY);
-        ctx.lineTo(sl.x1, sl.y1 + 10);
-        ctx.moveTo(sl.x2, sl.y2 + 10);
-        ctx.lineTo(sl.x2, botY);
-        ctx.stroke();
-        ctx.restore();
-
-        // Render sheared snowy crag & icicles strip along uphill/downhill slope
-        const drewSprite = drawTiledSnowPathSprite(sl.x1, sl.y1, sl.x2, sl.y2, 54);
-        if (!drewSprite) {
-          ctx.save();
-          drawProceduralCragsAndIcicles(sl.x1, sl.y1, sl.x2, sl.y2, 0.85);
-          ctx.beginPath();
-          ctx.moveTo(sl.x1, sl.y1);
-          ctx.lineTo(sl.x2, sl.y2);
-          ctx.lineTo(sl.x2, sl.y2 + 11);
-          ctx.lineTo(sl.x1, sl.y1 + 11);
-          ctx.closePath();
-          ctx.fillStyle = "#e2eef8";
-          ctx.fill();
-          ctx.strokeStyle = "#334155";
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
-          ctx.restore();
-        }
-      }
-    }
-
-    if (Array.isArray(scr.cliffStakes)) {
-      for (const st of scr.cliffStakes) {
-        ctx.save();
-        ctx.fillStyle = "#78350f";
-        ctx.fillRect(st.x - 2, st.y - 22, 4, 22);
-        ctx.fillStyle = "#ef4444";
-        ctx.fillRect(st.x - 3, st.y - 22, 6, 5);
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(st.x - 3, st.y - 17, 6, 4);
-        ctx.fillStyle = "#ef4444";
-        ctx.fillRect(st.x - 3, st.y - 13, 6, 4);
-        ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(st.x - 3, st.y - 22, 6, 13);
-        ctx.restore();
-      }
-    }
-
-    if (Array.isArray(scr.oneWay)) {
-      for (const p of scr.oneWay) {
-        drawStage002OneWayPlatform(p);
-      }
-    }
-
-    drawSharedSolidsAndLadders({ ...scr, oneWay: [] }, { dark: true, snow: true });
-  },
-
-  drawFront() {
-    if (typeof SNOW_SYSTEM !== "undefined") {
-      drawSnowLayer(SNOW_SYSTEM.layer2);
-    }
-  },
-
-  drawPickup(p, bob) {
-    return false;
-  },
-
-  drawEnemy(e) {
-    if (!e || e.kind !== "bowman") return false;
-    const sheet = typeof EXTRA_SPRITES !== "undefined" ? EXTRA_SPRITES.bowman : null;
-    if (!sheet || !sheet.loaded || !sheet.frames) return false;
-
-    const f = sheet.frames;
-    const isDead = !e.alive || e.aiState === "DEAD";
-    const isStunned = !isDead && (e.stunTimer || 0) > 0;
-    const state = e.aiState || "IDLE";
-
-    let sprite = f.idle;
-    if (isDead || isStunned) {
-      sprite = f.stun || f.idle;
-    } else if (state === "DRAW1") {
-      sprite = f.draw1 || f.idle;
-    } else if (state === "DRAW2") {
-      sprite = f.draw2 || f.draw1 || f.idle;
-    } else if (state === "AIM") {
-      sprite = f.aim || f.idle;
-    } else if (state === "FIRE") {
-      sprite = f.fire || f.aim || f.idle;
-    }
-
-    if (!sprite) return false;
-
-    const targetH = Math.round(e.h * (isStunned || isDead ? 1.03 : 1.08));
-    const drawW = Math.max(24, Math.round(targetH * (sprite.width / Math.max(1, sprite.height))));
-    const footX = e.x + e.w * 0.5;
-    const footY = e.y + e.h + 2;
-
-    ctx.save();
-    ctx.imageSmoothingEnabled = false;
-    if (isDead && typeof e.deadAlpha === "number") {
-      ctx.globalAlpha = Math.max(0, Math.min(1, e.deadAlpha));
-    }
-
-    ctx.translate(footX, footY);
-    if ((e.facing ?? -1) < 0) ctx.scale(-1, 1);
-    if (isDead) {
-      // Collapse backward on death since the sheet uses Row 3 Col 1 for stun
-      ctx.rotate(-0.45);
-    }
-    ctx.drawImage(sprite, -drawW * 0.5, -targetH, drawW, targetH);
-    ctx.restore();
-
-    // Subtle crossbow glint during AIM telegraph
-    if (!isDead && !isStunned && state === "AIM") {
-      const tipX = (e.facing ?? -1) < 0 ? e.x - 4 : e.x + e.w + 4;
-      const tipY = e.y + e.h * 0.36;
-      ctx.save();
-      ctx.fillStyle = "#bae6fd";
-      ctx.beginPath();
-      ctx.arc(tipX, tipY, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Stun indicator above head during the 0.8s <30% HP stun window
-    if (isStunned) {
-      const t = performance.now() * 0.009;
-      ctx.save();
-      ctx.fillStyle = "#fde047";
-      for (let i = 0; i < 3; i++) {
-        const ang = t + (i * Math.PI * 2) / 3;
-        const sx = footX + Math.cos(ang) * 14;
-        const sy = e.y - 8 + Math.sin(ang) * 4;
-        ctx.beginPath();
-        ctx.arc(sx, sy, 2.3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    return true;
-  },
-
-  drawProjectile(proj) {
-    if (proj && (proj.kind === "arrow" || proj.type === "arrow")) {
-      return drawBowmanArrowProjectile(proj);
-    }
-    return false;
+  ctx.save();
+  if (gameState?.shakeTimer > 0) {
+    const mag = gameState.shakeMag || 5;
+    ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
   }
-};
+
+  // 1. Mountain Background
+  drawStage002Background(ctx, scr, worldW, worldH);
+
+  // 2. Background Snow Layer 1 (behind terrain & characters)
+  if (typeof SNOW_SYSTEM !== "undefined") {
+    drawSnowParticles(ctx, SNOW_SYSTEM.layer1);
+  }
+
+  // 3. Snow Slopes, Ledges, Ladders & Bottomless Chasm Fog
+  drawBottomlessChasmAbyss(ctx, scr, worldW, worldH);
+  drawStage002Terrain(ctx, scr, worldW, worldH);
+
+  // 4. Pickups & Projectiles
+  drawStage002PickupsAndProjectiles(ctx, scr);
+
+  // 5. Enemies (Frost Wolf, Silver Alpha Wolf & Snow Crossbowman)
+  for (const e of (scr.enemies || [])) {
+    if (!e.alive) continue;
+    if (e.kind === "wolf" || e.kind === "alpha_wolf") {
+      drawWolfEnemy(ctx, e);
+    } else if (e.kind === "bowman") {
+      drawBowmanEnemy(ctx, e);
+    }
+  }
+
+  // 6. Hero
+  drawHeroOnStage002(ctx, heroEntity);
+
+  // 7. Hit Sparks & Floating Combat Text
+  for (const pt of (gameState?.particles || [])) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+    ctx.fillStyle = pt.color;
+    ctx.fillRect(pt.x, pt.y, pt.size, pt.size);
+    ctx.restore();
+  }
+
+  for (const ft of (gameState?.floatingTexts || [])) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+    ctx.font = "bold 13px monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#0f172a";
+    ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
+    ctx.fillStyle = ft.color;
+    ctx.fillText(ft.text, ft.x, ft.y);
+    ctx.restore();
+  }
+
+  // 8. Foreground Snow Layer 2 (lightly in front of terrain & characters)
+  if (typeof SNOW_SYSTEM !== "undefined") {
+    drawSnowParticles(ctx, SNOW_SYSTEM.layer2);
+  }
+
+  // 9. Blind Trait Radial Darkness Mask
+  if (heroEntity?.traits?.blind) {
+    const hx = heroEntity.x + heroEntity.w * 0.5;
+    const hy = heroEntity.y + heroEntity.h * 0.4;
+    const rad = heroEntity.stats?.visionRadius ?? 135;
+    const mask = ctx.createRadialGradient(hx, hy, rad * 0.45, hx, hy, rad);
+    mask.addColorStop(0, "rgba(2, 6, 23, 0)");
+    mask.addColorStop(1, "rgba(2, 6, 23, 0.96)");
+    ctx.fillStyle = mask;
+    ctx.fillRect(0, 0, worldW, worldH);
+  }
+
+  ctx.restore();
+}
