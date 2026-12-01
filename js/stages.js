@@ -277,7 +277,7 @@ function createSnowEnemy(kind, centerX, slopes, minX, maxX, transitions, isBoss 
       alerted: false,
       minX,
       maxX,
-      facing: 1,
+      facing: -1,
       hp: 35,
       maxHp: 35,
       atk: 5,
@@ -302,7 +302,7 @@ function createSnowEnemy(kind, centerX, slopes, minX, maxX, transitions, isBoss 
     y: Math.round(surfaceY) - h,
     w,
     h,
-    vx: isBoss ? 72 : (isWolf ? -78 : 0),
+    vx: isBoss ? -72 : (isWolf ? -78 : 0),
     chaseSpeed: isBoss ? 118 : (isAlpha ? 182 : (isWolf ? 168 : 0)),
     minX,
     maxX,
@@ -610,7 +610,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
       for (let i = 0; i < count; i++) {
         let cx = Math.round(seg.minX + ((i + 0.5) / count) * span);
         let pickedKind = typeof pickStage002EnemyKind === "function"
-          ? pickStage002EnemyKind(rng, stageIndex)
+          ? pickStage002EnemyKind(() => rng.next(), stageIndex)
           : "wolf";
 
         // Cap at 1 Silver Alpha Wolf per room so pack summons stay balanced
@@ -633,7 +633,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
         const enemy = createSnowEnemy(pickedKind, cx, slopes, seg.minX, seg.maxX, stageIndex, false);
         if (pickedKind === "bowman" || pickedKind === "yeti_hand") {
           enemy.vx = 0;
-          enemy.facing = pickedKind === "yeti_hand" ? 1 : -1;
+          enemy.facing = -1;
         }
         enemy.animTimer = rng.next() * 6;
         enemies.push(enemy);
