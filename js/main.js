@@ -299,6 +299,8 @@ function returnToCharSelect() {
   game.bullets.length = 0;
   game.bones.length = 0;
   game.missiles.length = 0;
+  if (Array.isArray(game.enemyProjectiles)) game.enemyProjectiles.length = 0;
+  if (Array.isArray(game.shockwaves)) game.shockwaves.length = 0;
   game.particles.length = 0;
   inputDelayBuffer.length = 0;
 
@@ -309,7 +311,6 @@ function returnToCharSelect() {
 
   SFX.syncBgm();
 }
-
 canvas.addEventListener("mousedown", (e) => {
   if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
   if (e.button !== 0 || game.state === "SELECT" || game.state === "BOOK_SELECT") return;
@@ -427,6 +428,7 @@ function renderFrame() {
   if (!scr) return;
 
   const zoom = getActiveCamZoom();
+  const snowStage = typeof isSnowStageActive === "function" && isSnowStageActive(scr);
 
   ctx.save();
   if (game.shakeTimer > 0) {
@@ -437,12 +439,21 @@ function renderFrame() {
   ctx.scale(zoom, zoom);
   ctx.translate(-Math.round(game.camX), -Math.round(game.camY));
 
-  drawStageBack(scr);
-  drawStageLandscape(scr);
-  drawScreenEntities(scr);
-  drawHero();
-  drawProjectilesAndAimMark();
-  drawStageFront(scr);
+  if (snowStage && typeof renderStage002WorldBack === "function") {
+    renderStage002WorldBack(ctx, scr);
+    drawHero();
+    drawProjectilesAndAimMark();
+    if (typeof renderStage002WorldFront === "function") {
+      renderStage002WorldFront(ctx, scr);
+    }
+  } else {
+    drawStageBack(scr);
+    drawStageLandscape(scr);
+    drawScreenEntities(scr);
+    drawHero();
+    drawProjectilesAndAimMark();
+    drawStageFront(scr);
+  }
 
   ctx.restore();
   drawBlindSightMask();
