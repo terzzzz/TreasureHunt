@@ -11,32 +11,14 @@ const BULLET_DROP_DIST_MULT = 0.42;  // Starts falling on ground much earlier
 // Normal Player Sight Range (used even when hero.traits.blind is active)
 const NORMAL_PLAYER_VISION_RANGE = 275;
 
-// Enemy Post-Hit Idle Pause Tuning
-const BLADE_POST_HIT_IDLE_SEC = 4.0;
-const KNIFER_POST_HIT_IDLE_SEC = 4.0;
+// Shared Boss & Projectile Impact Tuning
 const GIANT_POST_HIT_IDLE_SEC = 2.0;
+const BOWMAN_ARROW_KNOCK_SCALE = 0.42; // Lighter backward knockback/drag on arrow hit
+const BOWMAN_ARROW_STUN_SEC = 0.11;    // Shorter control-lock stun on arrow hit
 
 // Universal Low-HP Stun Tuning (< 30% HP)
 const ENEMY_LOW_HP_STUN_SEC = 0.8;
 const ENEMY_LOW_HP_THRESHOLD = 0.30;
-
-// Bowman Crossbow Tuning (Stage 002)
-const BOWMAN_SIGHT_RANGE = 350;
-const BOWMAN_ARROW_SPEED = 110;
-const BOWMAN_RELOAD_SEC = 4.5;
-const BOWMAN_ARROW_KNOCK_SCALE = 0.42; // Lighter backward knockback/drag on arrow hit
-const BOWMAN_ARROW_STUN_SEC = 0.11;    // Shorter control-lock stun on arrow hit
-
-// Frost Wolf & Silver Alpha Wolf Tuning (Stage 002)
-const WOLF_SIGHT_RANGE = 320;
-const WOLF_PATROL_SPEED = 78;
-const WOLF_CHASE_SPEED = 168;
-const ALPHA_WOLF_CHASE_SPEED = 182;
-const WOLF_LEAP_VX = 255;
-const WOLF_LEAP_VY = -345;
-const ALPHA_WOLF_HOWL_CHANCE = 0.20;
-const ALPHA_WOLF_HOWL_COOLDOWN = 7.0;
-const ALPHA_WOLF_SUMMON_COUNT = 2;
 
 // Super Cannon (頂帽大炮) Tuning
 const CANNON_ROUNDS_PER_ROOM = 2;                        // Limited to 2 rounds per room
@@ -107,48 +89,6 @@ const hero = {
   identity: { code: "1", ...FALLBACK_TRAITS_DATA.roster["1"] }
 };
 
-function isSnowStageActive(scr) {
-  const s = scr || game.activeScreen;
-  return Boolean((s && s.stageId === "002") || game.stageId === "002");
-}
-
-function sampleSlopeFloorY(scr, x) {
-  if (!scr || !Array.isArray(scr.slopes) || scr.slopes.length === 0) return null;
-  let bestY = null;
-  for (const sl of scr.slopes) {
-    if (x >= sl.x1 && x <= sl.x2 && sl.x2 > sl.x1) {
-      const t = (x - sl.x1) / (sl.x2 - sl.x1);
-      const y = sl.y1 + t * (sl.y2 - sl.y1);
-      if (bestY === null || y < bestY) bestY = y;
-    }
-  }
-  return bestY;
-}
-
-function getHeroFootSlopeInfo(scr) {
-  if (!scr || !Array.isArray(scr.slopes) || scr.slopes.length === 0) return null;
-  const cx = hero.x + hero.w * 0.5;
-  const probes = [cx, hero.x + 8, hero.x + hero.w - 8];
-  let highestY = null;
-  let activeSlope = null;
-
-  for (const px of probes) {
-    for (const sl of scr.slopes) {
-      if (px >= sl.x1 && px <= sl.x2 && sl.x2 > sl.x1) {
-        const t = (px - sl.x1) / (sl.x2 - sl.x1);
-        const y = sl.y1 + t * (sl.y2 - sl.y1);
-        if (highestY === null || y < highestY) {
-          highestY = y;
-          activeSlope = sl;
-        }
-      }
-    }
-  }
-  if (highestY === null) return null;
-  const grade = (activeSlope.y2 - activeSlope.y1) / Math.max(1, activeSlope.x2 - activeSlope.x1);
-  return { y: highestY, grade };
-}
-
 function rectsOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
@@ -199,7 +139,7 @@ function scatterTreasureRoomItems(scr) {
   addSurfaceSpots(scr.solids);
   addSurfaceSpots(scr.oneWay);
 
-  if (Array.isArray(scr.slopes)) {
+  if (Array.isArray(scr.slopes) && typeof sampleSlopeFloorY === "function") {
     for (const sl of scr.slopes) {
       for (let cx = sl.x1 + 48; cx <= sl.x2 - 48; cx += 64) {
         const sy = sampleSlopeFloorY(scr, cx);
@@ -325,8 +265,10 @@ function canDropThroughOneWay(scr) {
   );
   if (onSolid) return false;
 
-  const slopeInfo = getHeroFootSlopeInfo(scr);
-  if (slopeInfo && Math.abs(footY - slopeInfo.y) <= 5) return false;
+  if (typeof getHeroFootSlopeInfo === "function") {
+    const slopeInfo = getHeroFootSlopeInfo(scr);
+    if (slopeInfo && Math.abs(footY - slopeInfo.y) <= 5) return false;
+  }
 
   return scr.oneWay.some(p =>
     hero.x + hero.w > p.x &&
@@ -340,7 +282,7 @@ function stepHero(input, scr) {
   const WALK_SPEED = hero.stats.walkSpeed;
   const CLIMB_SPEED = hero.stats.climbSpeed;
   const JUMP_VEL = hero.stats.jumpVel;
-  const snowMode = isSnowStageActive(scr);
+  const snowMode = typeof isSnowStageActive === "function" && isSnowStageActive(scr);
 
   if (game._cannonRoomRef !== scr) {
     game._cannonRoomRef = scr;
@@ -424,33 +366,10 @@ function stepHero(input, scr) {
   if (!hero.onLadder) {
     const moveDir = (input.dHeld ? 1 : 0) - (input.aHeld ? 1 : 0);
     if (hero.controlLockTimer <= 0) {
-      if (!snowMode) {
-        // Stage 001: Crisp, immediate footing
-        hero.vx = moveDir * WALK_SPEED;
-      } else if (hero.grounded) {
-        // Stage 002: Slightly slippery packed snow with subtle slope momentum
-        const slopeInfo = getHeroFootSlopeInfo(scr);
-        const slopeGrade = slopeInfo ? slopeInfo.grade : 0;
-        const slopeAssist = moveDir !== 0 ? (1 + Math.max(-0.08, Math.min(0.12, moveDir * slopeGrade * 0.25))) : 1;
-        const targetVx = moveDir * WALK_SPEED * slopeAssist;
-
-        if (moveDir !== 0) {
-          const reversing = (hero.vx * moveDir) < -10;
-          const accelRate = reversing ? 11.5 : 14.5;
-          const blend = 1 - Math.exp(-accelRate * DT);
-          hero.vx += (targetVx - hero.vx) * blend;
-        } else {
-          hero.vx *= Math.exp(-8.2 * DT);
-          if (Math.abs(hero.vx) < 6) hero.vx = 0;
-        }
+      if (snowMode && typeof applyStage002HeroMovement === "function") {
+        applyStage002HeroMovement(scr, moveDir, WALK_SPEED);
       } else {
-        // Airborne control on Stage 002
-        if (moveDir !== 0) {
-          const airBlend = 1 - Math.exp(-10.0 * DT);
-          hero.vx += (moveDir * WALK_SPEED - hero.vx) * airBlend;
-        } else {
-          hero.vx *= Math.exp(-1.8 * DT);
-        }
+        hero.vx = moveDir * WALK_SPEED;
       }
     } else if (snowMode && hero.grounded) {
       hero.vx *= Math.exp(-5.0 * DT);
@@ -485,7 +404,6 @@ function stepHero(input, scr) {
   resolveCollisions(scr, false, jumpedThisTick);
   hero.x = Math.max(0, Math.min(game.worldW - hero.w, hero.x));
 
-  // Bottomless chasm / out-of-bounds fall triggers immediate GAMEOVER
   const fallDeathLimit = snowMode ? (game.worldH + 22) : (game.worldH + 40);
   if (hero.y > fallDeathLimit && game.state === "PLAY") {
     hero.hp = 0;
@@ -637,8 +555,7 @@ function resolveCollisions(scr, stunned, jumpedThisTick = false) {
     }
   }
 
-  // Stage 002 Piecewise Slope Terrain Resolution
-  if (!hero.onLadder && Array.isArray(scr.slopes) && scr.slopes.length > 0) {
+  if (!hero.onLadder && Array.isArray(scr.slopes) && typeof getHeroFootSlopeInfo === "function") {
     const slopeInfo = getHeroFootSlopeInfo(scr);
     if (slopeInfo !== null) {
       const curBottom = hero.y + hero.h;
@@ -668,20 +585,6 @@ function resolveCollisions(scr, stunned, jumpedThisTick = false) {
       }
     }
   }
-}
-
-function wakeYetiHand(e, sourceX) {
-  if (!e || !e.alive || e.kind !== "yeti_hand") return false;
-  if ((e.aiState || "IDLE") !== "IDLE") return false;
-  const ex = e.x + e.w * 0.5;
-  e.facing = sourceX < ex ? -1 : 1;
-  e.aiState = "EMERGE";
-  e.aiTimer = e.windupSec || 2.2;
-  e.alerted = true;
-  e.seenByPlayer = true;
-  spawnParticles(ex, e.y + e.h - 4, "#e0f2fe", 10, 125);
-  SFX.beep(145, 0.14, "sawtooth", 0.08, 85);
-  return true;
 }
 
 function detonateCannonBall(m, scr) {
@@ -720,7 +623,7 @@ function detonateCannonBall(m, scr) {
     const closestY = Math.max(e.y, Math.min(m.y, e.y + e.h));
     const dist = Math.hypot(m.x - closestX, m.y - closestY);
     if (dist <= m.splashRadius) {
-      if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE") {
+      if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE" && typeof wakeYetiHand === "function") {
         wakeYetiHand(e, m.x);
       }
       damageEnemy(e, m.damage, m.x, m.y, true);
@@ -803,7 +706,7 @@ function findSurfaceHit(scr, x1, y1, x2, y2) {
 
 function stepProjectilesAndPickups(scr) {
   scatterTreasureRoomItems(scr);
-  const snowMode = isSnowStageActive(scr);
+  const snowMode = typeof isSnowStageActive === "function" && isSnowStageActive(scr);
   if (!Array.isArray(game.enemyProjectiles)) game.enemyProjectiles = [];
 
   for (const p of scr.pickups) {
@@ -911,7 +814,7 @@ function stepProjectilesAndPickups(scr) {
     if (hitEnemy) game.bones.splice(i, 1);
   }
 
-  // Enemy ranged projectiles (Bowman arrows travel straight without gravity influence)
+  // Enemy ranged projectiles (aimed arrows follow straight diagonal vector without gravity)
   for (let i = game.enemyProjectiles.length - 1; i >= 0; i--) {
     const proj = game.enemyProjectiles[i];
     proj.life = (proj.life ?? 5.5) - DT;
@@ -928,6 +831,7 @@ function stepProjectilesAndPickups(scr) {
     }
     proj.x += proj.vx * DT;
     proj.y += proj.vy * DT;
+    proj.angle = Math.atan2(proj.vy, proj.vx);
     const curCx = proj.x + (proj.w || 28) * 0.5;
     const curCy = proj.y + (proj.h || 6) * 0.5;
 
@@ -1002,7 +906,7 @@ function stepProjectilesAndPickups(scr) {
       }
     }
 
-    if (m.vy >= 0 && Array.isArray(scr.slopes)) {
+    if (m.vy >= 0 && Array.isArray(scr.slopes) && typeof sampleSlopeFloorY === "function") {
       const slY = sampleSlopeFloorY(scr, m.x);
       if (slY !== null && prevBottom <= slY + 14 && m.y + r >= slY) {
         if (landedSurfaceY === null || slY < landedSurfaceY) landedSurfaceY = slY;
@@ -1042,7 +946,7 @@ function stepProjectilesAndPickups(scr) {
         if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE") {
           const ex = e.x + e.w * 0.5;
           const ey = e.y + e.h * 0.5;
-          if (Math.hypot(m.x - ex, m.y - ey) <= 68) {
+          if (Math.hypot(m.x - ex, m.y - ey) <= 68 && typeof wakeYetiHand === "function") {
             wakeYetiHand(e, m.x);
           }
           continue;
@@ -1112,7 +1016,7 @@ function hasGiantLineOfSight(scr, g) {
 function getSupportingFloorYAt(scr, footX, footY, tolerance = 28) {
   let bestY = null;
 
-  if (Array.isArray(scr.slopes) && scr.slopes.length > 0) {
+  if (Array.isArray(scr.slopes) && scr.slopes.length > 0 && typeof sampleSlopeFloorY === "function") {
     const slY = sampleSlopeFloorY(scr, footX);
     if (slY !== null && Math.abs(slY - footY) <= tolerance + 8) {
       bestY = slY;
@@ -1150,82 +1054,9 @@ function snapEnemyToGround(scr, e) {
     return;
   }
 
-  // On Stage 002, no slope/solid/oneWay under foot means enemy went off a ledge into a chasm
-  if (isSnowStageActive(scr)) {
+  if (typeof isSnowStageActive === "function" && isSnowStageActive(scr)) {
     e.fallingIntoChasm = true;
     e.vy = 80;
-  }
-}
-
-function summonAlphaWolfPack(alpha, scr) {
-  const existingWolves = (scr.enemies || []).filter(
-    e => e.alive && (e.kind === "wolf" || e.kind === "alpha_wolf")
-  ).length;
-  if (existingWolves >= 6) return;
-
-  const count = Math.min(alpha.summonCount || ALPHA_WOLF_SUMMON_COUNT, 6 - existingWolves);
-  const footY = alpha.y + alpha.h;
-  const centerX = alpha.x + alpha.w * 0.5;
-  const offsets = [-64, 64, -104, 104];
-  let spawned = 0;
-
-  for (let i = 0; i < offsets.length && spawned < count; i++) {
-    const sx = Math.max(alpha.minX + 20, Math.min(alpha.maxX - 20, centerX + offsets[i]));
-    const floorY = getSupportingFloorYAt(scr, sx, footY, 36);
-    if (floorY === null) continue;
-
-    const pupBox = { x: Math.round(sx - 23), y: Math.round(floorY - 34), w: 46, h: 34 };
-    if ((scr.solids || []).some(s => rectsOverlap(pupBox, s))) continue;
-
-    let pup;
-    if (typeof createEnemyInstance === "function") {
-      pup = createEnemyInstance("wolf", sx, floorY, alpha.minX, alpha.maxX, game.transitions || 0, false);
-    } else {
-      const mult = typeof getCompoundAttackMultiplier === "function"
-        ? getCompoundAttackMultiplier(game.transitions || 0)
-        : 1;
-      pup = {
-        kind: "wolf",
-        x: Math.round(sx - 23),
-        y: Math.round(floorY - 34),
-        w: 46,
-        h: 34,
-        vx: (alpha.facing || -1) * WOLF_CHASE_SPEED,
-        vy: 0,
-        minX: alpha.minX,
-        maxX: alpha.maxX,
-        hp: 45,
-        maxHp: 45,
-        atk: Math.round(14 * mult),
-        scoreValue: 300,
-        visionRange: WOLF_SIGHT_RANGE,
-        chaseSpeed: WOLF_CHASE_SPEED,
-        jumpVx: WOLF_LEAP_VX,
-        jumpVy: WOLF_LEAP_VY,
-        biteCooldown: 0.4,
-        biteCooldownTime: 1.35,
-        facing: alpha.facing || -1,
-        alive: true,
-        hurtTimer: 0,
-        animTimer: 0,
-        aiState: "CHASE",
-        aiTimer: 0,
-        alerted: true,
-        seenByPlayer: true,
-        aggroTimer: 6.0
-      };
-    }
-
-    pup.facing = alpha.facing || -1;
-    pup.vx = pup.facing * Math.abs(pup.chaseSpeed || WOLF_CHASE_SPEED);
-    pup.alerted = true;
-    pup.seenByPlayer = true;
-    pup.aggroTimer = 6.0;
-    pup.aiState = "CHASE";
-    scr.enemies.push(pup);
-
-    spawnParticles(sx, floorY - 16, "#e0f2fe", 12, 150);
-    spawned++;
   }
 }
 
@@ -1293,30 +1124,14 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     SFX.beep(310, 0.14, "triangle", 0.08, 170);
   }
 
-  // Super Cannon blasts can knock non-boss mobile enemies off snow ledges into chasms
-  if (isCannonBlast && !enemy.isBoss && enemy.kind !== "yeti_hand" && isSnowStageActive()) {
-    const pushDir = (enemy.x + enemy.w * 0.5) >= hitX ? 1 : -1;
-    enemy.knockVx = pushDir * 255;
-    enemy.knockTimer = 0.34;
-  }
-
   if (enemy.kind === "giant") {
     alertGiantAxeman(enemy);
-  } else if (enemy.kind === "blade" || enemy.kind === "knifer") {
-    enemy.alerted = true;
-    enemy.aggroTimer = 5.0;
-    enemy.facing = (hero.x + hero.w * 0.5) < (enemy.x + enemy.w * 0.5) ? -1 : 1;
-    enemy.vx = enemy.facing * Math.abs(enemy.vx || (enemy.kind === "knifer" ? 46 : 77));
-  } else if (enemy.kind === "bowman") {
-    enemy.alerted = true;
-    enemy.facing = (hero.x + hero.w * 0.5) < (enemy.x + enemy.w * 0.5) ? -1 : 1;
-  } else if (enemy.kind === "wolf" || enemy.kind === "alpha_wolf") {
-    enemy.alerted = true;
-    enemy.aggroTimer = 6.0;
-    if (enemy.aiState !== "LEAP") {
-      enemy.facing = (hero.x + hero.w * 0.5) < (enemy.x + enemy.w * 0.5) ? -1 : 1;
-      enemy.vx = enemy.facing * Math.abs(enemy.vx || WOLF_PATROL_SPEED);
-    }
+  }
+  if (typeof onStage001EnemyDamaged === "function") {
+    onStage001EnemyDamaged(enemy);
+  }
+  if (typeof onStage002EnemyDamaged === "function") {
+    onStage002EnemyDamaged(enemy, hitX, isCannonBlast);
   }
 }
 
@@ -1331,7 +1146,7 @@ function stepEnemies(scr) {
     if (!e.alive) continue;
     if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - DT);
 
-    // Handle enemy falling into bottomless chasm (Stage 002)
+    // Handle enemy falling into bottomless chasm
     if (e.fallingIntoChasm) {
       e.vy = (e.vy || 0) + 1280 * DT;
       e.x += (e.knockVx || 0) * 0.4 * DT;
@@ -1353,57 +1168,9 @@ function stepEnemies(scr) {
       continue;
     }
 
-    if (e.kind === "yeti_hand") {
-      if ((e.strikeFlashTimer || 0) > 0) {
-        e.strikeFlashTimer = Math.max(0, e.strikeFlashTimer - DT);
-      }
-      if ((e.stunTimer || 0) > 0) {
-        e.stunTimer = Math.max(0, e.stunTimer - DT);
-      }
-      snapEnemyToGround(scr, e);
-
-      const ex = e.x + e.w * 0.5;
-      const hx = hero.x + hero.w * 0.5;
-      const dx = hx - ex;
-      const dy = Math.abs((hero.y + hero.h) - (e.y + e.h));
-      const state = e.aiState || "IDLE";
-
-      if (state === "IDLE") {
-        if (
-          game.state === "PLAY" &&
-          Math.abs(dx) <= (e.triggerRangeX || 58) &&
-          dy <= (e.triggerRangeY || 56)
-        ) {
-          wakeYetiHand(e, hx);
-        }
-      } else if (state === "EMERGE") {
-        e.aiTimer -= DT;
-        if (e.aiTimer <= 0) {
-          e.aiState = "STUCK";
-          if (!e.hasStruck) {
-            e.hasStruck = true;
-            e.strikeFlashTimer = 0.22;
-            SFX.beep(220, 0.11, "sawtooth", 0.08, 110);
-
-            const dir = e.facing || -1;
-            const reach = e.strikeReach || 44;
-            const strikeBox = {
-              x: dir === 1 ? (ex - 6) : (ex - reach + 6),
-              y: e.y - 6,
-              w: reach,
-              h: e.h + 10
-            };
-
-            if (game.state === "PLAY" && rectsOverlap(hero, strikeBox)) {
-              const knockAwayDir = hx < ex ? -1 : 1;
-              damageHero(e.atk || 5, knockAwayDir, 0.52, 0.14);
-            }
-          }
-        }
-      } else {
-        e.vx = 0;
-      }
-      continue;
+    // Stage 002 ambush hazards that ignore standard stun
+    if (e.kind === "yeti_hand" && typeof stepStage002Enemy === "function") {
+      if (stepStage002Enemy(e, scr, atkMult, false)) continue;
     }
 
     // Universal < 30% HP 0.8s stun lock
@@ -1442,300 +1209,15 @@ function stepEnemies(scr) {
 
     const playerSawEnemy = hasPlayerSeenEnemy(e);
 
-    if (e.kind === "wolf" || e.kind === "alpha_wolf") {
-      if (e.biteCooldown > 0) e.biteCooldown = Math.max(0, e.biteCooldown - DT);
-      if (e.roarCooldown > 0) e.roarCooldown = Math.max(0, e.roarCooldown - DT);
-      if (e.aggroTimer > 0) e.aggroTimer = Math.max(0, e.aggroTimer - DT);
-
-      const ex = e.x + e.w * 0.5;
-      const ey = e.y + e.h * 0.5;
-      const hx = hero.x + hero.w * 0.5;
-      const hy = hero.y + hero.h * 0.5;
-      const dx = hx - ex;
-      const absDx = Math.abs(dx);
-      const absDy = Math.abs((hero.y + hero.h) - (e.y + e.h));
-      const sameFloor = absDy <= 115;
-      const sightRange = e.visionRange || WOLF_SIGHT_RANGE;
-
-      if (e.aiState === "LEAP") {
-        e.animTimer += DT * 10;
-        const prevBottom = e.y + e.h;
-        e.x = Math.max(24, Math.min(game.worldW - 24 - e.w, e.x + (e.vx || 0) * DT));
-        for (const s of (scr.solids || [])) {
-          if (rectsOverlap(e, s)) {
-            if ((e.vx || 0) > 0) e.x = s.x - e.w;
-            else if ((e.vx || 0) < 0) e.x = s.x + s.w;
-            e.vx = 0;
-          }
-        }
-        e.vy = Math.min((e.vy || 0) + 1220 * DT, 760);
-        e.y += e.vy * DT;
-
-        if (!e.struckThisLeap && rectsOverlap(hero, e)) {
-          e.struckThisLeap = true;
-          damageHero(e.atk || Math.round((e.kind === "alpha_wolf" ? 20 : 14) * atkMult), e.facing || 1);
-        }
-
-        const curBottom = e.y + e.h;
-        let landY = null;
-        if (e.vy >= 0) {
-          const footProbes = [e.x + e.w * 0.5, e.x + 8, e.x + e.w - 8];
-          for (const px of footProbes) {
-            const fy = getSupportingFloorYAt(scr, px, curBottom, 18);
-            if (fy !== null && (landY === null || fy < landY)) landY = fy;
-          }
-        }
-        if (landY !== null && prevBottom <= landY + 14 && curBottom >= landY) {
-          e.y = landY - e.h;
-          e.vy = 0;
-          e.vx = (e.facing || -1) * WOLF_PATROL_SPEED;
-          if (e.x < e.minX) e.minX = Math.max(24, e.x - 16);
-          if (e.x + e.w > e.maxX) e.maxX = Math.min(game.worldW - 24, e.x + e.w + 16);
-          e.biteCooldown = e.biteCooldownTime || 1.35;
-          spawnParticles(e.x + e.w * 0.5, landY - 2, "#f8fafc", 5, 85);
-          if ((e.stunTimer || 0) > 0) {
-            e.aiState = "STUN";
-          } else {
-            e.aiState = "RECOVER";
-            e.aiTimer = 0.26;
-          }
-        } else if (e.y > game.worldH + 36) {
-          e.alive = false;
-          game.score += e.scoreValue || 300;
-          SFX.beep(130, 0.24, "sawtooth", 0.09, 48);
-        }
-        continue;
-      }
-
-      if (e.aiState === "ROAR") {
-        e.vx = 0;
-        e.aiTimer -= DT;
-        if (!e._howlTriggered && e.aiTimer <= (e.roarWindupSec || 0.85) * 0.65) {
-          e._howlTriggered = true;
-          if (typeof SFX !== "undefined" && typeof SFX.playWolfHowl === "function") {
-            SFX.playWolfHowl();
-          } else {
-            SFX.beep(260, 0.28, "sawtooth", 0.11, 520);
-          }
-          summonAlphaWolfPack(e, scr);
-        }
-        snapEnemyToGround(scr, e);
-        if (e.aiTimer <= 0) {
-          e.aiState = "CHASE";
-          e._howlTriggered = false;
-        }
-        continue;
-      }
-
-      if (e.aiState === "LEAP_WINDUP") {
-        e.vx = 0;
-        e.aiTimer -= DT;
-        snapEnemyToGround(scr, e);
-        if (e.aiTimer <= 0) {
-          e.aiState = "LEAP";
-          e.struckThisLeap = false;
-          e.vx = (e.facing || 1) * (e.jumpVx || WOLF_LEAP_VX);
-          e.vy = e.jumpVy || WOLF_LEAP_VY;
-          SFX.beep(290, 0.11, "sawtooth", 0.08, 430);
-        }
-        continue;
-      }
-
-      if (e.aiState === "RECOVER") {
-        e.aiTimer -= DT;
-        snapEnemyToGround(scr, e);
-        if (e.aiTimer <= 0) {
-          e.vx = (e.facing || -1) * WOLF_PATROL_SPEED;
-          e.aiState = e.alerted ? "CHASE" : "PATROL";
-        }
-        continue;
-      }
-
-      if (!playerSawEnemy && !e.alerted) {
-        e.aiState = "PATROL";
-        e.animTimer += DT * 7;
-        const patrolSpd = WOLF_PATROL_SPEED;
-        if (Math.abs(e.vx || 0) < 10) e.vx = (e.facing || -1) * patrolSpd;
-        e.facing = e.vx >= 0 ? 1 : -1;
-
-        const nextProbeX = ex + e.facing * (e.w * 0.5 + 12);
-        const hasGround = getSupportingFloorYAt(scr, nextProbeX, e.y + e.h, 34) !== null;
-        if (!hasGround || (e.facing < 0 && e.x <= e.minX) || (e.facing > 0 && e.x + e.w >= e.maxX)) {
-          e.facing *= -1;
-          e.vx = e.facing * patrolSpd;
-        } else {
-          e.x += e.vx * DT;
-        }
-        snapEnemyToGround(scr, e);
-        continue;
-      }
-
-      const hasLineOfSight = !findSurfaceHit(scr, ex, ey, hx, hy);
-      if (game.state === "PLAY" && sameFloor && absDx <= sightRange && (hasLineOfSight || e.alerted)) {
-        e.alerted = true;
-        e.aggroTimer = 5.0;
-      } else if (e.aggroTimer <= 0) {
-        e.alerted = false;
-      }
-
-      if (e.alerted && game.state === "PLAY") {
-        e.aiState = "CHASE";
-        e.facing = dx < 0 ? -1 : 1;
-
-        if (
-          e.kind === "alpha_wolf" &&
-          e.roarCooldown <= 0 &&
-          sameFloor &&
-          absDx >= 115 &&
-          absDx <= 310
-        ) {
-          if (Math.random() < (e.roarChance || ALPHA_WOLF_HOWL_CHANCE)) {
-            e.roarCooldown = e.roarCooldownTime || ALPHA_WOLF_HOWL_COOLDOWN;
-            e.aiState = "ROAR";
-            e.aiTimer = e.roarWindupSec || 0.85;
-            e._howlTriggered = false;
-            e.vx = 0;
-            snapEnemyToGround(scr, e);
-            continue;
-          } else {
-            e.roarCooldown = 1.8;
-          }
-        }
-
-        if (e.biteCooldown <= 0 && sameFloor && absDx <= 165 && hasLineOfSight) {
-          e.aiState = "LEAP_WINDUP";
-          e.aiTimer = 0.20;
-          e.vx = 0;
-          snapEnemyToGround(scr, e);
-          continue;
-        }
-
-        const chaseSpd = e.chaseSpeed || (e.kind === "alpha_wolf" ? ALPHA_WOLF_CHASE_SPEED : WOLF_CHASE_SPEED);
-        const nextProbeX = ex + e.facing * (e.w * 0.5 + 14);
-        const hasGround = getSupportingFloorYAt(scr, nextProbeX, e.y + e.h, 36) !== null;
-
-        if (hasGround) {
-          e.vx = e.facing * chaseSpd;
-          e.x = Math.max(e.minX, Math.min(e.maxX - e.w, e.x + e.vx * DT));
-          e.animTimer += DT * 11;
-        } else if (e.biteCooldown <= 0 && sameFloor && absDx <= 195 && hasLineOfSight) {
-          e.aiState = "LEAP_WINDUP";
-          e.aiTimer = 0.16;
-          e.vx = 0;
-        } else {
-          e.vx = 0;
-          e.animTimer += DT * 4;
-        }
-
-        snapEnemyToGround(scr, e);
-
-        if (e.biteCooldown <= 0 && rectsOverlap(hero, e)) {
-          e.biteCooldown = e.biteCooldownTime || 1.35;
-          damageHero(e.atk || Math.round((e.kind === "alpha_wolf" ? 20 : 14) * atkMult), e.facing);
-        }
-      } else {
-        e.aiState = "PATROL";
-        e.animTimer += DT * 7;
-        const patrolSpd = WOLF_PATROL_SPEED;
-        e.vx = (e.facing || -1) * patrolSpd;
-
-        const nextProbeX = ex + e.facing * (e.w * 0.5 + 12);
-        const hasGround = getSupportingFloorYAt(scr, nextProbeX, e.y + e.h, 34) !== null;
-        if (!hasGround || (e.facing < 0 && e.x <= e.minX) || (e.facing > 0 && e.x + e.w >= e.maxX)) {
-          e.facing *= -1;
-          e.vx = e.facing * patrolSpd;
-        } else {
-          e.x += e.vx * DT;
-        }
-        snapEnemyToGround(scr, e);
-      }
+    // Delegate Stage-specific enemies
+    if (typeof stepStage001Enemy === "function" && stepStage001Enemy(e, scr, atkMult, playerSawEnemy)) {
+      continue;
+    }
+    if (typeof stepStage002Enemy === "function" && stepStage002Enemy(e, scr, atkMult, playerSawEnemy)) {
       continue;
     }
 
-    if (e.kind === "bowman") {
-      if (e.shootCooldown > 0) e.shootCooldown = Math.max(0, e.shootCooldown - DT);
-      snapEnemyToGround(scr, e);
-
-      const ex = e.x + e.w * 0.5;
-      const ey = e.y + e.h * 0.36;
-      const hx = hero.x + hero.w * 0.5;
-      const hy = hero.y + hero.h * 0.45;
-      const dx = hx - ex;
-      const absDx = Math.abs(dx);
-      const absDy = Math.abs(hy - ey);
-      const sightRange = e.visionRange || BOWMAN_SIGHT_RANGE;
-      const state = e.aiState || "IDLE";
-
-      const canEngage =
-        game.state === "PLAY" &&
-        (playerSawEnemy || e.alerted) &&
-        absDx <= sightRange &&
-        absDy <= 185 &&
-        !findSurfaceHit(scr, ex, ey, hx, hy);
-
-      if (state === "IDLE") {
-        if (game.state === "PLAY" && (playerSawEnemy || e.alerted)) {
-          e.facing = dx < 0 ? -1 : 1;
-        }
-        if (canEngage && e.shootCooldown <= 0) {
-          e.aiState = "DRAW1";
-          e.aiTimer = 0.22;
-        }
-      } else if (state === "DRAW1") {
-        e.facing = dx < 0 ? -1 : 1;
-        e.aiTimer -= DT;
-        if (e.aiTimer <= 0) {
-          e.aiState = "DRAW2";
-          e.aiTimer = 0.22;
-        }
-      } else if (state === "DRAW2") {
-        e.facing = dx < 0 ? -1 : 1;
-        e.aiTimer -= DT;
-        if (e.aiTimer <= 0) {
-          e.aiState = "AIM";
-          e.aiTimer = 0.34;
-          SFX.beep(290, 0.09, "triangle", 0.06, 420);
-        }
-      } else if (state === "AIM") {
-        e.facing = dx < 0 ? -1 : 1;
-        e.aiTimer -= DT;
-        if (e.aiTimer <= 0) {
-          const dir = e.facing || (dx < 0 ? -1 : 1);
-          const muzzleX = dir === 1 ? (e.x + e.w + 4) : (e.x - 32);
-          const muzzleY = e.y + e.h * 0.34;
-          const spd = e.arrowSpeed || BOWMAN_ARROW_SPEED;
-
-          if (!Array.isArray(game.enemyProjectiles)) game.enemyProjectiles = [];
-          game.enemyProjectiles.push({
-            kind: "arrow",
-            type: "arrow",
-            x: muzzleX,
-            y: muzzleY,
-            w: 28,
-            h: 6,
-            vx: dir * spd,
-            vy: 0,
-            gravity: 0,
-            damage: e.atk || Math.round(16 * atkMult),
-            life: 5.5
-          });
-
-          spawnParticles(muzzleX + (dir === 1 ? 6 : 22), muzzleY + 3, "#e0f2fe", 6, 95);
-          SFX.beep(520, 0.08, "triangle", 0.08, 220);
-
-          e.aiState = "FIRE";
-          e.aiTimer = 0.18;
-        }
-      } else if (state === "FIRE") {
-        e.aiTimer -= DT;
-        if (e.aiTimer <= 0) {
-          e.aiState = "IDLE";
-          e.shootCooldown = e.reloadSec || BOWMAN_RELOAD_SEC;
-        }
-      }
-      continue;
-    }
-
+    // Shared Start-Screen Hat Alien
     if (e.kind === "alien") {
       if (game.state === "PLAY" && playerSawEnemy) {
         e.activeTimer = (e.activeTimer || 0) + DT;
@@ -1789,213 +1271,7 @@ function stepEnemies(scr) {
       continue;
     }
 
-    if (e.kind === "blade") {
-      if (e.slashCooldown > 0) e.slashCooldown = Math.max(0, e.slashCooldown - DT);
-      if (e.slashTimer > 0) e.slashTimer = Math.max(0, e.slashTimer - DT);
-
-      if (e.postHitIdleTimer > 0) {
-        e.postHitIdleTimer = Math.max(0, e.postHitIdleTimer - DT);
-        e.alerted = false;
-        e.aggroTimer = 0;
-        e.vx = (e.facing || -1) * Math.abs(e.vx || 77);
-        snapEnemyToGround(scr, e);
-        continue;
-      }
-
-      if (!playerSawEnemy) {
-        e.alerted = false;
-        e.aggroTimer = 0;
-        e.animTimer += DT;
-        e.x += e.vx * DT;
-        if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); }
-        if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); }
-        e.facing = e.vx < 0 ? -1 : 1;
-        snapEnemyToGround(scr, e);
-        continue;
-      }
-
-      const ex = e.x + e.w * 0.5;
-      const hx = hero.x + hero.w * 0.5;
-      const dx = hx - ex;
-      const dist = Math.abs(dx);
-      const sameFloor = Math.abs((hero.y + hero.h) - (e.y + e.h)) < 96;
-      const canSee = hasGiantLineOfSight(scr, e);
-
-      if (canSee) {
-        e.alerted = true;
-        e.aggroTimer = 4.5;
-      } else if (e.alerted) {
-        e.aggroTimer -= DT;
-        if (e.aggroTimer <= 0 && dist > 420) e.alerted = false;
-      }
-
-      if (e.alerted && sameFloor) {
-        e.animTimer += DT * 1.8;
-        const dir = dx < 0 ? -1 : 1;
-        e.facing = dir;
-        e.vx = dir * Math.abs(e.vx || 77);
-        const runSpeed = e.chaseSpeed || 164.5;
-        e.x = Math.max(e.minX, Math.min(e.maxX - e.w, e.x + dir * runSpeed * DT));
-      } else {
-        e.animTimer += DT;
-        e.vx = (e.facing || -1) * Math.abs(e.vx || 77);
-        e.x += e.vx * DT;
-        if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); }
-        if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); }
-        e.facing = e.vx < 0 ? -1 : 1;
-      }
-
-      snapEnemyToGround(scr, e);
-
-      const slashBox = {
-        x: e.facing === 1 ? e.x + e.w * 0.4 : e.x - 22,
-        y: e.y + 8,
-        w: e.w * 0.6 + 22,
-        h: e.h - 12
-      };
-
-      if (sameFloor && (rectsOverlap(hero, slashBox) || rectsOverlap(hero, e))) {
-        e.facing = dx < 0 ? -1 : 1;
-        e.vx = e.facing * Math.abs(e.vx || 77);
-        if (e.slashCooldown <= 0) {
-          e.slashTimer = 0.24;
-          e.slashCooldown = 0.65;
-          SFX.beep(260, 0.08, "sawtooth", 0.07, 140);
-          if (damageHero(e.atk || Math.round(15 * atkMult), e.facing)) {
-            e.postHitIdleTimer = BLADE_POST_HIT_IDLE_SEC;
-            e.alerted = false;
-            e.aggroTimer = 0;
-          }
-        }
-      }
-      continue;
-    }
-
-    if (e.kind === "knifer") {
-      if (e.aggroTimer > 0) e.aggroTimer = Math.max(0, e.aggroTimer - DT);
-      if (e.dashCooldown > 0) e.dashCooldown = Math.max(0, e.dashCooldown - DT);
-
-      if (e.postHitIdleTimer > 0) {
-        e.postHitIdleTimer = Math.max(0, e.postHitIdleTimer - DT);
-        e.alerted = false;
-        e.aggroTimer = 0;
-        e.aiState = "IDLE";
-        e.vx = (e.facing || -1) * Math.abs(e.vx || 46);
-        snapEnemyToGround(scr, e);
-        if (e.postHitIdleTimer === 0) {
-          e.aiState = "PATROL";
-        }
-        continue;
-      }
-
-      if (!playerSawEnemy) {
-        e.alerted = false;
-        e.aggroTimer = 0;
-        e.aiState = "PATROL";
-        e.animTimer += DT * 0.65;
-        e.x += e.vx * DT;
-        if (e.x <= e.minX) {
-          e.x = e.minX;
-          e.vx = Math.abs(e.vx);
-        } else if (e.x + e.w >= e.maxX) {
-          e.x = e.maxX - e.w;
-          e.vx = -Math.abs(e.vx);
-        }
-        e.facing = e.vx < 0 ? -1 : 1;
-        snapEnemyToGround(scr, e);
-        continue;
-      }
-
-      const eCenterX = e.x + e.w * 0.5;
-      const hCenterX = hero.x + hero.w * 0.5;
-      const dx = hCenterX - eCenterX;
-      const sameFloor = Math.abs((hero.y + hero.h) - (e.y + e.h)) < 72;
-
-      if (sameFloor && Math.abs(dx) < (e.visionRange || 340)) {
-        e.alerted = true;
-        e.aggroTimer = 3.5;
-      } else if (e.aggroTimer <= 0 && e.aiState !== "DASH_WINDUP" && e.aiState !== "DASH_STAB") {
-        e.alerted = false;
-        e.aiState = "PATROL";
-      }
-
-      if (e.aiState === "DASH_WINDUP") {
-        e.aiTimer -= DT;
-        e.facing = e.dashDir || (dx < 0 ? -1 : 1);
-        e.vx = e.facing * Math.abs(e.vx || 46);
-        if (e.aiTimer <= 0) {
-          e.aiState = "DASH_STAB";
-          e.aiTimer = e.dashDuration || 0.22;
-          e.struckThisDash = false;
-          SFX.beep(540, 0.08, "sawtooth", 0.06, 260);
-        }
-      } else if (e.aiState === "DASH_STAB") {
-        e.aiTimer -= DT;
-        e.animTimer += DT * 2.4;
-        const dir = e.dashDir || e.facing || 1;
-        e.facing = dir;
-        e.vx = dir * Math.abs(e.vx || 46);
-        const dashSpd = e.dashSpeed || 265;
-        e.x = Math.max(e.minX, Math.min(e.maxX - e.w, e.x + dir * dashSpd * DT));
-
-        const knifeBox = {
-          x: dir === 1 ? e.x + e.w - 4 : e.x - 18,
-          y: e.y + e.h * 0.28,
-          w: 22,
-          h: e.h * 0.48
-        };
-
-        if (sameFloor && !e.struckThisDash && (rectsOverlap(hero, knifeBox) || rectsOverlap(hero, e))) {
-          e.struckThisDash = true;
-          SFX.beep(240, 0.09, "sawtooth", 0.08, 120);
-          if (damageHero(e.atk || Math.round(13 * atkMult), dir)) {
-            e.postHitIdleTimer = KNIFER_POST_HIT_IDLE_SEC;
-            e.aiState = "IDLE";
-            e.alerted = false;
-            e.aggroTimer = 0;
-            snapEnemyToGround(scr, e);
-            continue;
-          }
-        }
-
-        if (e.aiTimer <= 0) {
-          e.aiState = "STALK";
-          e.dashCooldown = e.dashCooldownTime || 1.35;
-        }
-      } else if (e.alerted && sameFloor) {
-        e.aiState = "STALK";
-        e.animTimer += DT * 0.85;
-        const dir = dx < 0 ? -1 : 1;
-        e.facing = dir;
-        e.vx = dir * Math.abs(e.vx || 46);
-
-        if (e.dashCooldown <= 0 && Math.abs(dx) <= 118) {
-          e.aiState = "DASH_WINDUP";
-          e.aiTimer = e.dashWindup || 0.26;
-          e.dashDir = dir;
-        } else if (Math.abs(dx) > 42) {
-          const stalkSpeed = e.chaseSpeed || 56;
-          e.x = Math.max(e.minX, Math.min(e.maxX - e.w, e.x + dir * stalkSpeed * DT));
-        }
-      } else {
-        e.aiState = "PATROL";
-        e.animTimer += DT * 0.65;
-        e.vx = (e.facing || -1) * Math.abs(e.vx || 46);
-        e.x += e.vx * DT;
-        if (e.x <= e.minX) {
-          e.x = e.minX;
-          e.vx = Math.abs(e.vx);
-        } else if (e.x + e.w >= e.maxX) {
-          e.x = e.maxX - e.w;
-          e.vx = -Math.abs(e.vx);
-        }
-        e.facing = e.vx < 0 ? -1 : 1;
-      }
-
-      snapEnemyToGround(scr, e);
-      continue;
-    }
-
+    // Shared Giant / Boss Titan
     if (e.kind === "giant") {
       if (e.alertTimer > 0) e.alertTimer = Math.max(0, e.alertTimer - DT);
       if (e.chargeCooldown > 0) e.chargeCooldown = Math.max(0, e.chargeCooldown - DT);
@@ -2214,7 +1490,7 @@ function stepParticles() {
     sw.radius = 14 + (sw.maxRadius - 14) * progress;
     if (sw.life <= 0) game.shockwaves.splice(i, 1);
   }
-  if (isSnowStageActive(game.activeScreen) && typeof SNOW_SYSTEM !== "undefined") {
+  if (typeof isSnowStageActive === "function" && isSnowStageActive(game.activeScreen) && typeof SNOW_SYSTEM !== "undefined") {
     const bgName = game.activeScreen?.bgTemplate || "bg001";
     const wind = (bgName === "bg003" || bgName === "bg004") ? -18 : -6;
     SNOW_SYSTEM.step(DT, game.worldW, game.worldH, wind);
