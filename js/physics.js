@@ -425,7 +425,7 @@ function stepHero(input, scr) {
     const moveDir = (input.dHeld ? 1 : 0) - (input.aHeld ? 1 : 0);
     if (hero.controlLockTimer <= 0) {
       if (!snowMode) {
-        // Stage 001: Crisp, immediate footing (unchanged)
+        // Stage 001: Crisp, immediate footing
         hero.vx = moveDir * WALK_SPEED;
       } else if (hero.grounded) {
         // Stage 002: Slightly slippery packed snow with subtle slope momentum
@@ -440,7 +440,6 @@ function stepHero(input, scr) {
           const blend = 1 - Math.exp(-accelRate * DT);
           hero.vx += (targetVx - hero.vx) * blend;
         } else {
-          // ~0.14s packed-snow slide deceleration (~22-30px skid)
           hero.vx *= Math.exp(-8.2 * DT);
           if (Math.abs(hero.vx) < 6) hero.vx = 0;
         }
@@ -454,7 +453,6 @@ function stepHero(input, scr) {
         }
       }
     } else if (snowMode && hero.grounded) {
-      // Dampen backward snow drag during hit stun so knocks don't carry too far
       hero.vx *= Math.exp(-5.0 * DT);
     }
     hero.vy = Math.min(hero.vy + GRAVITY * DT, 760);
@@ -649,7 +647,6 @@ function resolveCollisions(scr, stunned, jumpedThisTick = false) {
         hero.vy = 0;
         hero.grounded = true;
       } else if (wasGrounded && hero.vy >= 0 && slopeInfo.y >= curBottom && (slopeInfo.y - curBottom) <= 16) {
-        // Smooth downhill walk snapping without micro-hops
         hero.y = slopeInfo.y - hero.h;
         hero.vy = 0;
         hero.grounded = true;
@@ -1076,6 +1073,7 @@ function alertGiantAxeman(enemy) {
   enemy.alerted = true;
   enemy.aggroTimer = 8.0;
   enemy.facing = heroCenterX < enemyCenterX ? -1 : 1;
+  enemy.vx = enemy.facing * Math.abs(enemy.vx || 54);
 
   if (enemy.aiState === "PATROL" || enemy.aiState === "WALK") {
     enemy.aiState = "CHASE";
@@ -1241,7 +1239,6 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
   SFX.beep(190, 0.07, "square", 0.07, 110);
 
   if (enemy.hp <= 0) {
-    // Dead -> skip stun and go straight to death state
     enemy.hp = 0;
     enemy.alive = false;
     enemy.stunTimer = 0;
@@ -1278,7 +1275,7 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     return;
   }
 
-  // Trigger 0.8s stun once when HP passes below 30% (defer STUN state if mid-leap until landing)
+  // Trigger 0.8s stun once when HP passes below 30%
   const threshold30 = maxHp * ENEMY_LOW_HP_THRESHOLD;
   if (!enemy._below30StunDone && prevHp >= threshold30 && enemy.hp < threshold30) {
     enemy._below30StunDone = true;
@@ -1306,6 +1303,7 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     enemy.alerted = true;
     enemy.aggroTimer = 5.0;
     enemy.facing = (hero.x + hero.w * 0.5) < (enemy.x + enemy.w * 0.5) ? -1 : 1;
+    enemy.vx = enemy.facing * Math.abs(enemy.vx || (enemy.kind === "knifer" ? 46 : 77));
   } else if (enemy.kind === "bowman") {
     enemy.alerted = true;
     enemy.facing = (hero.x + hero.w * 0.5) < (enemy.x + enemy.w * 0.5) ? -1 : 1;
@@ -1314,6 +1312,7 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     enemy.aggroTimer = 6.0;
     if (enemy.aiState !== "LEAP") {
       enemy.facing = (hero.x + hero.w * 0.5) < (enemy.x + enemy.w * 0.5) ? -1 : 1;
+      enemy.vx = enemy.facing * Math.abs(enemy.vx || WOLF_PATROL_SPEED);
     }
   }
 }
@@ -1367,7 +1366,6 @@ function stepEnemies(scr) {
       const state = e.aiState || "IDLE";
 
       if (state === "IDLE") {
-        // Dormant Frame 1: does not move or take damage until player enters short striking distance
         if (
           game.state === "PLAY" &&
           Math.abs(dx) <= (e.triggerRangeX || 58) &&
@@ -1376,7 +1374,6 @@ function stepEnemies(scr) {
           wakeYetiHand(e, hx);
         }
       } else if (state === "EMERGE") {
-        // Rises over 2.2 sec (mirrored horizontally from 2nd frame onward if triggered on left)
         e.aiTimer -= DT;
         if (e.aiTimer <= 0) {
           e.aiState = "STUCK";
@@ -1385,7 +1382,7 @@ function stepEnemies(scr) {
             e.strikeFlashTimer = 0.22;
             SFX.beep(220, 0.11, "sawtooth", 0.08, 110);
 
-            const dir = e.facing || 1;
+            const dir = e.facing || -1;
             const reach = e.strikeReach || 44;
             const strikeBox = {
               x: dir === 1 ? (ex - 6) : (ex - reach + 6),
@@ -1401,13 +1398,12 @@ function stepEnemies(scr) {
           }
         }
       } else {
-        // "STUCK" / "STUN": stays frozen on final frame waiting to be killed
         e.vx = 0;
       }
       continue;
     }
 
-    // Universal < 30% HP 0.8s stun lock (enemy freezes in place once grounded, still takes damage)
+    // Universal < 30% HP 0.8s stun lock
     if ((e.stunTimer || 0) > 0 && e.aiState !== "LEAP") {
       e.stunTimer = Math.max(0, e.stunTimer - DT);
       const footY = e.y + e.h;
@@ -1458,7 +1454,6 @@ function stepEnemies(scr) {
       const sameFloor = absDy <= 115;
       const sightRange = e.visionRange || WOLF_SIGHT_RANGE;
 
-      // Active mid-air pounce / leap state
       if (e.aiState === "LEAP") {
         e.animTimer += DT * 10;
         const prevBottom = e.y + e.h;
@@ -1490,7 +1485,7 @@ function stepEnemies(scr) {
         if (landY !== null && prevBottom <= landY + 14 && curBottom >= landY) {
           e.y = landY - e.h;
           e.vy = 0;
-          e.vx *= 0.25;
+          e.vx = (e.facing || -1) * WOLF_PATROL_SPEED;
           if (e.x < e.minX) e.minX = Math.max(24, e.x - 16);
           if (e.x + e.w > e.maxX) e.maxX = Math.min(game.worldW - 24, e.x + e.w + 16);
           e.biteCooldown = e.biteCooldownTime || 1.35;
@@ -1544,10 +1539,10 @@ function stepEnemies(scr) {
       }
 
       if (e.aiState === "RECOVER") {
-        e.vx *= Math.pow(0.02, DT);
         e.aiTimer -= DT;
         snapEnemyToGround(scr, e);
         if (e.aiTimer <= 0) {
+          e.vx = (e.facing || -1) * WOLF_PATROL_SPEED;
           e.aiState = e.alerted ? "CHASE" : "PATROL";
         }
         continue;
@@ -1584,7 +1579,6 @@ function stepEnemies(scr) {
         e.aiState = "CHASE";
         e.facing = dx < 0 ? -1 : 1;
 
-        // Silver Alpha Wolf: 20% chance at mid-range to howl & summon 2 Frost Wolves
         if (
           e.kind === "alpha_wolf" &&
           e.roarCooldown <= 0 &&
@@ -1605,7 +1599,6 @@ function stepEnemies(scr) {
           }
         }
 
-        // Pounce / leap attack when close and bite is ready
         if (e.biteCooldown <= 0 && sameFloor && absDx <= 165 && hasLineOfSight) {
           e.aiState = "LEAP_WINDUP";
           e.aiTimer = 0.20;
@@ -1623,7 +1616,6 @@ function stepEnemies(scr) {
           e.x = Math.max(e.minX, Math.min(e.maxX - e.w, e.x + e.vx * DT));
           e.animTimer += DT * 11;
         } else if (e.biteCooldown <= 0 && sameFloor && absDx <= 195 && hasLineOfSight) {
-          // Leap across small chasm gap toward hero
           e.aiState = "LEAP_WINDUP";
           e.aiTimer = 0.16;
           e.vx = 0;
@@ -1642,8 +1634,7 @@ function stepEnemies(scr) {
         e.aiState = "PATROL";
         e.animTimer += DT * 7;
         const patrolSpd = WOLF_PATROL_SPEED;
-        if (Math.abs(e.vx || 0) < 10) e.vx = (e.facing || -1) * patrolSpd;
-        e.facing = e.vx >= 0 ? 1 : -1;
+        e.vx = (e.facing || -1) * patrolSpd;
 
         const nextProbeX = ex + e.facing * (e.w * 0.5 + 12);
         const hasGround = getSupportingFloorYAt(scr, nextProbeX, e.y + e.h, 34) !== null;
@@ -1680,12 +1671,12 @@ function stepEnemies(scr) {
         !findSurfaceHit(scr, ex, ey, hx, hy);
 
       if (state === "IDLE") {
-        if (canEngage) {
+        if (game.state === "PLAY" && (playerSawEnemy || e.alerted)) {
           e.facing = dx < 0 ? -1 : 1;
-          if (e.shootCooldown <= 0) {
-            e.aiState = "DRAW1";
-            e.aiTimer = 0.22;
-          }
+        }
+        if (canEngage && e.shootCooldown <= 0) {
+          e.aiState = "DRAW1";
+          e.aiTimer = 0.22;
         }
       } else if (state === "DRAW1") {
         e.facing = dx < 0 ? -1 : 1;
@@ -1752,7 +1743,7 @@ function stepEnemies(scr) {
       const hx = hero.x + hero.w * 0.5;
       const dx = hx - ex;
       const dy = Math.abs((hero.y + hero.h) - (e.y + e.h));
-      if (playerSawEnemy) e.facing = dx < 0 ? -1 : 1;
+      if (game.state === "PLAY") e.facing = dx < 0 ? -1 : 1;
       snapEnemyToGround(scr, e);
 
       if (playerSawEnemy && !e.hasFiredCannon && game.state === "PLAY" && e.activeTimer >= ALIEN_SAFE_START_SEC) {
@@ -1805,6 +1796,7 @@ function stepEnemies(scr) {
         e.postHitIdleTimer = Math.max(0, e.postHitIdleTimer - DT);
         e.alerted = false;
         e.aggroTimer = 0;
+        e.vx = (e.facing || -1) * Math.abs(e.vx || 77);
         snapEnemyToGround(scr, e);
         continue;
       }
@@ -1814,8 +1806,9 @@ function stepEnemies(scr) {
         e.aggroTimer = 0;
         e.animTimer += DT;
         e.x += e.vx * DT;
-        if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); e.facing = 1; }
-        if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); e.facing = -1; }
+        if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); }
+        if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); }
+        e.facing = e.vx < 0 ? -1 : 1;
         snapEnemyToGround(scr, e);
         continue;
       }
@@ -1839,13 +1832,16 @@ function stepEnemies(scr) {
         e.animTimer += DT * 1.8;
         const dir = dx < 0 ? -1 : 1;
         e.facing = dir;
+        e.vx = dir * Math.abs(e.vx || 77);
         const runSpeed = e.chaseSpeed || 164.5;
         e.x = Math.max(e.minX, Math.min(e.maxX - e.w, e.x + dir * runSpeed * DT));
       } else {
         e.animTimer += DT;
+        e.vx = (e.facing || -1) * Math.abs(e.vx || 77);
         e.x += e.vx * DT;
-        if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); e.facing = 1; }
-        if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); e.facing = -1; }
+        if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); }
+        if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); }
+        e.facing = e.vx < 0 ? -1 : 1;
       }
 
       snapEnemyToGround(scr, e);
@@ -1859,6 +1855,7 @@ function stepEnemies(scr) {
 
       if (sameFloor && (rectsOverlap(hero, slashBox) || rectsOverlap(hero, e))) {
         e.facing = dx < 0 ? -1 : 1;
+        e.vx = e.facing * Math.abs(e.vx || 77);
         if (e.slashCooldown <= 0) {
           e.slashTimer = 0.24;
           e.slashCooldown = 0.65;
@@ -1882,6 +1879,7 @@ function stepEnemies(scr) {
         e.alerted = false;
         e.aggroTimer = 0;
         e.aiState = "IDLE";
+        e.vx = (e.facing || -1) * Math.abs(e.vx || 46);
         snapEnemyToGround(scr, e);
         if (e.postHitIdleTimer === 0) {
           e.aiState = "PATROL";
@@ -1923,6 +1921,7 @@ function stepEnemies(scr) {
       if (e.aiState === "DASH_WINDUP") {
         e.aiTimer -= DT;
         e.facing = e.dashDir || (dx < 0 ? -1 : 1);
+        e.vx = e.facing * Math.abs(e.vx || 46);
         if (e.aiTimer <= 0) {
           e.aiState = "DASH_STAB";
           e.aiTimer = e.dashDuration || 0.22;
@@ -1933,6 +1932,8 @@ function stepEnemies(scr) {
         e.aiTimer -= DT;
         e.animTimer += DT * 2.4;
         const dir = e.dashDir || e.facing || 1;
+        e.facing = dir;
+        e.vx = dir * Math.abs(e.vx || 46);
         const dashSpd = e.dashSpeed || 265;
         e.x = Math.max(e.minX, Math.min(e.maxX - e.w, e.x + dir * dashSpd * DT));
 
@@ -1965,6 +1966,7 @@ function stepEnemies(scr) {
         e.animTimer += DT * 0.85;
         const dir = dx < 0 ? -1 : 1;
         e.facing = dir;
+        e.vx = dir * Math.abs(e.vx || 46);
 
         if (e.dashCooldown <= 0 && Math.abs(dx) <= 118) {
           e.aiState = "DASH_WINDUP";
@@ -1977,6 +1979,7 @@ function stepEnemies(scr) {
       } else {
         e.aiState = "PATROL";
         e.animTimer += DT * 0.65;
+        e.vx = (e.facing || -1) * Math.abs(e.vx || 46);
         e.x += e.vx * DT;
         if (e.x <= e.minX) {
           e.x = e.minX;
@@ -2002,6 +2005,7 @@ function stepEnemies(scr) {
         e.aggroTimer = 0;
         e.aiState = "IDLE";
         e.weaponAngle = -0.25;
+        e.vx = (e.facing || -1) * Math.abs(e.vx || 54);
         snapEnemyToGround(scr, e);
         if (e.postHitIdleTimer === 0) {
           e.aiState = "PATROL";
@@ -2014,10 +2018,12 @@ function stepEnemies(scr) {
         e.aggroTimer = 0;
         e.aiState = "PATROL";
         e.animTimer += DT;
+        e.vx = (e.facing || -1) * Math.abs(e.vx || 54);
         e.x += e.vx * DT;
         e.weaponAngle = -0.35 + Math.sin(Math.floor(e.animTimer * 8)) * 0.12;
-        if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); e.facing = 1; }
-        if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); e.facing = -1; }
+        if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); }
+        if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); }
+        e.facing = e.vx < 0 ? -1 : 1;
         snapEnemyToGround(scr, e);
         continue;
       }
@@ -2045,13 +2051,16 @@ function stepEnemies(scr) {
 
       if (e.aiState === "PATROL" || e.aiState === "WALK") {
         e.animTimer += DT;
+        e.vx = (e.facing || -1) * Math.abs(e.vx || 54);
         e.x += e.vx * DT;
         e.weaponAngle = -0.35 + Math.sin(Math.floor(e.animTimer * 8)) * 0.12;
-        if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); e.facing = 1; }
-        if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); e.facing = -1; }
+        if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); }
+        if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); }
+        e.facing = e.vx < 0 ? -1 : 1;
       } else if (e.aiState === "CHASE") {
         e.animTimer += DT * 1.45;
         e.facing = dx < 0 ? -1 : 1;
+        e.vx = e.facing * Math.abs(e.vx || 54);
         e.weaponAngle = -0.45 + Math.sin(e.animTimer * 12) * 0.18;
 
         if (distToHero <= meleeReach && sameFloor) {
@@ -2124,6 +2133,7 @@ function stepEnemies(scr) {
         e.animTimer += DT * 2.4;
         const dir = e.chargeDir || e.facing;
         e.facing = dir;
+        e.vx = dir * Math.abs(e.vx || 54);
         e.weaponAngle = Math.sin(e.animTimer * 22) * 1.35;
 
         const moveStep = dir * (e.chargeSpeed || 122.5) * DT;
@@ -2167,6 +2177,7 @@ function stepEnemies(scr) {
         e.aiTimer -= DT;
         e.weaponAngle = 0.85;
         if (e.aiTimer <= 0) {
+          e.vx = (e.facing || -1) * Math.abs(e.vx || 54);
           e.aiState = e.alerted ? "CHASE" : "PATROL";
         }
       }
