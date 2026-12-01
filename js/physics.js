@@ -24,6 +24,8 @@ const ENEMY_LOW_HP_THRESHOLD = 0.30;
 const BOWMAN_SIGHT_RANGE = 350;
 const BOWMAN_ARROW_SPEED = 110;
 const BOWMAN_RELOAD_SEC = 4.5;
+const BOWMAN_ARROW_KNOCK_SCALE = 0.42; // Lighter backward knockback/drag on arrow hit
+const BOWMAN_ARROW_STUN_SEC = 0.11;    // Shorter control-lock stun on arrow hit
 
 // Frost Wolf & Silver Alpha Wolf Tuning (Stage 002)
 const WOLF_SIGHT_RANGE = 320;
@@ -94,7 +96,7 @@ const hero = {
   x: 112, y: 492, w: 34, h: 56,
   vx: 0, vy: 0, facing: 1, aimAngle: 0,
   grounded: false, onLadder: false, activeLadder: null, dropThroughTimer: 0, downHoldTimer: 0,
-  hp: 100, maxHp: 100, invulnTimer: 0,
+  hp: 100, maxHp: 100, invulnTimer: 0, controlLockTimer: 0,
   gunCooldown: 0, gunBurstRemaining: 0, gunReloadTimer: 0,
   bones: 0,
   hasMissileHat: false, hatAmmo: 0, hatMaxAmmo: CANNON_ROUNDS_PER_ROOM,
@@ -245,15 +247,16 @@ function scatterTreasureRoomItems(scr) {
   });
 }
 
-function damageHero(amount, knockDir) {
+function damageHero(amount, knockDir, knockScale = 1.0, stunDuration = 0.25) {
   if (hero.invulnTimer > 0 || game.state !== "PLAY") return false;
   hero.hp = Math.max(0, hero.hp - amount);
   hero.invulnTimer = 1.0;
+  hero.controlLockTimer = Math.max(0, stunDuration);
   hero.onLadder = false;
   hero.activeLadder = null;
-  hero.vx = knockDir * 210;
-  hero.vy = -250;
-  game.shakeTimer = 0.2;
+  hero.vx = knockDir * Math.round(210 * knockScale);
+  hero.vy = -Math.round(250 * Math.max(0.45, knockScale));
+  game.shakeTimer = knockScale < 0.6 ? 0.12 : 0.2;
   spawnParticles(hero.x + hero.w / 2, hero.y + hero.h / 2, "#dc2626", 12, 180);
   SFX.beep(140, 0.25, "sawtooth", 0.12, 60);
 
@@ -348,6 +351,7 @@ function stepHero(input, scr) {
   }
 
   if (hero.invulnTimer > 0) hero.invulnTimer = Math.max(0, hero.invulnTimer - DT);
+  if (hero.controlLockTimer > 0) hero.controlLockTimer = Math.max(0, hero.controlLockTimer - DT);
   if (hero.gunCooldown > 0) hero.gunCooldown = Math.max(0, hero.gunCooldown - DT);
   if (hero.gunReloadTimer > 0) hero.gunReloadTimer = Math.max(0, hero.gunReloadTimer - DT);
   if (hero.dropThroughTimer > 0) hero.dropThroughTimer = Math.max(0, hero.dropThroughTimer - DT);
@@ -419,7 +423,7 @@ function stepHero(input, scr) {
 
   if (!hero.onLadder) {
     const moveDir = (input.dHeld ? 1 : 0) - (input.aHeld ? 1 : 0);
-    if (hero.invulnTimer < 0.75) {
+    if (hero.controlLockTimer <= 0) {
       if (!snowMode) {
         // Stage 001: Crisp, immediate footing (unchanged)
         hero.vx = moveDir * WALK_SPEED;
@@ -449,6 +453,9 @@ function stepHero(input, scr) {
           hero.vx *= Math.exp(-1.8 * DT);
         }
       }
+    } else if (snowMode && hero.grounded) {
+      // Dampen backward snow drag during hit stun so knocks don't carry too far
+      hero.vx *= Math.exp(-5.0 * DT);
     }
     hero.vy = Math.min(hero.vy + GRAVITY * DT, 760);
   } else if (!input.wHeld && !input.sHeld) {
@@ -917,7 +924,7 @@ function stepProjectilesAndPickups(scr) {
 
     if (segmentHitsBox(prevCx, prevCy, curCx, curCy, hero) || rectsOverlap(proj, hero)) {
       const knockDir = proj.vx >= 0 ? 1 : -1;
-      damageHero(proj.damage || 16, knockDir);
+      damageHero(proj.damage || 16, knockDir, BOWMAN_ARROW_KNOCK_SCALE, BOWMAN_ARROW_STUN_SEC);
       spawnParticles(curCx, curCy, "#bae6fd", 8, 130);
       game.enemyProjectiles.splice(i, 1);
     }
@@ -1139,6 +1146,9 @@ function summonAlphaWolfPack(alpha, scr) {
     const floorY = getSupportingFloorYAt(scr, sx, footY, 36);
     if (floorY === null) continue;
 
+    const pupBox = { x: Math.round(sx - 23), y: Math.round(floorY - 34), w: 46, h: 34 };
+    if ((scr.solids || []).some(s => rectsOverlap(pupBox, s))) continue;
+
     let pup;
     if (typeof createEnemyInstance === "function") {
       pup = createEnemyInstance("wolf", sx, floorY, alpha.minX, alpha.maxX, game.transitions || 0, false);
@@ -1239,15 +1249,17 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     return;
   }
 
-  // Trigger 0.8s stun once when HP passes below 30% (still takes damage while stunned)
+  // Trigger 0.8s stun once when HP passes below 30% (defer STUN state if mid-leap until landing)
   const threshold30 = maxHp * ENEMY_LOW_HP_THRESHOLD;
   if (!enemy._below30StunDone && prevHp >= threshold30 && enemy.hp < threshold30) {
     enemy._below30StunDone = true;
     enemy.stunTimer = ENEMY_LOW_HP_STUN_SEC;
-    enemy.aiState = "STUN";
-    enemy.cannonWindingUp = false;
-    enemy.aiTimer = 0;
-    enemy.slashTimer = 0;
+    if (enemy.aiState !== "LEAP") {
+      enemy.aiState = "STUN";
+      enemy.cannonWindingUp = false;
+      enemy.aiTimer = 0;
+      enemy.slashTimer = 0;
+    }
     spawnParticles(enemy.x + enemy.w * 0.5, enemy.y + 8, "#fde047", 10, 130);
     SFX.beep(310, 0.14, "triangle", 0.08, 170);
   }
@@ -1310,10 +1322,28 @@ function stepEnemies(scr) {
       continue;
     }
 
-    // Universal < 30% HP 0.8s stun lock (enemy freezes in place but still takes damage)
-    if ((e.stunTimer || 0) > 0) {
+    // Universal < 30% HP 0.8s stun lock (enemy freezes in place once grounded, still takes damage)
+    if ((e.stunTimer || 0) > 0 && e.aiState !== "LEAP") {
       e.stunTimer = Math.max(0, e.stunTimer - DT);
-      snapEnemyToGround(scr, e);
+      const footY = e.y + e.h;
+      const floorUnder = getSupportingFloorYAt(scr, e.x + e.w * 0.5, footY, 28);
+      if (floorUnder !== null) {
+        e.y = floorUnder - e.h;
+        e.vy = 0;
+      } else {
+        e.vy = Math.min((e.vy || 0) + 1220 * DT, 760);
+        e.y += e.vy * DT;
+        const landedY = getSupportingFloorYAt(scr, e.x + e.w * 0.5, e.y + e.h, 18);
+        if (landedY !== null) {
+          e.y = landedY - e.h;
+          e.vy = 0;
+        } else if (e.y > game.worldH + 36) {
+          e.alive = false;
+          game.score += e.scoreValue || 250;
+          SFX.beep(130, 0.24, "sawtooth", 0.09, 48);
+          continue;
+        }
+      }
       if (e.stunTimer === 0 && e.aiState === "STUN") {
         if (e.kind === "giant" || e.kind === "wolf" || e.kind === "alpha_wolf") {
           e.aiState = e.alerted ? "CHASE" : "PATROL";
@@ -1348,6 +1378,13 @@ function stepEnemies(scr) {
         e.animTimer += DT * 10;
         const prevBottom = e.y + e.h;
         e.x = Math.max(24, Math.min(game.worldW - 24 - e.w, e.x + (e.vx || 0) * DT));
+        for (const s of (scr.solids || [])) {
+          if (rectsOverlap(e, s)) {
+            if ((e.vx || 0) > 0) e.x = s.x - e.w;
+            else if ((e.vx || 0) < 0) e.x = s.x + s.w;
+            e.vx = 0;
+          }
+        }
         e.vy = Math.min((e.vy || 0) + 1220 * DT, 760);
         e.y += e.vy * DT;
 
@@ -1357,15 +1394,28 @@ function stepEnemies(scr) {
         }
 
         const curBottom = e.y + e.h;
-        const landY = e.vy >= 0 ? getSupportingFloorYAt(scr, e.x + e.w * 0.5, curBottom, 18) : null;
+        let landY = null;
+        if (e.vy >= 0) {
+          const footProbes = [e.x + e.w * 0.5, e.x + 8, e.x + e.w - 8];
+          for (const px of footProbes) {
+            const fy = getSupportingFloorYAt(scr, px, curBottom, 18);
+            if (fy !== null && (landY === null || fy < landY)) landY = fy;
+          }
+        }
         if (landY !== null && prevBottom <= landY + 14 && curBottom >= landY) {
           e.y = landY - e.h;
           e.vy = 0;
           e.vx *= 0.25;
-          e.aiState = "RECOVER";
-          e.aiTimer = 0.26;
+          if (e.x < e.minX) e.minX = Math.max(24, e.x - 16);
+          if (e.x + e.w > e.maxX) e.maxX = Math.min(game.worldW - 24, e.x + e.w + 16);
           e.biteCooldown = e.biteCooldownTime || 1.35;
           spawnParticles(e.x + e.w * 0.5, landY - 2, "#f8fafc", 5, 85);
+          if ((e.stunTimer || 0) > 0) {
+            e.aiState = "STUN";
+          } else {
+            e.aiState = "RECOVER";
+            e.aiTimer = 0.26;
+          }
         } else if (e.y > game.worldH + 36) {
           e.alive = false;
           game.score += e.scoreValue || 300;
@@ -1437,7 +1487,8 @@ function stepEnemies(scr) {
         continue;
       }
 
-      if (game.state === "PLAY" && sameFloor && absDx <= sightRange) {
+      const hasLineOfSight = !findSurfaceHit(scr, ex, ey, hx, hy);
+      if (game.state === "PLAY" && sameFloor && absDx <= sightRange && (hasLineOfSight || e.alerted)) {
         e.alerted = true;
         e.aggroTimer = 5.0;
       } else if (e.aggroTimer <= 0) {
@@ -1456,19 +1507,21 @@ function stepEnemies(scr) {
           absDx >= 115 &&
           absDx <= 310
         ) {
-          e.roarCooldown = e.roarCooldownTime || ALPHA_WOLF_HOWL_COOLDOWN;
           if (Math.random() < (e.roarChance || ALPHA_WOLF_HOWL_CHANCE)) {
+            e.roarCooldown = e.roarCooldownTime || ALPHA_WOLF_HOWL_COOLDOWN;
             e.aiState = "ROAR";
             e.aiTimer = e.roarWindupSec || 0.85;
             e._howlTriggered = false;
             e.vx = 0;
             snapEnemyToGround(scr, e);
             continue;
+          } else {
+            e.roarCooldown = 1.8;
           }
         }
 
         // Pounce / leap attack when close and bite is ready
-        if (e.biteCooldown <= 0 && sameFloor && absDx <= 165) {
+        if (e.biteCooldown <= 0 && sameFloor && absDx <= 165 && hasLineOfSight) {
           e.aiState = "LEAP_WINDUP";
           e.aiTimer = 0.20;
           e.vx = 0;
@@ -1484,7 +1537,7 @@ function stepEnemies(scr) {
           e.vx = e.facing * chaseSpd;
           e.x = Math.max(e.minX, Math.min(e.maxX - e.w, e.x + e.vx * DT));
           e.animTimer += DT * 11;
-        } else if (e.biteCooldown <= 0 && sameFloor && absDx <= 195) {
+        } else if (e.biteCooldown <= 0 && sameFloor && absDx <= 195 && hasLineOfSight) {
           // Leap across small chasm gap toward hero
           e.aiState = "LEAP_WINDUP";
           e.aiTimer = 0.16;
