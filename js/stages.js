@@ -98,7 +98,7 @@ function sanitizeSnowChains(chains, maxGrade = 0.44, minY = 230, maxY = 562) {
   });
 }
 
-// Keeps a clear buffer around player spawn so enemies do not immediately snipe on entry
+// Keeps a clear buffer around player spawn so enemies do not immediately snipe/leap on entry
 function enforceStage002SafeSpawn(scr, safeRadiusX = 185, safeBandY = 110) {
   if (!scr || !scr.spawn || !Array.isArray(scr.enemies) || scr.enemies.length === 0) {
     return scr;
@@ -121,6 +121,9 @@ function enforceStage002SafeSpawn(scr, safeRadiusX = 185, safeBandY = 110) {
       const shiftedX = Math.round(minAllowedCx - e.w * 0.5);
       if (shiftedX >= minX && shiftedX + e.w <= maxX) {
         e.x = shiftedX;
+        if (e.kind === "wolf" || e.kind === "alpha_wolf") {
+          e.minX = Math.max(e.minX, shiftedX);
+        }
         const surfY = getSnowSurfaceY(scr.slopes, e.x + e.w * 0.5);
         if (surfY !== null) e.y = Math.round(surfY) - e.h;
         return true;
@@ -243,7 +246,7 @@ function isSnowRoomPassable(room) {
 }
 
 function createSnowEnemy(kind, centerX, slopes, minX, maxX, transitions, isBoss = false) {
-  const enemyKind = isBoss ? "giant" : "bowman";
+  const enemyKind = isBoss ? "giant" : (kind || "bowman");
   const surfaceY = getSnowSurfaceY(slopes, centerX) ?? (H - 56);
   if (typeof createEnemyInstance === "function") {
     const e = createEnemyInstance(enemyKind, centerX, Math.round(surfaceY), minX, maxX, transitions, isBoss);
@@ -252,27 +255,29 @@ function createSnowEnemy(kind, centerX, slopes, minX, maxX, transitions, isBoss 
     }
     return e;
   }
-  const w = isBoss ? 84 : 36;
-  const h = isBoss ? 138 : 58;
+  const isWolf = enemyKind === "wolf" || enemyKind === "alpha_wolf";
+  const isAlpha = enemyKind === "alpha_wolf";
+  const w = isBoss ? 84 : (isAlpha ? 52 : (isWolf ? 46 : 36));
+  const h = isBoss ? 138 : (isAlpha ? 38 : (isWolf ? 34 : 58));
   const atkMult = getCompoundAttackMultiplier(transitions);
   return {
     kind: enemyKind,
     isBoss,
-    name: isBoss ? "THE FROST TITAN" : "SNOW CROSSBOWMAN",
+    name: isBoss ? "THE FROST TITAN" : (isAlpha ? "SILVER ALPHA WOLF" : (isWolf ? "FROST WOLF" : "SNOW CROSSBOWMAN")),
     x: Math.round(centerX - w * 0.5),
     y: Math.round(surfaceY) - h,
     w,
     h,
-    vx: isBoss ? 72 : 0,
-    chaseSpeed: isBoss ? 118 : 0,
+    vx: isBoss ? 72 : (isWolf ? -78 : 0),
+    chaseSpeed: isBoss ? 118 : (isAlpha ? 182 : (isWolf ? 168 : 0)),
     minX,
     maxX,
     facing: -1,
-    hp: isBoss ? Math.round(720 * (1 + transitions * 0.03)) : 48,
-    maxHp: isBoss ? Math.round(720 * (1 + transitions * 0.03)) : 48,
-    atk: Math.round((isBoss ? 25 : 10) * atkMult),
-    scoreValue: isBoss ? 5500 : 320,
-    aiState: isBoss ? "CHASE" : "IDLE",
+    hp: isBoss ? Math.round(720 * (1 + transitions * 0.03)) : (isAlpha ? 82 : (isWolf ? 45 : 48)),
+    maxHp: isBoss ? Math.round(720 * (1 + transitions * 0.03)) : (isAlpha ? 82 : (isWolf ? 45 : 48)),
+    atk: Math.round((isBoss ? 25 : (isAlpha ? 20 : (isWolf ? 14 : 16))) * atkMult),
+    scoreValue: isBoss ? 5500 : (isAlpha ? 550 : (isWolf ? 300 : 320)),
+    aiState: isBoss ? "CHASE" : (isWolf ? "PATROL" : "IDLE"),
     aiTimer: 0,
     animTimer: 0,
     hurtTimer: 0,
@@ -334,7 +339,7 @@ function generateStage002Start(runSeed = 0) {
   return scr;
 }
 
-// Stage 002 Procedural Mountain Floors (1..100+) — Book 2 Exclusive Enemy: Crossbowman ("bowman")
+// Stage 002 Procedural Mountain Floors (1..100+) — Frost Wolf, Silver Alpha Wolf & Snow Crossbowman
 function generateStage002Floor(runSeed, stageIndex = 1) {
   const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
   const worldW = W;
@@ -537,6 +542,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     const enemies = [];
     const pickups = [];
     const maxRoomEnemies = Math.min(6, 2 + Math.floor(stageIndex * 0.5));
+    let alphaSpawnedInRoom = false;
 
     for (let sIdx = 0; sIdx < patrolSegments.length; sIdx++) {
       const seg = patrolSegments[sIdx];
@@ -547,9 +553,21 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
       const count = span > 270 && enemies.length + 2 <= maxRoomEnemies ? 2 : 1;
       for (let i = 0; i < count; i++) {
         const cx = Math.round(seg.minX + ((i + 0.5) / count) * span);
-        const enemy = createSnowEnemy("bowman", cx, slopes, seg.minX, seg.maxX, stageIndex, false);
-        enemy.vx = 0;
-        enemy.facing = -1;
+        let pickedKind = typeof pickStage002EnemyKind === "function"
+          ? pickStage002EnemyKind(rng, stageIndex)
+          : "wolf";
+
+        // Cap at 1 Silver Alpha Wolf per room so pack summons stay balanced
+        if (pickedKind === "alpha_wolf") {
+          if (alphaSpawnedInRoom) pickedKind = "wolf";
+          else alphaSpawnedInRoom = true;
+        }
+
+        const enemy = createSnowEnemy(pickedKind, cx, slopes, seg.minX, seg.maxX, stageIndex, false);
+        if (pickedKind === "bowman") {
+          enemy.vx = 0;
+          enemy.facing = -1;
+        }
         enemy.animTimer = rng.next() * 6;
         enemies.push(enemy);
       }
@@ -643,7 +661,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     ladders: [],
     pickups: [{ type: "crown", x: 600, y: 470, w: 28, h: 26, collected: false }],
     enemies: [
-      createSnowEnemy("bowman", 360, slopes, 220, 425, stageIndex, false),
+      createSnowEnemy("wolf", 360, slopes, 220, 425, stageIndex, false),
       createSnowEnemy("bowman", 660, slopes, 500, 820, stageIndex, false)
     ]
   });
