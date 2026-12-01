@@ -771,8 +771,9 @@ function loadWolfSpriteSheet(sources, hasRoar = false) {
   return entry;
 }
 
-// Auto-slices 5-frame horizontal Yeti Hand sprite sheet (char/yeti_hand.png)
-// Aligns all 5 frames by their bottom-most ground crack pixels so the crack stays glued to the snow
+// Auto-slices 5-frame horizontal Yeti Hand sprite sheet (char/yeti_hand.png):
+// - Boosts contrast/opacity of Frame 1's delicate ice cracks so they read clearly on white snow
+// - Aligns all 5 frames by the horizontal crack centerline so the crack stays glued to the ground
 function loadYetiHandSpriteSheet(sources) {
   const entry = {
     img: new Image(),
@@ -794,15 +795,15 @@ function loadYetiHandSpriteSheet(sources) {
       const imgData = octx.getImageData(0, 0, w, h);
       const d = imgData.data;
 
-      // Key out white backdrop while preserving delicate blue-grey ice crack lines in Frame 1
+      // Key out pure white backdrop while preserving faint ice crack pixels
       for (let i = 0; i < d.length; i += 4) {
         if (d[i + 3] === 0) continue;
         const r = d[i], g = d[i + 1], b = d[i + 2];
         const distFromWhite = Math.hypot(255 - r, 255 - g, 255 - b);
-        if (distFromWhite < 14) {
+        if (distFromWhite < 10) {
           d[i + 3] = 0;
-        } else if (distFromWhite < 44) {
-          d[i + 3] = Math.round(((distFromWhite - 14) / 30) * 255);
+        } else if (distFromWhite < 38) {
+          d[i + 3] = Math.round(((distFromWhite - 10) / 28) * 255);
         }
       }
       octx.putImageData(imgData, 0, 0);
@@ -810,7 +811,7 @@ function loadYetiHandSpriteSheet(sources) {
       const colHasInk = new Uint8Array(w);
       for (let x = 0; x < w; x++) {
         for (let y = 0; y < h; y++) {
-          if (d[(y * w + x) * 4 + 3] > 22) {
+          if (d[(y * w + x) * 4 + 3] > 18) {
             colHasInk[x] = 1;
             break;
           }
@@ -853,30 +854,78 @@ function loadYetiHandSpriteSheet(sources) {
         }
       }
 
-      // Find exact top & bottom ink bounds per frame so every frame's crack bottom aligns to the exact same row
-      const frameBounds = sliceRanges.map(([x0, x1]) => {
+      // Enhance Frame 1 (idle ice crack) contrast so pale blue-grey fracture lines stand out on bright snow
+      if (sliceRanges.length > 0) {
+        const [fx0, fx1] = sliceRanges[0];
+        const f0Data = octx.getImageData(fx0, 0, fx1 - fx0 + 1, h);
+        const fd = f0Data.data;
+        for (let i = 0; i < fd.length; i += 4) {
+          const a = fd[i + 3];
+          if (a === 0) continue;
+          // Deepen pale ice-crack lines into crisp cool slate while keeping soft outer feathering
+          fd[i]     = Math.max(28, Math.round(fd[i] * 0.56));
+          fd[i + 1] = Math.max(38, Math.round(fd[i + 1] * 0.62));
+          fd[i + 2] = Math.max(54, Math.round(fd[i + 2] * 0.72));
+          fd[i + 3] = Math.min(255, Math.round(a * 1.85));
+        }
+        octx.putImageData(f0Data, fx0, 0);
+      }
+
+      // Refresh pixel buffer after Frame 1 contrast boost and locate each frame's horizontal crack horizon
+      const updatedData = octx.getImageData(0, 0, w, h).data;
+      const frameMeta = sliceRanges.map(([x0, x1]) => {
         let minY = h, maxY = 0;
         for (let y = 0; y < h; y++) {
           for (let x = x0; x <= x1; x++) {
-            if (d[(y * w + x) * 4 + 3] > 22) {
+            if (updatedData[(y * w + x) * 4 + 3] > 20) {
               if (y < minY) minY = y;
               if (y > maxY) maxY = y;
             }
           }
         }
         if (maxY < minY) { minY = 0; maxY = h - 1; }
-        return { x0, x1, minY, maxY, hSpan: maxY - minY + 1 };
+
+        // Widest horizontal row in the lower half of the sprite = the ground crack horizon
+        const searchStartY = Math.floor(minY + (maxY - minY) * 0.45);
+        let crackHorizonY = Math.round((minY + maxY) * 0.5);
+        let widestSpan = -1;
+        for (let y = searchStartY; y <= maxY; y++) {
+          let rowMinX = x1 + 1, rowMaxX = x0 - 1;
+          for (let x = x0; x <= x1; x++) {
+            if (updatedData[(y * w + x) * 4 + 3] > 28) {
+              if (x < rowMinX) rowMinX = x;
+              if (x > rowMaxX) rowMaxX = x;
+            }
+          }
+          const span = rowMaxX - rowMinX;
+          if (span > widestSpan) {
+            widestSpan = span;
+            crackHorizonY = y;
+          }
+        }
+
+        return {
+          x0,
+          x1,
+          minY,
+          maxY,
+          aboveCrack: Math.max(1, crackHorizonY - minY),
+          belowCrack: Math.max(1, maxY - crackHorizonY)
+        };
       });
 
-      const maxAboveGround = Math.max(...frameBounds.map(b => b.hSpan), 16);
+      const maxAboveCrack = Math.max(...frameMeta.map(m => m.aboveCrack), 12);
+      const maxBelowCrack = Math.max(...frameMeta.map(m => m.belowCrack), 6);
+      const unifiedH = maxAboveCrack + maxBelowCrack + 1;
 
-      const canvases = frameBounds.map(({ x0, x1, minY, maxY, hSpan }) => {
+      const canvases = frameMeta.map(({ x0, x1, minY, maxY, aboveCrack }) => {
         const sw = Math.max(1, x1 - x0 + 1);
+        const sh = Math.max(1, maxY - minY + 1);
         const c = document.createElement("canvas");
         c.width = sw;
-        c.height = maxAboveGround;
-        const dstY = maxAboveGround - hSpan;
-        c.getContext("2d").drawImage(off, x0, minY, sw, hSpan, 0, dstY, sw, hSpan);
+        c.height = unifiedH;
+        const dstY = maxAboveCrack - aboveCrack;
+        c.getContext("2d").drawImage(off, x0, minY, sw, sh, 0, dstY, sw, sh);
         return c;
       });
 
