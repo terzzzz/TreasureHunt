@@ -255,6 +255,40 @@ function createSnowEnemy(kind, centerX, slopes, minX, maxX, transitions, isBoss 
     }
     return e;
   }
+  if (enemyKind === "yeti_hand") {
+    const w = 34;
+    const h = 42;
+    return {
+      kind: "yeti_hand",
+      isBoss: false,
+      name: "YETI HAND",
+      x: Math.round(centerX - w * 0.5),
+      y: Math.round(surfaceY) - h,
+      w,
+      h,
+      vx: 0,
+      vy: 0,
+      triggerRangeX: 58,
+      triggerRangeY: 56,
+      strikeReach: 44,
+      windupSec: 2.2,
+      hasStruck: false,
+      strikeFlashTimer: 0,
+      alerted: false,
+      minX,
+      maxX,
+      facing: 1,
+      hp: 35,
+      maxHp: 35,
+      atk: 5,
+      scoreValue: 200,
+      aiState: "IDLE",
+      aiTimer: 0,
+      animTimer: 0,
+      hurtTimer: 0,
+      alive: true
+    };
+  }
   const isWolf = enemyKind === "wolf" || enemyKind === "alpha_wolf";
   const isAlpha = enemyKind === "alpha_wolf";
   const w = isBoss ? 84 : (isAlpha ? 52 : (isWolf ? 46 : 36));
@@ -339,7 +373,7 @@ function generateStage002Start(runSeed = 0) {
   return scr;
 }
 
-// Stage 002 Procedural Mountain Floors (1..100+) — Frost Wolf, Silver Alpha Wolf & Snow Crossbowman
+// Stage 002 Procedural Mountain Floors (1..100+) — Frost Wolf, Silver Alpha Wolf, Snow Crossbowman & Yeti Hand
 function generateStage002Floor(runSeed, stageIndex = 1) {
   const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
   const worldW = W;
@@ -543,6 +577,28 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     const pickups = [];
     const maxRoomEnemies = Math.min(6, 2 + Math.floor(stageIndex * 0.5));
     let alphaSpawnedInRoom = false;
+    let yetiHandCountInRoom = 0;
+
+    const findFlatSnowX = (segMin, segMax, preferredX) => {
+      const lo = segMin + 18;
+      const hi = segMax - 18;
+      if (lo > hi) return null;
+      const isFlatAt = (px) => {
+        for (const sl of slopes) {
+          if (px >= sl.x1 + 14 && px <= sl.x2 - 14 && sl.x2 > sl.x1) {
+            const grade = Math.abs(sl.y2 - sl.y1) / (sl.x2 - sl.x1);
+            if (grade <= 0.22) return true;
+          }
+        }
+        return false;
+      };
+      if (isFlatAt(preferredX)) return preferredX;
+      for (let offset = 16; offset <= (hi - lo); offset += 16) {
+        if (preferredX + offset <= hi && isFlatAt(preferredX + offset)) return preferredX + offset;
+        if (preferredX - offset >= lo && isFlatAt(preferredX - offset)) return preferredX - offset;
+      }
+      return null;
+    };
 
     for (let sIdx = 0; sIdx < patrolSegments.length; sIdx++) {
       const seg = patrolSegments[sIdx];
@@ -552,7 +608,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
 
       const count = span > 270 && enemies.length + 2 <= maxRoomEnemies ? 2 : 1;
       for (let i = 0; i < count; i++) {
-        const cx = Math.round(seg.minX + ((i + 0.5) / count) * span);
+        let cx = Math.round(seg.minX + ((i + 0.5) / count) * span);
         let pickedKind = typeof pickStage002EnemyKind === "function"
           ? pickStage002EnemyKind(rng, stageIndex)
           : "wolf";
@@ -563,10 +619,21 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
           else alphaSpawnedInRoom = true;
         }
 
+        // Yeti Hand requires flat/gentle snow away from chasm lips (max 2 per room)
+        if (pickedKind === "yeti_hand") {
+          const flatX = yetiHandCountInRoom < 2 ? findFlatSnowX(seg.minX, seg.maxX, cx) : null;
+          if (flatX !== null) {
+            cx = flatX;
+            yetiHandCountInRoom++;
+          } else {
+            pickedKind = "wolf";
+          }
+        }
+
         const enemy = createSnowEnemy(pickedKind, cx, slopes, seg.minX, seg.maxX, stageIndex, false);
-        if (pickedKind === "bowman") {
+        if (pickedKind === "bowman" || pickedKind === "yeti_hand") {
           enemy.vx = 0;
-          enemy.facing = -1;
+          enemy.facing = pickedKind === "yeti_hand" ? 1 : -1;
         }
         enemy.animTimer = rng.next() * 6;
         enemies.push(enemy);
