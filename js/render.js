@@ -483,6 +483,106 @@ function drawBowmanHpBar(e) {
   ctx.fillRect(e.x, e.y - 10, e.w * Math.max(0, e.hp / Math.max(1, e.maxHp)), 4);
 }
 
+function drawChickenPickup(p, bob) {
+  const spr = typeof EXTRA_SPRITES !== "undefined" ? EXTRA_SPRITES.chicken : null;
+  if (spr && spr.loaded) {
+    if (!spr.canvas && !spr._cleanFailed) {
+      try {
+        const w = spr.naturalWidth || spr.width;
+        const h = spr.naturalHeight || spr.height;
+        if (w > 0 && h > 0) {
+          const off = document.createElement("canvas");
+          off.width = w;
+          off.height = h;
+          const octx = off.getContext("2d");
+          octx.drawImage(spr, 0, 0, w, h);
+
+          const imgData = octx.getImageData(0, 0, w, h);
+          const d = imgData.data;
+          const visited = new Uint8Array(w * h);
+          const stack = [];
+          const isNearWhite = (idx) => {
+            const p4 = idx * 4;
+            return d[p4] >= 230 && d[p4 + 1] >= 230 && d[p4 + 2] >= 230;
+          };
+
+          for (let x = 0; x < w; x++) {
+            stack.push(x, (h - 1) * w + x);
+          }
+          for (let y = 1; y < h - 1; y++) {
+            stack.push(y * w, y * w + (w - 1));
+          }
+
+          while (stack.length > 0) {
+            const idx = stack.pop();
+            if (visited[idx]) continue;
+            visited[idx] = 1;
+            if (!isNearWhite(idx)) continue;
+
+            d[idx * 4 + 3] = 0;
+            const x = idx % w;
+            const y = (idx - x) / w;
+            if (x > 0 && !visited[idx - 1]) stack.push(idx - 1);
+            if (x < w - 1 && !visited[idx + 1]) stack.push(idx + 1);
+            if (y > 0 && !visited[idx - w]) stack.push(idx - w);
+            if (y < h - 1 && !visited[idx + w]) stack.push(idx + w);
+          }
+
+          let minX = w, minY = h, maxX = -1, maxY = -1;
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              if (d[(y * w + x) * 4 + 3] > 0) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+
+          octx.putImageData(imgData, 0, 0);
+          if (maxX >= minX && maxY >= minY) {
+            const cw = maxX - minX + 1;
+            const ch = maxY - minY + 1;
+            const trimmed = document.createElement("canvas");
+            trimmed.width = cw;
+            trimmed.height = ch;
+            trimmed.getContext("2d").drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
+            spr.canvas = trimmed;
+          } else {
+            spr.canvas = off;
+          }
+        }
+      } catch (_) {
+        spr._cleanFailed = true;
+      }
+    }
+
+    const src = spr.canvas || spr;
+    const sw = src.naturalWidth || src.width || p.w;
+    const sh = src.naturalHeight || src.height || p.h;
+    const drawW = Math.max(p.w, 36);
+    const drawH = Math.round(drawW * (sh / Math.max(1, sw)));
+    const drawX = Math.round(p.x + (p.w - drawW) * 0.5);
+    const drawY = Math.round(p.y + p.h - drawH + bob);
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(src, drawX, drawY, drawW, drawH);
+    ctx.imageSmoothingEnabled = true;
+  } else {
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(p.x + 17, p.y + 22 + bob, 16, 5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "#d97706";
+    ctx.beginPath();
+    ctx.ellipse(p.x + 15, p.y + 15 + bob, 11, 7, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
 function drawScreenEntities(scr) {
   const renderer = getActiveStageRenderer(scr);
   const isDarkDungeon = renderer && typeof renderer.isDarkDungeon === "function"
@@ -497,8 +597,13 @@ function drawScreenEntities(scr) {
     if (p.collected) continue;
     const bob = Math.sin(game.elapsedTime * 5) * 3;
 
-  if (p.type === "crown" || p.type === "coin") {
+    if (p.type === "crown" || p.type === "coin") {
       drawShinyCoinPickup(p, bob);
+      continue;
+    }
+
+    if (p.type === "chicken") {
+      drawChickenPickup(p, bob);
       continue;
     }
 
@@ -507,22 +612,7 @@ function drawScreenEntities(scr) {
       continue;
     }
 
-    if (p.type === "chicken") {
-      if (EXTRA_SPRITES.chicken.loaded) {
-        ctx.drawImage(EXTRA_SPRITES.chicken, p.x, p.y + bob, p.w, p.h);
-      } else {
-        ctx.strokeStyle = "#1e293b";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(p.x + 17, p.y + 22 + bob, 16, 5, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = "#d97706";
-        ctx.beginPath();
-        ctx.ellipse(p.x + 15, p.y + 15 + bob, 11, 7, -0.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-    } else if (p.type === "hat") {
+    if (p.type === "hat") {
       if (EXTRA_SPRITES.hat.loaded) {
         const src = EXTRA_SPRITES.hat.canvas || EXTRA_SPRITES.hat.img;
         ctx.imageSmoothingEnabled = false;
@@ -586,7 +676,6 @@ function drawScreenEntities(scr) {
     }
   }
 }
-
 // ============================================================================
 // SHARED ENEMY & HERO RENDERERS
 // ============================================================================
