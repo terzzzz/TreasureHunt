@@ -497,14 +497,17 @@ function drawScreenEntities(scr) {
     if (p.collected) continue;
     const bob = Math.sin(game.elapsedTime * 5) * 3;
 
+  if (p.type === "crown" || p.type === "coin") {
+      drawShinyCoinPickup(p, bob);
+      continue;
+    }
+
     // Allow active stage renderer (e.g. render002.js) to draw stage-exclusive items first
     if (renderer && typeof renderer.drawPickup === "function" && renderer.drawPickup(p, bob, isDarkDungeon)) {
       continue;
     }
 
-    if (p.type === "crown") {
-      drawShinyCoinPickup(p, bob);
-    } else if (p.type === "chicken") {
+    if (p.type === "chicken") {
       if (EXTRA_SPRITES.chicken.loaded) {
         ctx.drawImage(EXTRA_SPRITES.chicken, p.x, p.y + bob, p.w, p.h);
       } else {
@@ -626,7 +629,7 @@ function drawBowmanFallbackEnemy(e) {
 function drawAlienEnemy(e, isDarkDungeon = false) {
   ctx.save();
   ctx.translate(e.x + e.w / 2, e.y + e.h);
-  ctx.scale(-e.facing, 1);
+  ctx.scale(e.facing, 1);
 
   if (EXTRA_SPRITES.alien.loaded) {
     const src = EXTRA_SPRITES.alien.canvas || EXTRA_SPRITES.alien.img;
