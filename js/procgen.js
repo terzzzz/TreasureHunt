@@ -31,8 +31,8 @@ function pickStage002EnemyKind(rng = Math.random, stageIndex = 1) {
     : (rng && typeof rng.next === "function" ? () => rng.next() : Math.random);
 
   const alphaChance = Math.min(0.24, 0.12 + stageIndex * 0.01);
-  const yetiHandChance = 0.26;
-  const wolfChance = 0.30;
+  const yetiHandChance = 0.34;
+  const wolfChance = 0.24;
   const roll = rand();
   if (roll < alphaChance) return "alpha_wolf";
   if (roll < alphaChance + yetiHandChance) return "yeti_hand";
@@ -153,7 +153,7 @@ function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0,
     };
   }
 
-  if (kind === "wolf") {
+if (kind === "wolf") {
     const w = 50;
     const h = 34;
     const hp = Math.round(30 * scale);
@@ -165,12 +165,12 @@ function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0,
       y: floorY - h,
       w,
       h,
-      vx: -74 * Math.min(1.4, scale),
+      vx: -22.2 * Math.min(1.4, scale),
       vy: 0,
       grounded: true,
-      chaseSpeed: 158 * Math.min(1.4, scale),
-      jumpVx: 245 * Math.min(1.25, scale),
-      jumpVy: -355,
+      chaseSpeed: 47.4 * Math.min(1.4, scale),
+      jumpVx: 73.5 * Math.min(1.25, scale),
+      jumpVy: -310,
       biteCooldown: 0,
       biteCooldownTime: 1.35,
       struckThisLeap: false,
@@ -182,7 +182,7 @@ function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0,
       facing: -1,
       hp,
       maxHp: hp,
-      atk: Math.round(14 * atkMult),
+      atk: Math.max(1, Math.round(14 * 0.4 * atkMult)),
       scoreValue: 240,
       aiState: "PATROL",
       aiTimer: 0,
@@ -204,12 +204,12 @@ function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0,
       y: floorY - h,
       w,
       h,
-      vx: -66 * Math.min(1.35, scale),
+      vx: -19.8 * Math.min(1.35, scale),
       vy: 0,
       grounded: true,
-      chaseSpeed: 148 * Math.min(1.35, scale),
-      jumpVx: 255 * Math.min(1.25, scale),
-      jumpVy: -365,
+      chaseSpeed: 44.4 * Math.min(1.35, scale),
+      jumpVx: 76.5 * Math.min(1.25, scale),
+      jumpVy: -320,
       biteCooldown: 0,
       biteCooldownTime: 1.45,
       roarChance: 0.20,
@@ -226,7 +226,7 @@ function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0,
       facing: -1,
       hp,
       maxHp: hp,
-      atk: Math.round(18 * atkMult),
+      atk: Math.max(1, Math.round(18 * 0.4 * atkMult)),
       scoreValue: 520,
       aiState: "PATROL",
       aiTimer: 0,
