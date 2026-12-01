@@ -771,8 +771,8 @@ function loadWolfSpriteSheet(sources, hasRoar = false) {
   return entry;
 }
 
-// Auto-slices 5-frame horizontal Yeti Hand sprite sheet (char/yeti_hand.png):
-// [0: idle crack, 1: emerge1, 2: emerge2, 3: reach, 4: strike/grab]
+// Auto-slices 5-frame horizontal Yeti Hand sprite sheet (char/yeti_hand.png)
+// Aligns all 5 frames by their bottom-most ground crack pixels so the crack stays glued to the snow
 function loadYetiHandSpriteSheet(sources) {
   const entry = {
     img: new Image(),
@@ -807,24 +807,16 @@ function loadYetiHandSpriteSheet(sources) {
       }
       octx.putImageData(imgData, 0, 0);
 
-      let globalMinY = h, globalMaxY = 0;
       const colHasInk = new Uint8Array(w);
       for (let x = 0; x < w; x++) {
         for (let y = 0; y < h; y++) {
           if (d[(y * w + x) * 4 + 3] > 22) {
             colHasInk[x] = 1;
-            if (y < globalMinY) globalMinY = y;
-            if (y > globalMaxY) globalMaxY = y;
+            break;
           }
         }
       }
 
-      if (globalMaxY <= globalMinY) return;
-      globalMinY = Math.max(0, globalMinY - 2);
-      globalMaxY = Math.min(h - 1, globalMaxY + 2);
-      const sharedH = globalMaxY - globalMinY + 1;
-
-      // Group columns into horizontal frame segments (bridging small gaps between crack tips)
       const rawSegs = [];
       let segStart = -1;
       for (let x = 0; x < w; x++) {
@@ -861,12 +853,30 @@ function loadYetiHandSpriteSheet(sources) {
         }
       }
 
-      const canvases = sliceRanges.map(([x0, x1]) => {
+      // Find exact top & bottom ink bounds per frame so every frame's crack bottom aligns to the exact same row
+      const frameBounds = sliceRanges.map(([x0, x1]) => {
+        let minY = h, maxY = 0;
+        for (let y = 0; y < h; y++) {
+          for (let x = x0; x <= x1; x++) {
+            if (d[(y * w + x) * 4 + 3] > 22) {
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        if (maxY < minY) { minY = 0; maxY = h - 1; }
+        return { x0, x1, minY, maxY, hSpan: maxY - minY + 1 };
+      });
+
+      const maxAboveGround = Math.max(...frameBounds.map(b => b.hSpan), 16);
+
+      const canvases = frameBounds.map(({ x0, x1, minY, maxY, hSpan }) => {
         const sw = Math.max(1, x1 - x0 + 1);
         const c = document.createElement("canvas");
         c.width = sw;
-        c.height = sharedH;
-        c.getContext("2d").drawImage(off, x0, globalMinY, sw, sharedH, 0, 0, sw, sharedH);
+        c.height = maxAboveGround;
+        const dstY = maxAboveGround - hSpan;
+        c.getContext("2d").drawImage(off, x0, minY, sw, hSpan, 0, dstY, sw, hSpan);
         return c;
       });
 
