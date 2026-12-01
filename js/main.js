@@ -19,7 +19,15 @@ function loadScreenObject(scr) {
   game.bullets.length = 0;
   game.bones.length = 0;
   game.missiles.length = 0;
+  if (Array.isArray(game.enemyProjectiles)) game.enemyProjectiles.length = 0;
+  if (Array.isArray(game.shockwaves)) game.shockwaves.length = 0;
   game.particles.length = 0;
+
+  if (typeof isSnowStageActive === "function" && isSnowStageActive(scr) && typeof SNOW_SYSTEM !== "undefined") {
+    if (!Array.isArray(SNOW_SYSTEM.layer1) || SNOW_SYSTEM.layer1.length === 0) {
+      SNOW_SYSTEM.init(game.worldW, game.worldH);
+    }
+  }
 
   const zoom = getActiveCamZoom();
   const viewW = W / zoom;
