@@ -25,6 +25,17 @@ const BOWMAN_SIGHT_RANGE = 350;
 const BOWMAN_ARROW_SPEED = 110;
 const BOWMAN_RELOAD_SEC = 4.5;
 
+// Frost Wolf & Silver Alpha Wolf Tuning (Stage 002)
+const WOLF_SIGHT_RANGE = 320;
+const WOLF_PATROL_SPEED = 78;
+const WOLF_CHASE_SPEED = 168;
+const ALPHA_WOLF_CHASE_SPEED = 182;
+const WOLF_LEAP_VX = 255;
+const WOLF_LEAP_VY = -345;
+const ALPHA_WOLF_HOWL_CHANCE = 0.20;
+const ALPHA_WOLF_HOWL_COOLDOWN = 7.0;
+const ALPHA_WOLF_SUMMON_COUNT = 2;
+
 // Super Cannon (頂帽大炮) Tuning
 const CANNON_ROUNDS_PER_ROOM = 2;                        // Limited to 2 rounds per room
 const CANNON_DAMAGE = 200;                               // 200 AoE damage
@@ -1063,41 +1074,120 @@ function hasGiantLineOfSight(scr, g) {
   return true;
 }
 
-function snapEnemyToGround(scr, e) {
-  if (e.fallingIntoChasm) return;
-  const footX = e.x + e.w * 0.5;
+function getSupportingFloorYAt(scr, footX, footY, tolerance = 28) {
+  let bestY = null;
 
   if (Array.isArray(scr.slopes) && scr.slopes.length > 0) {
     const slY = sampleSlopeFloorY(scr, footX);
-    if (slY !== null) {
-      e.y = slY - e.h;
-      return;
+    if (slY !== null && Math.abs(slY - footY) <= tolerance + 8) {
+      bestY = slY;
     }
-    // No slope under foot -> enemy was knocked off ledge into a bottomless chasm!
-    e.fallingIntoChasm = true;
-    e.vy = 80;
+  }
+
+  for (const s of (scr.solids || [])) {
+    if (s.y <= 32) continue;
+    if (s.w > 36 && footX >= s.x && footX <= s.x + s.w) {
+      if (s.y >= footY - tolerance && s.y <= footY + tolerance) {
+        if (bestY === null || s.y < bestY) bestY = s.y;
+      }
+    }
+  }
+
+  for (const p of (scr.oneWay || [])) {
+    if (footX >= p.x && footX <= p.x + p.w) {
+      if (p.y >= footY - tolerance && p.y <= footY + tolerance) {
+        if (bestY === null || p.y < bestY) bestY = p.y;
+      }
+    }
+  }
+
+  return bestY;
+}
+
+function snapEnemyToGround(scr, e) {
+  if (e.fallingIntoChasm) return;
+  const footX = e.x + e.w * 0.5;
+  const footY = e.y + e.h;
+
+  const bestFloorY = getSupportingFloorYAt(scr, footX, footY, 28);
+  if (bestFloorY !== null) {
+    e.y = bestFloorY - e.h;
     return;
   }
 
-  let bestFloorY = null;
-  for (const s of scr.solids) {
-    if (s.w > 36 && footX >= s.x && footX <= s.x + s.w) {
-      if (s.y >= e.y + e.h - 24 && s.y <= e.y + e.h + 24) {
-        if (bestFloorY === null || s.y < bestFloorY) bestFloorY = s.y;
-      }
-    }
+  // On Stage 002, no slope/solid/oneWay under foot means enemy went off a ledge into a chasm
+  if (isSnowStageActive(scr)) {
+    e.fallingIntoChasm = true;
+    e.vy = 80;
   }
-  if (bestFloorY === null) {
-    for (const p of (scr.oneWay || [])) {
-      if (footX >= p.x && footX <= p.x + p.w) {
-        if (p.y >= e.y + e.h - 20 && p.y <= e.y + e.h + 20) {
-          if (bestFloorY === null || p.y < bestFloorY) bestFloorY = p.y;
-        }
-      }
+}
+
+function summonAlphaWolfPack(alpha, scr) {
+  const existingWolves = (scr.enemies || []).filter(
+    e => e.alive && (e.kind === "wolf" || e.kind === "alpha_wolf")
+  ).length;
+  if (existingWolves >= 6) return;
+
+  const count = Math.min(alpha.summonCount || ALPHA_WOLF_SUMMON_COUNT, 6 - existingWolves);
+  const footY = alpha.y + alpha.h;
+  const centerX = alpha.x + alpha.w * 0.5;
+  const offsets = [-64, 64, -104, 104];
+  let spawned = 0;
+
+  for (let i = 0; i < offsets.length && spawned < count; i++) {
+    const sx = Math.max(alpha.minX + 20, Math.min(alpha.maxX - 20, centerX + offsets[i]));
+    const floorY = getSupportingFloorYAt(scr, sx, footY, 36);
+    if (floorY === null) continue;
+
+    let pup;
+    if (typeof createEnemyInstance === "function") {
+      pup = createEnemyInstance("wolf", sx, floorY, alpha.minX, alpha.maxX, game.transitions || 0, false);
+    } else {
+      const mult = typeof getCompoundAttackMultiplier === "function"
+        ? getCompoundAttackMultiplier(game.transitions || 0)
+        : 1;
+      pup = {
+        kind: "wolf",
+        x: Math.round(sx - 23),
+        y: Math.round(floorY - 34),
+        w: 46,
+        h: 34,
+        vx: (alpha.facing || -1) * WOLF_CHASE_SPEED,
+        vy: 0,
+        minX: alpha.minX,
+        maxX: alpha.maxX,
+        hp: 45,
+        maxHp: 45,
+        atk: Math.round(14 * mult),
+        scoreValue: 300,
+        visionRange: WOLF_SIGHT_RANGE,
+        chaseSpeed: WOLF_CHASE_SPEED,
+        jumpVx: WOLF_LEAP_VX,
+        jumpVy: WOLF_LEAP_VY,
+        biteCooldown: 0.4,
+        biteCooldownTime: 1.35,
+        facing: alpha.facing || -1,
+        alive: true,
+        hurtTimer: 0,
+        animTimer: 0,
+        aiState: "CHASE",
+        aiTimer: 0,
+        alerted: true,
+        seenByPlayer: true,
+        aggroTimer: 6.0
+      };
     }
-  }
-  if (bestFloorY !== null) {
-    e.y = bestFloorY - e.h;
+
+    pup.facing = alpha.facing || -1;
+    pup.vx = pup.facing * Math.abs(pup.chaseSpeed || WOLF_CHASE_SPEED);
+    pup.alerted = true;
+    pup.seenByPlayer = true;
+    pup.aggroTimer = 6.0;
+    pup.aiState = "CHASE";
+    scr.enemies.push(pup);
+
+    spawnParticles(sx, floorY - 16, "#e0f2fe", 12, 150);
+    spawned++;
   }
 }
 
@@ -1118,7 +1208,12 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     enemy.alive = false;
     enemy.stunTimer = 0;
     enemy.aiState = "DEAD";
-    game.score += enemy.scoreValue || (enemy.kind === "giant" ? 800 : (enemy.kind === "bowman" ? 320 : 250));
+    game.score += enemy.scoreValue || (
+      enemy.kind === "giant" ? 800 :
+      enemy.kind === "alpha_wolf" ? 550 :
+      enemy.kind === "wolf" ? 300 :
+      enemy.kind === "bowman" ? 320 : 250
+    );
 
     if (enemy.kind === "alien" && game.activeScreen && Array.isArray(game.activeScreen.pickups)) {
       game.activeScreen.pickups.push({
@@ -1173,6 +1268,12 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
   } else if (enemy.kind === "bowman") {
     enemy.alerted = true;
     enemy.facing = (hero.x + hero.w * 0.5) < (enemy.x + enemy.w * 0.5) ? -1 : 1;
+  } else if (enemy.kind === "wolf" || enemy.kind === "alpha_wolf") {
+    enemy.alerted = true;
+    enemy.aggroTimer = 6.0;
+    if (enemy.aiState !== "LEAP") {
+      enemy.facing = (hero.x + hero.w * 0.5) < (enemy.x + enemy.w * 0.5) ? -1 : 1;
+    }
   }
 }
 
@@ -1214,14 +1315,210 @@ function stepEnemies(scr) {
       e.stunTimer = Math.max(0, e.stunTimer - DT);
       snapEnemyToGround(scr, e);
       if (e.stunTimer === 0 && e.aiState === "STUN") {
-        if (e.kind === "giant") e.aiState = e.alerted ? "CHASE" : "PATROL";
-        else if (e.kind === "bowman" || e.kind === "alien") e.aiState = "IDLE";
-        else e.aiState = "PATROL";
+        if (e.kind === "giant" || e.kind === "wolf" || e.kind === "alpha_wolf") {
+          e.aiState = e.alerted ? "CHASE" : "PATROL";
+        } else if (e.kind === "bowman" || e.kind === "alien") {
+          e.aiState = "IDLE";
+        } else {
+          e.aiState = "PATROL";
+        }
       }
       continue;
     }
 
     const playerSawEnemy = hasPlayerSeenEnemy(e);
+
+    if (e.kind === "wolf" || e.kind === "alpha_wolf") {
+      if (e.biteCooldown > 0) e.biteCooldown = Math.max(0, e.biteCooldown - DT);
+      if (e.roarCooldown > 0) e.roarCooldown = Math.max(0, e.roarCooldown - DT);
+      if (e.aggroTimer > 0) e.aggroTimer = Math.max(0, e.aggroTimer - DT);
+
+      const ex = e.x + e.w * 0.5;
+      const ey = e.y + e.h * 0.5;
+      const hx = hero.x + hero.w * 0.5;
+      const hy = hero.y + hero.h * 0.5;
+      const dx = hx - ex;
+      const absDx = Math.abs(dx);
+      const absDy = Math.abs((hero.y + hero.h) - (e.y + e.h));
+      const sameFloor = absDy <= 115;
+      const sightRange = e.visionRange || WOLF_SIGHT_RANGE;
+
+      // Active mid-air pounce / leap state
+      if (e.aiState === "LEAP") {
+        e.animTimer += DT * 10;
+        const prevBottom = e.y + e.h;
+        e.x = Math.max(24, Math.min(game.worldW - 24 - e.w, e.x + (e.vx || 0) * DT));
+        e.vy = Math.min((e.vy || 0) + 1220 * DT, 760);
+        e.y += e.vy * DT;
+
+        if (!e.struckThisLeap && rectsOverlap(hero, e)) {
+          e.struckThisLeap = true;
+          damageHero(e.atk || Math.round((e.kind === "alpha_wolf" ? 20 : 14) * atkMult), e.facing || 1);
+        }
+
+        const curBottom = e.y + e.h;
+        const landY = e.vy >= 0 ? getSupportingFloorYAt(scr, e.x + e.w * 0.5, curBottom, 18) : null;
+        if (landY !== null && prevBottom <= landY + 14 && curBottom >= landY) {
+          e.y = landY - e.h;
+          e.vy = 0;
+          e.vx *= 0.25;
+          e.aiState = "RECOVER";
+          e.aiTimer = 0.26;
+          e.biteCooldown = e.biteCooldownTime || 1.35;
+          spawnParticles(e.x + e.w * 0.5, landY - 2, "#f8fafc", 5, 85);
+        } else if (e.y > game.worldH + 36) {
+          e.alive = false;
+          game.score += e.scoreValue || 300;
+          SFX.beep(130, 0.24, "sawtooth", 0.09, 48);
+        }
+        continue;
+      }
+
+      if (e.aiState === "ROAR") {
+        e.vx = 0;
+        e.aiTimer -= DT;
+        if (!e._howlTriggered && e.aiTimer <= (e.roarWindupSec || 0.85) * 0.65) {
+          e._howlTriggered = true;
+          if (typeof SFX !== "undefined" && typeof SFX.playWolfHowl === "function") {
+            SFX.playWolfHowl();
+          } else {
+            SFX.beep(260, 0.28, "sawtooth", 0.11, 520);
+          }
+          summonAlphaWolfPack(e, scr);
+        }
+        snapEnemyToGround(scr, e);
+        if (e.aiTimer <= 0) {
+          e.aiState = "CHASE";
+          e._howlTriggered = false;
+        }
+        continue;
+      }
+
+      if (e.aiState === "LEAP_WINDUP") {
+        e.vx = 0;
+        e.aiTimer -= DT;
+        snapEnemyToGround(scr, e);
+        if (e.aiTimer <= 0) {
+          e.aiState = "LEAP";
+          e.struckThisLeap = false;
+          e.vx = (e.facing || 1) * (e.jumpVx || WOLF_LEAP_VX);
+          e.vy = e.jumpVy || WOLF_LEAP_VY;
+          SFX.beep(290, 0.11, "sawtooth", 0.08, 430);
+        }
+        continue;
+      }
+
+      if (e.aiState === "RECOVER") {
+        e.vx *= Math.pow(0.02, DT);
+        e.aiTimer -= DT;
+        snapEnemyToGround(scr, e);
+        if (e.aiTimer <= 0) {
+          e.aiState = e.alerted ? "CHASE" : "PATROL";
+        }
+        continue;
+      }
+
+      if (!playerSawEnemy && !e.alerted) {
+        e.aiState = "PATROL";
+        e.animTimer += DT * 7;
+        const patrolSpd = WOLF_PATROL_SPEED;
+        if (Math.abs(e.vx || 0) < 10) e.vx = (e.facing || -1) * patrolSpd;
+        e.facing = e.vx >= 0 ? 1 : -1;
+
+        const nextProbeX = ex + e.facing * (e.w * 0.5 + 12);
+        const hasGround = getSupportingFloorYAt(scr, nextProbeX, e.y + e.h, 34) !== null;
+        if (!hasGround || (e.facing < 0 && e.x <= e.minX) || (e.facing > 0 && e.x + e.w >= e.maxX)) {
+          e.facing *= -1;
+          e.vx = e.facing * patrolSpd;
+        } else {
+          e.x += e.vx * DT;
+        }
+        snapEnemyToGround(scr, e);
+        continue;
+      }
+
+      if (game.state === "PLAY" && sameFloor && absDx <= sightRange) {
+        e.alerted = true;
+        e.aggroTimer = 5.0;
+      } else if (e.aggroTimer <= 0) {
+        e.alerted = false;
+      }
+
+      if (e.alerted && game.state === "PLAY") {
+        e.aiState = "CHASE";
+        e.facing = dx < 0 ? -1 : 1;
+
+        // Silver Alpha Wolf: 20% chance at mid-range to howl & summon 2 Frost Wolves
+        if (
+          e.kind === "alpha_wolf" &&
+          e.roarCooldown <= 0 &&
+          sameFloor &&
+          absDx >= 115 &&
+          absDx <= 310
+        ) {
+          e.roarCooldown = e.roarCooldownTime || ALPHA_WOLF_HOWL_COOLDOWN;
+          if (Math.random() < (e.roarChance || ALPHA_WOLF_HOWL_CHANCE)) {
+            e.aiState = "ROAR";
+            e.aiTimer = e.roarWindupSec || 0.85;
+            e._howlTriggered = false;
+            e.vx = 0;
+            snapEnemyToGround(scr, e);
+            continue;
+          }
+        }
+
+        // Pounce / leap attack when close and bite is ready
+        if (e.biteCooldown <= 0 && sameFloor && absDx <= 165) {
+          e.aiState = "LEAP_WINDUP";
+          e.aiTimer = 0.20;
+          e.vx = 0;
+          snapEnemyToGround(scr, e);
+          continue;
+        }
+
+        const chaseSpd = e.chaseSpeed || (e.kind === "alpha_wolf" ? ALPHA_WOLF_CHASE_SPEED : WOLF_CHASE_SPEED);
+        const nextProbeX = ex + e.facing * (e.w * 0.5 + 14);
+        const hasGround = getSupportingFloorYAt(scr, nextProbeX, e.y + e.h, 36) !== null;
+
+        if (hasGround) {
+          e.vx = e.facing * chaseSpd;
+          e.x = Math.max(e.minX, Math.min(e.maxX - e.w, e.x + e.vx * DT));
+          e.animTimer += DT * 11;
+        } else if (e.biteCooldown <= 0 && sameFloor && absDx <= 195) {
+          // Leap across small chasm gap toward hero
+          e.aiState = "LEAP_WINDUP";
+          e.aiTimer = 0.16;
+          e.vx = 0;
+        } else {
+          e.vx = 0;
+          e.animTimer += DT * 4;
+        }
+
+        snapEnemyToGround(scr, e);
+
+        if (e.biteCooldown <= 0 && rectsOverlap(hero, e)) {
+          e.biteCooldown = e.biteCooldownTime || 1.35;
+          damageHero(e.atk || Math.round((e.kind === "alpha_wolf" ? 20 : 14) * atkMult), e.facing);
+        }
+      } else {
+        e.aiState = "PATROL";
+        e.animTimer += DT * 7;
+        const patrolSpd = WOLF_PATROL_SPEED;
+        if (Math.abs(e.vx || 0) < 10) e.vx = (e.facing || -1) * patrolSpd;
+        e.facing = e.vx >= 0 ? 1 : -1;
+
+        const nextProbeX = ex + e.facing * (e.w * 0.5 + 12);
+        const hasGround = getSupportingFloorYAt(scr, nextProbeX, e.y + e.h, 34) !== null;
+        if (!hasGround || (e.facing < 0 && e.x <= e.minX) || (e.facing > 0 && e.x + e.w >= e.maxX)) {
+          e.facing *= -1;
+          e.vx = e.facing * patrolSpd;
+        } else {
+          e.x += e.vx * DT;
+        }
+        snapEnemyToGround(scr, e);
+      }
+      continue;
+    }
 
     if (e.kind === "bowman") {
       if (e.shootCooldown > 0) e.shootCooldown = Math.max(0, e.shootCooldown - DT);
