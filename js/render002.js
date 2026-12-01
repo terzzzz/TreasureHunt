@@ -79,10 +79,10 @@ function drawBottomlessChasmAbyss(ctx, scr, worldW, worldH) {
 }
 
 function drawStage002Terrain(ctx, scr, worldW, worldH) {
-  const pathSprite = (typeof STAGE_002_PATH2_SPRITE !== "undefined" && STAGE_002_PATH2_SPRITE.loaded)
-    ? STAGE_002_PATH2_SPRITE.canvas
-    : ((typeof STAGE_002_PATH_SPRITE !== "undefined" && STAGE_002_PATH_SPRITE.loaded)
-      ? STAGE_002_PATH_SPRITE.canvas
+  const pathSprite = (typeof STAGE_002_PATH_SPRITE !== "undefined" && STAGE_002_PATH_SPRITE.loaded)
+    ? STAGE_002_PATH_SPRITE.canvas
+    : ((typeof STAGE_002_PATH2_SPRITE !== "undefined" && STAGE_002_PATH2_SPRITE.loaded)
+      ? STAGE_002_PATH2_SPRITE.canvas
       : null);
 
 // 1. Diagonal Snow Slopes & Ground Paths (with Stages/002/path.jpg texture)
