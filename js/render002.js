@@ -1,9 +1,9 @@
 // js/render002.js //
 "use strict";
 
-// Flip to -1 if your wolf / bowman sprite sheets face left in their raw PNGs
-const WOLF_SPRITE_NATIVE_FACING = 1;
-const BOWMAN_SPRITE_NATIVE_FACING = 1;
+// Raw wolf & bowman sprites face left (-1); only wolves mirror-image when facing right (+1)
+const WOLF_SPRITE_NATIVE_FACING = -1;
+const BOWMAN_SPRITE_NATIVE_FACING = -1;
 
 function drawFlippedOrNormal(ctx, drawable, x, y, w, h, flipX) {
   if (!drawable) return;
@@ -366,13 +366,96 @@ function drawBowmanEnemy(ctx, e) {
   }
 }
 
+function drawYetiHandEnemy(ctx, e) {
+  const state = e.aiState || "IDLE";
+  const groundY = Math.round(e.y + e.h);
+  const cx = Math.round(e.x + e.w * 0.5);
+
+  // Subtle snow crack at the ground line
+  ctx.save();
+  ctx.strokeStyle = state === "IDLE" ? "rgba(51, 65, 85, 0.55)" : "#0f172a";
+  ctx.lineWidth = state === "IDLE" ? 2 : 3;
+  ctx.beginPath();
+  ctx.moveTo(cx - 16, groundY - 1);
+  ctx.lineTo(cx - 5, groundY + 2);
+  ctx.lineTo(cx + 6, groundY - 2);
+  ctx.lineTo(cx + 16, groundY - 1);
+  ctx.stroke();
+  ctx.restore();
+
+  // Dormant under the snow until triggered
+  if (state === "IDLE") return;
+
+  const windup = Math.max(0.1, e.windupSec || 2.2);
+  const emergeProgress = state === "EMERGE"
+    ? Math.max(0.15, Math.min(1, 1 - (e.aiTimer || 0) / windup))
+    : 1;
+
+  const sheet = (typeof EXTRA_SPRITES !== "undefined")
+    ? (EXTRA_SPRITES.yeti_hand || EXTRA_SPRITES.yetiHand)
+    : null;
+  let sprite = null;
+  if (sheet) {
+    if (sheet.frames) {
+      const f = sheet.frames;
+      if (state === "STUCK") {
+        sprite = f.strike || f.attack || f.stuck || f.grab || f.idle;
+      } else {
+        sprite = f.emerge || f.windup || f.reach || f.idle;
+      }
+    } else if (sheet.loaded) {
+      sprite = sheet.canvas || sheet.img || sheet;
+    }
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(e.x - 24, e.y - 36, e.w + 48, e.h + 36);
+  ctx.clip();
+
+  if (e.hurtTimer > 0) ctx.filter = "brightness(1.8)";
+  const visibleOffsetY = Math.round((1 - emergeProgress) * e.h);
+
+  if (sprite) {
+    const aspect = (sprite.width || e.w) / Math.max(1, sprite.height || e.h);
+    const drawH = Math.round(e.h * 1.15);
+    const drawW = Math.max(e.w, Math.round(drawH * aspect));
+    const drawX = Math.round(e.x + (e.w - drawW) * 0.5);
+    const drawY = Math.round(groundY - drawH + visibleOffsetY);
+    // yeti_hand sprite does not need horizontal inversion
+    drawFlippedOrNormal(ctx, sprite, drawX, drawY, drawW, drawH, false);
+  } else {
+    const handTop = groundY - Math.round(e.h * emergeProgress);
+    ctx.fillStyle = "#e0f2fe";
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2;
+    ctx.fillRect(cx - 8, handTop + 12, 16, groundY - (handTop + 12));
+    ctx.strokeRect(cx - 8, handTop + 12, 16, groundY - (handTop + 12));
+    for (let f = -1; f <= 1; f++) {
+      ctx.fillRect(cx + f * 6 - 2, handTop, 4, 14);
+    }
+  }
+  ctx.restore();
+
+  if (e.hp < e.maxHp) {
+    const barW = 34;
+    const bx = Math.round(e.x + (e.w - barW) * 0.5);
+    const by = Math.round(e.y - 10);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    ctx.fillRect(bx - 1, by - 1, barW + 2, 6);
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(bx, by, Math.round(barW * Math.max(0, e.hp / e.maxHp)), 4);
+  }
+}
+
 function drawStage002BossOrSpecialEnemy(ctx, e) {
   if (e.kind === "alien") {
     const sprite = EXTRA_SPRITES?.alien?.loaded
-      ? (EXTRA_SPRITES.alien.canvas || EXTRA_SPRITES.alien)
+      ? (EXTRA_SPRITES.alien.canvas || EXTRA_SPRITES.alien.img || EXTRA_SPRITES.alien)
       : null;
     if (sprite) {
-      drawFlippedOrNormal(ctx, sprite, e.x - 4, e.y - 4, e.w + 8, e.h + 4, (e.facing || -1) < 0);
+      // Alien raw sprite faces left (-1); do not invert when facing left
+      drawFlippedOrNormal(ctx, sprite, e.x - 4, e.y - 4, e.w + 8, e.h + 4, (e.facing || -1) > 0);
     } else {
       ctx.fillStyle = "#38bdf8";
       ctx.fillRect(e.x, e.y, e.w, e.h);
@@ -439,16 +522,21 @@ function drawStage002BossOrSpecialEnemy(ctx, e) {
 }
 
 function drawStage002Pickups(ctx, scr) {
-  const bob = Math.sin(Date.now() * 0.005) * 3;
+  const t = typeof game !== "undefined" ? game.elapsedTime : Date.now() * 0.001;
+  const bob = Math.sin(t * 5) * 3;
   for (const p of (scr.pickups || [])) {
     if (p.collected) continue;
     const py = Math.round(p.y + bob);
-    if (p.type === "crown" && EXTRA_SPRITES?.crown?.loaded) {
-      ctx.drawImage(EXTRA_SPRITES.crown, p.x, py, p.w, p.h);
+    if (p.type === "crown" || p.type === "coin") {
+      if (typeof drawShinyCoinPickup === "function") {
+        drawShinyCoinPickup(p, bob);
+      } else if (EXTRA_SPRITES?.crown?.loaded) {
+        ctx.drawImage(EXTRA_SPRITES.crown, p.x, py, p.w, p.h);
+      }
     } else if (p.type === "chicken" && EXTRA_SPRITES?.chicken?.loaded) {
       ctx.drawImage(EXTRA_SPRITES.chicken, p.x, py, p.w, p.h);
     } else if (p.type === "hat" && EXTRA_SPRITES?.hat?.loaded) {
-      ctx.drawImage(EXTRA_SPRITES.hat.canvas || EXTRA_SPRITES.hat, p.x, py, p.w, p.h);
+      ctx.drawImage(EXTRA_SPRITES.hat.canvas || EXTRA_SPRITES.hat.img || EXTRA_SPRITES.hat, p.x, py, p.w, p.h);
     } else if (p.type === "treasure") {
       ctx.fillStyle = p.treasureVariant === 2 ? "#38bdf8" : (p.treasureVariant === 1 ? "#f43f5e" : "#f59e0b");
       ctx.fillRect(p.x + 2, py + 6, p.w - 4, p.h - 6);
@@ -490,6 +578,8 @@ function drawStage002EnemiesAndPickups(ctx, scr) {
       drawWolfEnemy(ctx, e);
     } else if (e.kind === "bowman") {
       drawBowmanEnemy(ctx, e);
+    } else if (e.kind === "yeti_hand") {
+      drawYetiHandEnemy(ctx, e);
     } else {
       drawStage002BossOrSpecialEnemy(ctx, e);
     }
