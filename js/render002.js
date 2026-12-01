@@ -3,7 +3,7 @@
 
 // Raw wolf & bowman sprites face left (-1); only wolves mirror-image when facing right (+1)
 const WOLF_SPRITE_NATIVE_FACING = -1;
-const BOWMAN_SPRITE_NATIVE_FACING = -1;
+const BOWMAN_SPRITE_NATIVE_FACING = 1;
 
 function drawFlippedOrNormal(ctx, drawable, x, y, w, h, flipX) {
   if (!drawable) return;
@@ -561,22 +561,41 @@ function drawStage002Pickups(ctx, scr) {
 }
 
 function drawStage002EnemyArrows(ctx) {
-  const arrowSprite = EXTRA_SPRITES?.bowman?.frames?.arrow;
   for (const proj of (game.enemyProjectiles || [])) {
-    if (proj.kind === "arrow" || proj.type === "arrow") {
-      if (arrowSprite) {
-        drawFlippedOrNormal(ctx, arrowSprite, proj.x, proj.y, proj.w, proj.h, proj.vx < 0);
-      } else {
-        ctx.save();
-        ctx.strokeStyle = "#f8fafc";
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(proj.x, proj.y + proj.h * 0.5);
-        ctx.lineTo(proj.x + proj.w, proj.y + proj.h * 0.5);
-        ctx.stroke();
-        ctx.restore();
-      }
+    if (typeof drawFallbackEnemyArrow === "function") {
+      drawFallbackEnemyArrow(proj);
+      continue;
     }
+    const arrowSprite = EXTRA_SPRITES?.bowman?.frames?.arrow;
+    const cx = proj.x + (proj.w || 28) * 0.5;
+    const cy = proj.y + (proj.h || 6) * 0.5;
+    const vx = proj.vx ?? -390;
+    const vy = proj.vy ?? 0;
+    const facing = vx < 0 ? -1 : 1;
+    const tilt = Math.atan2(vy, Math.abs(vx) || 1) * facing;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(cx, cy);
+    if (facing < 0) ctx.scale(-1, 1);
+    if (tilt) ctx.rotate(tilt);
+
+    if (arrowSprite) {
+      const drawW = 46;
+      const drawH = Math.max(8, Math.round(drawW * (arrowSprite.height / Math.max(1, arrowSprite.width))));
+      ctx.drawImage(arrowSprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+    } else {
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillRect(-16, -1.5, 28, 3);
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.moveTo(16, 0);
+      ctx.lineTo(10, -4);
+      ctx.lineTo(10, 4);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
   }
 }
 
