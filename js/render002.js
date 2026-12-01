@@ -533,8 +533,18 @@ function drawStage002Pickups(ctx, scr) {
       } else if (EXTRA_SPRITES?.crown?.loaded) {
         ctx.drawImage(EXTRA_SPRITES.crown, p.x, py, p.w, p.h);
       }
-    } else if (p.type === "chicken" && EXTRA_SPRITES?.chicken?.loaded) {
-      ctx.drawImage(EXTRA_SPRITES.chicken, p.x, py, p.w, p.h);
+    } else if (p.type === "chicken") {
+      if (typeof drawChickenPickup === "function") {
+        drawChickenPickup(p, bob);
+      } else if (EXTRA_SPRITES?.chicken?.loaded) {
+        const src = EXTRA_SPRITES.chicken.canvas || EXTRA_SPRITES.chicken;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(src, p.x, py, p.w, p.h);
+        ctx.imageSmoothingEnabled = true;
+      } else {
+        ctx.fillStyle = "#4ade80";
+        ctx.fillRect(p.x + 4, py + 4, p.w - 8, p.h - 8);
+      }
     } else if (p.type === "hat" && EXTRA_SPRITES?.hat?.loaded) {
       ctx.drawImage(EXTRA_SPRITES.hat.canvas || EXTRA_SPRITES.hat.img || EXTRA_SPRITES.hat, p.x, py, p.w, p.h);
     } else if (p.type === "treasure") {
@@ -544,7 +554,7 @@ function drawStage002Pickups(ctx, scr) {
       ctx.lineWidth = 2;
       ctx.strokeRect(p.x + 2, py + 6, p.w - 4, p.h - 6);
     } else {
-      ctx.fillStyle = p.type === "chicken" ? "#4ade80" : "#fbbf24";
+      ctx.fillStyle = "#fbbf24";
       ctx.fillRect(p.x + 4, py + 4, p.w - 8, p.h - 8);
     }
   }
