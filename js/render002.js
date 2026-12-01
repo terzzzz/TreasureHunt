@@ -151,7 +151,7 @@ function getAlignedSnowPathSprite() {
 function drawStage002Terrain(ctx, scr, worldW, worldH) {
   const pathSprite = getAlignedSnowPathSprite();
 
-  // 1. Diagonal Snow Slopes & Ground Paths (with Stages/002/path.jpg texture aligned flush to collision surface)
+  // 1. Diagonal Snow Slopes & Ground Paths
   for (const sl of (scr.slopes || [])) {
     const spanW = sl.x2 - sl.x1;
     if (spanW <= 0) continue;
@@ -695,23 +695,19 @@ function drawStage002Pickups(ctx, scr) {
 
 function drawStage002EnemyArrows(ctx) {
   for (const proj of (game.enemyProjectiles || [])) {
-    if (typeof drawFallbackEnemyArrow === "function") {
-      drawFallbackEnemyArrow(proj);
-      continue;
-    }
+    if (proj.dead) continue;
     const arrowSprite = EXTRA_SPRITES?.bowman?.frames?.arrow;
-    const cx = proj.x + (proj.w || 28) * 0.5;
-    const cy = proj.y + (proj.h || 6) * 0.5;
-    const vx = proj.vx ?? -110;
+    const cx = proj.x + (proj.w || 20) * 0.5;
+    const cy = proj.y + (proj.h || 8) * 0.5;
+    const vx = proj.vx ?? -240;
     const vy = proj.vy ?? 0;
-    const facing = vx < 0 ? -1 : 1;
-    const tilt = Math.atan2(vy, Math.abs(vx) || 1) * facing;
+    const angle = Math.atan2(vy, vx);
 
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.translate(cx, cy);
-    if (facing < 0) ctx.scale(-1, 1);
-    if (tilt) ctx.rotate(tilt);
+    ctx.rotate(angle);
+    if (vx < 0) ctx.scale(1, -1);
 
     if (arrowSprite) {
       const drawW = 46;
