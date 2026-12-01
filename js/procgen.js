@@ -26,10 +26,13 @@ function getCompoundAttackMultiplier(transitions) {
 }
 
 function pickStage002EnemyKind(rng = Math.random, stageIndex = 1) {
-  const alphaChance = Math.min(0.28, 0.14 + stageIndex * 0.012);
+  const alphaChance = Math.min(0.24, 0.12 + stageIndex * 0.01);
+  const yetiHandChance = 0.26;
+  const wolfChance = 0.30;
   const roll = rng();
   if (roll < alphaChance) return "alpha_wolf";
-  if (roll < alphaChance + 0.44) return "wolf";
+  if (roll < alphaChance + yetiHandChance) return "yeti_hand";
+  if (roll < alphaChance + yetiHandChance + wolfChance) return "wolf";
   return "bowman";
 }
 
@@ -73,6 +76,41 @@ function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0,
       weaponAngle: -0.35,
       weaponLength: 96,
       struckThisSwing: false,
+      hurtTimer: 0,
+      alive: true
+    };
+  }
+
+  if (kind === "yeti_hand") {
+    const w = 34;
+    const h = 42;
+    return {
+      kind: "yeti_hand",
+      isBoss: false,
+      name: "YETI HAND",
+      x: Math.round(centerX - w * 0.5),
+      y: floorY - h,
+      w,
+      h,
+      vx: 0,
+      vy: 0,
+      triggerRangeX: 58,
+      triggerRangeY: 56,
+      strikeReach: 44,
+      windupSec: 2.2,
+      hasStruck: false,
+      strikeFlashTimer: 0,
+      alerted: false,
+      minX,
+      maxX,
+      facing: 1,
+      hp: 35,
+      maxHp: 35,
+      atk: 5,
+      scoreValue: 200,
+      aiState: "IDLE",
+      aiTimer: 0,
+      animTimer: 0,
       hurtTimer: 0,
       alive: true
     };
