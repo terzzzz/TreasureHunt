@@ -25,6 +25,14 @@ function getCompoundAttackMultiplier(transitions) {
   return Math.pow(1.02, Math.max(0, transitions || 0));
 }
 
+function pickStage002EnemyKind(rng = Math.random, stageIndex = 1) {
+  const alphaChance = Math.min(0.28, 0.14 + stageIndex * 0.012);
+  const roll = rng();
+  if (roll < alphaChance) return "alpha_wolf";
+  if (roll < alphaChance + 0.44) return "wolf";
+  return "bowman";
+}
+
 function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0, isBoss = false) {
   const atkMult = getCompoundAttackMultiplier(transitions);
   const scale = 1 + Math.min(2.5, transitions * 0.04);
@@ -83,9 +91,9 @@ function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0,
       w,
       h,
       vx: 0,
-      visionRange: 340,
-      arrowSpeed: 190,
-      reloadSec: 3.45,
+      visionRange: typeof BOWMAN_SIGHT_RANGE !== "undefined" ? BOWMAN_SIGHT_RANGE : 350,
+      arrowSpeed: typeof BOWMAN_ARROW_SPEED !== "undefined" ? BOWMAN_ARROW_SPEED : 110,
+      reloadSec: typeof BOWMAN_RELOAD_SEC !== "undefined" ? BOWMAN_RELOAD_SEC : 4.5,
       shootCooldown: 0.55,
       alerted: false,
       minX,
@@ -96,6 +104,89 @@ function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0,
       atk: Math.round(10 * atkMult),
       scoreValue: 320,
       aiState: "IDLE",
+      aiTimer: 0,
+      animTimer: 0,
+      hurtTimer: 0,
+      alive: true
+    };
+  }
+
+  if (kind === "wolf") {
+    const w = 50;
+    const h = 34;
+    const hp = Math.round(30 * scale); // Short life glass-cannon pack rusher
+    return {
+      kind: "wolf",
+      isBoss: false,
+      name: "FROST WOLF",
+      x: Math.round(centerX - w * 0.5),
+      y: floorY - h,
+      w,
+      h,
+      vx: -74 * Math.min(1.4, scale),
+      vy: 0,
+      grounded: true,
+      chaseSpeed: 158 * Math.min(1.4, scale),
+      jumpVx: 245 * Math.min(1.25, scale),
+      jumpVy: -355,
+      biteCooldown: 0,
+      biteCooldownTime: 1.35,
+      struckThisLeap: false,
+      visionRange: 330,
+      alerted: false,
+      aggroTimer: 0,
+      minX,
+      maxX,
+      facing: -1,
+      hp,
+      maxHp: hp,
+      atk: Math.round(14 * atkMult),
+      scoreValue: 240,
+      aiState: "PATROL",
+      aiTimer: 0,
+      animTimer: 0,
+      hurtTimer: 0,
+      alive: true
+    };
+  }
+
+  if (kind === "alpha_wolf") {
+    const w = 58;
+    const h = 40;
+    const hp = Math.round(74 * scale);
+    return {
+      kind: "alpha_wolf",
+      isBoss: false,
+      name: "SILVER ALPHA WOLF",
+      x: Math.round(centerX - w * 0.5),
+      y: floorY - h,
+      w,
+      h,
+      vx: -66 * Math.min(1.35, scale),
+      vy: 0,
+      grounded: true,
+      chaseSpeed: 148 * Math.min(1.35, scale),
+      jumpVx: 255 * Math.min(1.25, scale),
+      jumpVy: -365,
+      biteCooldown: 0,
+      biteCooldownTime: 1.45,
+      roarChance: 0.20,
+      roarWindupSec: 0.85,
+      roarCooldown: 0,
+      roarCooldownTime: 6.5,
+      summonCount: 2,
+      struckThisLeap: false,
+      visionRange: 360,
+      alerted: false,
+      aggroTimer: 0,
+      minX,
+      maxX,
+      facing: -1,
+      hp,
+      maxHp: hp,
+      atk: Math.round(18 * atkMult),
+      scoreValue: 520,
+      aiState: "PATROL",
       aiTimer: 0,
       animTimer: 0,
       hurtTimer: 0,
