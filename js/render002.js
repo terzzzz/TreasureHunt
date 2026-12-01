@@ -788,3 +788,38 @@ function drawStage002Enemy(ctx, e) {
   return false;
 }
 
+// ============================================================================
+// 5. REGISTER STAGE 002 RENDERER FOR js/render.js
+// ============================================================================
+window.STAGE_RENDERERS = window.STAGE_RENDERERS || {};
+window.STAGE_RENDERERS["002"] = {
+  isDarkDungeon() {
+    return true;
+  },
+  drawBack(scr) {
+    drawNotebookPaperBase(scr, true, null);
+    drawStage002SnowBackdrop(ctx, scr, game.worldW, game.worldH);
+  },
+  drawLandscape(scr) {
+    drawSharedSolidsAndLadders(scr, { dark: true, snow: true });
+    drawStage002SnowTerrainOverlay(ctx, scr);
+    drawNotebookHeaderOverlay(true, "SNOW PEAK 寒霜雪峰 吹雪の山頂", "#7dd3fc");
+  },
+  drawFront(scr) {
+    SNOW_SYSTEM.step(DT, game.worldW, game.worldH, -12);
+    SNOW_SYSTEM.draw(ctx, 0, 0, W, H);
+  },
+  drawPickup(p, bob, isDarkDungeon) {
+    return false;
+  },
+  drawEnemy(e, isDarkDungeon) {
+    return drawStage002Enemy(ctx, e);
+  },
+  drawProjectile(proj) {
+    if (proj && (proj.kind === "arrow" || proj.type === "arrow")) {
+      drawStage002Projectile(ctx, proj);
+      return true;
+    }
+    return false;
+  }
+};
