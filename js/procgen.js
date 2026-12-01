@@ -26,10 +26,14 @@ function getCompoundAttackMultiplier(transitions) {
 }
 
 function pickStage002EnemyKind(rng = Math.random, stageIndex = 1) {
+  const rand = typeof rng === "function"
+    ? rng
+    : (rng && typeof rng.next === "function" ? () => rng.next() : Math.random);
+
   const alphaChance = Math.min(0.24, 0.12 + stageIndex * 0.01);
   const yetiHandChance = 0.26;
   const wolfChance = 0.30;
-  const roll = rng();
+  const roll = rand();
   if (roll < alphaChance) return "alpha_wolf";
   if (roll < alphaChance + yetiHandChance) return "yeti_hand";
   if (roll < alphaChance + yetiHandChance + wolfChance) return "wolf";
@@ -51,7 +55,7 @@ function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0,
       y: floorY - h,
       w,
       h,
-      vx: 72,
+      vx: -72,
       chaseSpeed: 118,
       chargeSpeed: 147.5,
       chargeMaxDist: 340,
@@ -103,7 +107,7 @@ function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0,
       alerted: false,
       minX,
       maxX,
-      facing: 1,
+      facing: -1,
       hp: 35,
       maxHp: 35,
       atk: 5,
@@ -152,7 +156,7 @@ function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0,
   if (kind === "wolf") {
     const w = 50;
     const h = 34;
-    const hp = Math.round(30 * scale); // Short life glass-cannon pack rusher
+    const hp = Math.round(30 * scale);
     return {
       kind: "wolf",
       isBoss: false,
@@ -242,7 +246,7 @@ function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0,
       y: floorY - h,
       w,
       h,
-      vx: 54 * Math.min(1.5, scale),
+      vx: -54 * Math.min(1.5, scale),
       chaseSpeed: 96 * Math.min(1.5, scale),
       chargeSpeed: 122.5 * Math.min(1.45, scale),
       chargeMaxDist: 260,
