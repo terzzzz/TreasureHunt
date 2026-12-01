@@ -673,6 +673,20 @@ function resolveCollisions(scr, stunned, jumpedThisTick = false) {
   }
 }
 
+function wakeYetiHand(e, sourceX) {
+  if (!e || !e.alive || e.kind !== "yeti_hand") return false;
+  if ((e.aiState || "IDLE") !== "IDLE") return false;
+  const ex = e.x + e.w * 0.5;
+  e.facing = sourceX < ex ? -1 : 1;
+  e.aiState = "EMERGE";
+  e.aiTimer = e.windupSec || 2.2;
+  e.alerted = true;
+  e.seenByPlayer = true;
+  spawnParticles(ex, e.y + e.h - 4, "#e0f2fe", 10, 125);
+  SFX.beep(145, 0.14, "sawtooth", 0.08, 85);
+  return true;
+}
+
 function detonateCannonBall(m, scr) {
   game.shakeTimer = 0.30;
   spawnParticles(m.x, m.y, "#ef4444", 24, 260);
@@ -709,6 +723,9 @@ function detonateCannonBall(m, scr) {
     const closestY = Math.max(e.y, Math.min(m.y, e.y + e.h));
     const dist = Math.hypot(m.x - closestX, m.y - closestY);
     if (dist <= m.splashRadius) {
+      if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE") {
+        wakeYetiHand(e, m.x);
+      }
       damageEnemy(e, m.damage, m.x, m.y, true);
     }
   }
@@ -850,6 +867,7 @@ function stepProjectilesAndPickups(scr) {
     let hitEnemy = false;
     for (const e of scr.enemies) {
       if (!e.alive || e.fallingIntoChasm) continue;
+      if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE") continue;
       if (segmentHitsBox(prevX, prevY, b.x, b.y, e)) {
         damageEnemy(e, b.damage, b.x, b.y, false);
         if (typeof spawnBulletHitSparks === "function") {
@@ -884,6 +902,7 @@ function stepProjectilesAndPickups(scr) {
     let hitEnemy = false;
     for (const e of scr.enemies) {
       if (!e.alive || e.fallingIntoChasm) continue;
+      if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE") continue;
       if (bone.x >= e.x - 6 && bone.x <= e.x + e.w + 6 && bone.y >= e.y - 6 && bone.y <= e.y + e.h + 6) {
         const boneDmg = Math.max(1, Math.round(e.hp * 0.15));
         damageEnemy(e, boneDmg, bone.x, bone.y, false);
@@ -1020,6 +1039,14 @@ function stepProjectilesAndPickups(scr) {
     } else {
       for (const e of scr.enemies) {
         if (!e.alive || e.fallingIntoChasm) continue;
+        if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE") {
+          const ex = e.x + e.w * 0.5;
+          const ey = e.y + e.h * 0.5;
+          if (Math.hypot(m.x - ex, m.y - ey) <= 68) {
+            wakeYetiHand(e, m.x);
+          }
+          continue;
+        }
         if (m.x + r > e.x && m.x - r < e.x + e.w && m.y + r > e.y && m.y - r < e.y + e.h) {
           const bounceDir = (m.x < e.x + e.w * 0.5) ? -1 : 1;
           m.vx = bounceDir * Math.max(120, Math.abs(m.vx) * 0.55);
@@ -1203,6 +1230,7 @@ function summonAlphaWolfPack(alpha, scr) {
 
 function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
   if (!enemy || !enemy.alive) return;
+  if (enemy.kind === "yeti_hand" && (enemy.aiState || "IDLE") === "IDLE") return;
   const maxHp = enemy.maxHp || enemy.hp || 1;
   const prevHp = enemy.hp;
 
@@ -1222,7 +1250,8 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
       enemy.kind === "giant" ? 800 :
       enemy.kind === "alpha_wolf" ? 550 :
       enemy.kind === "wolf" ? 300 :
-      enemy.kind === "bowman" ? 320 : 250
+      enemy.kind === "bowman" ? 320 :
+      enemy.kind === "yeti_hand" ? 200 : 250
     );
 
     if (enemy.kind === "alien" && game.activeScreen && Array.isArray(game.activeScreen.pickups)) {
@@ -1264,8 +1293,8 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     SFX.beep(310, 0.14, "triangle", 0.08, 170);
   }
 
-  // Super Cannon blasts can knock non-boss enemies off snow ledges into chasms!
-  if (isCannonBlast && !enemy.isBoss && isSnowStageActive()) {
+  // Super Cannon blasts can knock non-boss mobile enemies off snow ledges into chasms
+  if (isCannonBlast && !enemy.isBoss && enemy.kind !== "yeti_hand" && isSnowStageActive()) {
     const pushDir = (enemy.x + enemy.w * 0.5) >= hitX ? 1 : -1;
     enemy.knockVx = pushDir * 255;
     enemy.knockTimer = 0.34;
@@ -1319,6 +1348,62 @@ function stepEnemies(scr) {
       if ((e.stunTimer || 0) > 0) e.stunTimer = Math.max(0, e.stunTimer - DT);
       e.x = Math.max(24, Math.min(game.worldW - 24 - e.w, e.x + (e.knockVx || 0) * DT));
       snapEnemyToGround(scr, e);
+      continue;
+    }
+
+    if (e.kind === "yeti_hand") {
+      if ((e.strikeFlashTimer || 0) > 0) {
+        e.strikeFlashTimer = Math.max(0, e.strikeFlashTimer - DT);
+      }
+      if ((e.stunTimer || 0) > 0) {
+        e.stunTimer = Math.max(0, e.stunTimer - DT);
+      }
+      snapEnemyToGround(scr, e);
+
+      const ex = e.x + e.w * 0.5;
+      const hx = hero.x + hero.w * 0.5;
+      const dx = hx - ex;
+      const dy = Math.abs((hero.y + hero.h) - (e.y + e.h));
+      const state = e.aiState || "IDLE";
+
+      if (state === "IDLE") {
+        // Dormant Frame 1: does not move or take damage until player enters short striking distance
+        if (
+          game.state === "PLAY" &&
+          Math.abs(dx) <= (e.triggerRangeX || 58) &&
+          dy <= (e.triggerRangeY || 56)
+        ) {
+          wakeYetiHand(e, hx);
+        }
+      } else if (state === "EMERGE") {
+        // Rises over 2.2 sec (mirrored horizontally from 2nd frame onward if triggered on left)
+        e.aiTimer -= DT;
+        if (e.aiTimer <= 0) {
+          e.aiState = "STUCK";
+          if (!e.hasStruck) {
+            e.hasStruck = true;
+            e.strikeFlashTimer = 0.22;
+            SFX.beep(220, 0.11, "sawtooth", 0.08, 110);
+
+            const dir = e.facing || 1;
+            const reach = e.strikeReach || 44;
+            const strikeBox = {
+              x: dir === 1 ? (ex - 6) : (ex - reach + 6),
+              y: e.y - 6,
+              w: reach,
+              h: e.h + 10
+            };
+
+            if (game.state === "PLAY" && rectsOverlap(hero, strikeBox)) {
+              const knockAwayDir = hx < ex ? -1 : 1;
+              damageHero(e.atk || 5, knockAwayDir, 0.52, 0.14);
+            }
+          }
+        }
+      } else {
+        // "STUCK" / "STUN": stays frozen on final frame waiting to be killed
+        e.vx = 0;
+      }
       continue;
     }
 
