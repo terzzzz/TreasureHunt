@@ -600,6 +600,156 @@ function loadBowmanSpriteSheet(sources) {
   return entry;
 }
 
+// Auto-slices Frost Wolf & Silver Alpha Wolf sprite sheets:
+// Row 1: [idle] (wolf.png) OR [idle, roar] (alpha_wolf.png)
+// Row 2: [walk1, walk2]
+// Row 3: [jump1, jump2]
+function loadWolfSpriteSheet(sources, hasRoar = false) {
+  const entry = {
+    img: new Image(),
+    frames: null, // { idle, roar, walk1, walk2, jump1, jump2 }
+    loaded: false
+  };
+  let srcIdx = 0;
+
+  function processSheet(img) {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const off = document.createElement("canvas");
+    off.width = w;
+    off.height = h;
+    const octx = off.getContext("2d");
+    octx.drawImage(img, 0, 0);
+
+    try {
+      const imgData = octx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+      const visited = new Uint8Array(w * h);
+      const queue = new Int32Array(w * h);
+      const blobs = [];
+
+      // Strips white backdrop AND faint tilted card border around Row 3 Col 1
+      const isInk = (idx) => {
+        const p = idx * 4;
+        if (d[p + 3] < 32) return false;
+        const r = d[p], g = d[p + 1], b = d[p + 2];
+        return !(r > 228 && g > 228 && b > 228);
+      };
+
+      const minW = Math.max(28, Math.floor(w * 0.04));
+      const minH = Math.max(24, Math.floor(h * 0.04));
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const start = y * w + x;
+          if (visited[start] || !isInk(start)) continue;
+
+          let head = 0, tail = 0;
+          visited[start] = 1;
+          queue[tail++] = start;
+
+          let bx0 = x, bx1 = x, by0 = y, by1 = y;
+          while (head < tail) {
+            const cur = queue[head++];
+            const cx = cur % w;
+            const cy = (cur - cx) / w;
+            if (cx < bx0) bx0 = cx;
+            if (cx > bx1) bx1 = cx;
+            if (cy < by0) by0 = cy;
+            if (cy > by1) by1 = cy;
+
+            for (let dy = -1; dy <= 1; dy++) {
+              const ny = cy + dy;
+              if (ny < 0 || ny >= h) continue;
+              for (let dx = -1; dx <= 1; dx++) {
+                const nx = cx + dx;
+                if (nx < 0 || nx >= w) continue;
+                const nIdx = ny * w + nx;
+                if (!visited[nIdx] && isInk(nIdx)) {
+                  visited[nIdx] = 1;
+                  queue[tail++] = nIdx;
+                }
+              }
+            }
+          }
+
+          const bw = bx1 - bx0 + 1;
+          const bh = by1 - by0 + 1;
+          if (bw >= minW && bh >= minH) {
+            blobs.push({ bx0, by0, bx1, by1, bw, bh, cy: (by0 + by1) * 0.5 });
+          }
+        }
+      }
+
+      blobs.sort((a, b) => a.cy - b.cy);
+      const rows = [];
+      const rowTol = h * 0.16;
+      for (const b of blobs) {
+        const lastRow = rows[rows.length - 1];
+        if (lastRow && Math.abs(b.cy - lastRow.avgCy) <= rowTol) {
+          lastRow.items.push(b);
+          lastRow.avgCy = lastRow.items.reduce((s, it) => s + it.cy, 0) / lastRow.items.length;
+        } else {
+          rows.push({ avgCy: b.cy, items: [b] });
+        }
+      }
+      for (const r of rows) r.items.sort((a, b) => a.bx0 - b.bx0);
+
+      const sliceBlob = (b) => {
+        if (!b) return null;
+        const c = document.createElement("canvas");
+        c.width = b.bw;
+        c.height = b.bh;
+        const cctx = c.getContext("2d");
+        const sub = octx.getImageData(b.bx0, b.by0, b.bw, b.bh);
+        const sd = sub.data;
+        for (let i = 0; i < sd.length; i += 4) {
+          const r = sd[i], g = sd[i + 1], bl = sd[i + 2];
+          if (r > 228 && g > 228 && bl > 228) {
+            sd[i + 3] = 0;
+          } else if (r > 210 && g > 210 && bl > 210) {
+            const lum = (r + g + bl) / 3;
+            sd[i + 3] = Math.round(((228 - lum) / 18) * 255);
+          }
+        }
+        cctx.putImageData(sub, 0, 0);
+        return c;
+      };
+
+      const r0 = rows[0]?.items || [];
+      const r1 = rows[1]?.items || [];
+      const r2 = rows[2]?.items || [];
+
+      if (r0.length >= 1 && r1.length >= 2 && r2.length >= 2) {
+        const idleCanvas = sliceBlob(r0[0]);
+        const roarCanvas = hasRoar ? sliceBlob(r0[1] || r0[0]) : null;
+        entry.frames = {
+          idle:  idleCanvas,
+          roar:  roarCanvas,
+          walk1: sliceBlob(r1[0]),
+          walk2: sliceBlob(r1[1]),
+          jump1: sliceBlob(r2[0]),
+          jump2: sliceBlob(r2[1])
+        };
+        entry.loaded = true;
+      }
+    } catch (_) {}
+  }
+
+  function tryNext() {
+    if (srcIdx >= sources.length) {
+      entry.loaded = false;
+      return;
+    }
+    entry.img.src = sources[srcIdx++];
+  }
+
+  entry.img.onload = () => processSheet(entry.img);
+  entry.img.onerror = () => tryNext();
+  tryNext();
+  return entry;
+}
+
 // Extracts the 3 treasure chest icons side-by-side from Stages/001/treasure.jpeg into separate cropped canvases
 function loadTreasureSheetSprite(sources) {
   const entry = { img: new Image(), items: [], loaded: false };
@@ -869,12 +1019,35 @@ const EXTRA_SPRITES = {
   ),
   bowman:       loadBowmanSpriteSheet([
     "./Stages/002/bowman.png",
+    "./Stages/002/char/bowman.png",
     "./Stages/002/bowman.jpg",
     "./Stages/002/bowman.jpeg",
     "./char/bowman.png",
     "./char/bowman.jpg",
     "./char/bowman.jpeg"
   ]),
+  wolf:         loadWolfSpriteSheet([
+    "./Stages/002/char/wolf.png",
+    "./Stages/002/char/wolf.jpg",
+    "./Stages/002/char/wolf.jpeg",
+    "./Stages/002/wolf.png",
+    "./Stages/002/wolf.jpg",
+    "./Stages/002/wolf.jpeg",
+    "./char/wolf.png",
+    "./char/wolf.jpg",
+    "./char/wolf.jpeg"
+  ], false),
+  alpha_wolf:   loadWolfSpriteSheet([
+    "./Stages/002/char/alpha_wolf.png",
+    "./Stages/002/char/alpha_wolf.jpg",
+    "./Stages/002/char/alpha_wolf.jpeg",
+    "./Stages/002/alpha_wolf.png",
+    "./Stages/002/alpha_wolf.jpg",
+    "./Stages/002/alpha_wolf.jpeg",
+    "./char/alpha_wolf.png",
+    "./char/alpha_wolf.jpg",
+    "./char/alpha_wolf.jpeg"
+  ], true),
   alien:        loadGroundEnemySprite("./char/alien.png", "./char/alien.jpeg", 0.90),
   hat:          loadGroundEnemySprite("./char/hat.png", "./char/hat.jpeg", 1.0),
   cannonball:   loadSpriteFloodFill("./char/cannonball.png", "./char/cannonball.jpeg"),
@@ -1228,16 +1401,39 @@ const SFX = {
     osc.frequency.setValueAtTime(freq * (hero.traits.deaf ? 0.68 : 1), t);
     if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
 
-    // Replace Math.min(1.0, gainVal * deafMult * SFX_MASTER_GAIN) with:
-const finalGain = Math.min(1.8, gainVal * deafMult * SFX_MASTER_GAIN);
-gain.gain.setValueAtTime(finalGain, t);
-  
+    const finalGain = Math.min(1.8, gainVal * deafMult * SFX_MASTER_GAIN);
+    gain.gain.setValueAtTime(finalGain, t);
+
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start(t);
     osc.stop(t + dur);
   },
+
+  playWolfHowl() {
+    if (this.muted || !this.ctx) return;
+    const deafMult = hero.traits.deaf ? (hero.stats?.sfxGainMultiplier ?? 0.30) : 1.0;
+    const pitchScale = hero.traits.deaf ? 0.72 : 1.0;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(210 * pitchScale, t);
+    osc.frequency.exponentialRampToValueAtTime(470 * pitchScale, t + 0.32);
+    osc.frequency.exponentialRampToValueAtTime(340 * pitchScale, t + 0.72);
+
+    const peakGain = Math.min(1.8, 0.10 * deafMult * SFX_MASTER_GAIN);
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(peakGain, t + 0.14);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.75);
+
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.76);
+  },
+
   playVictoryFanfare() {
     if (this.muted || !this.ctx) return;
     const deafMult = hero.traits.deaf ? (hero.stats?.sfxGainMultiplier ?? 0.30) : 1.0;
@@ -1255,7 +1451,7 @@ gain.gain.setValueAtTime(finalGain, t);
       const gain = this.ctx.createGain();
       osc.type = "triangle";
       osc.frequency.setValueAtTime(n.f * (hero.traits.deaf ? 0.85 : 1), now + n.t);
-      gain.gain.setValueAtTime(Math.min(1.0, 0.11 * deafMult * SFX_MASTER_GAIN), now + n.t);
+      gain.gain.setValueAtTime(Math.min(1.6, 0.11 * deafMult * SFX_MASTER_GAIN), now + n.t);
       gain.gain.exponentialRampToValueAtTime(0.001, now + n.t + n.d);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
