@@ -509,7 +509,6 @@ function loadBowmanSpriteSheet(sources) {
         return !(r > 238 && g > 238 && b > 238);
       };
 
-      // Low minH captures the standalone horizontal arrow in Row 2 Col 5 while ignoring dust specks
       const minW = Math.max(24, Math.floor(w * 0.025));
       const minH = Math.max(8, Math.floor(h * 0.012));
 
@@ -555,7 +554,6 @@ function loadBowmanSpriteSheet(sources) {
         }
       }
 
-      // Group blobs into rows top-to-bottom, then sort left-to-right within each row
       blobs.sort((a, b) => a.cy - b.cy);
       const rows = [];
       const rowTol = h * 0.14;
@@ -652,7 +650,6 @@ function loadWolfSpriteSheet(sources, hasRoar = false) {
       const queue = new Int32Array(w * h);
       const blobs = [];
 
-      // Strips white backdrop AND faint tilted card border around Row 3 Col 1
       const isInk = (idx) => {
         const p = idx * 4;
         if (d[p + 3] < 32) return false;
@@ -757,6 +754,130 @@ function loadWolfSpriteSheet(sources, hasRoar = false) {
         };
         entry.loaded = true;
       }
+    } catch (_) {}
+  }
+
+  function tryNext() {
+    if (srcIdx >= sources.length) {
+      entry.loaded = false;
+      return;
+    }
+    entry.img.src = sources[srcIdx++];
+  }
+
+  entry.img.onload = () => processSheet(entry.img);
+  entry.img.onerror = () => tryNext();
+  tryNext();
+  return entry;
+}
+
+// Auto-slices 5-frame horizontal Yeti Hand sprite sheet (char/yeti_hand.png):
+// [0: idle crack, 1: emerge1, 2: emerge2, 3: reach, 4: strike/grab]
+function loadYetiHandSpriteSheet(sources) {
+  const entry = {
+    img: new Image(),
+    frames: null, // { idle, emerge1, emerge2, reach, strike }
+    loaded: false
+  };
+  let srcIdx = 0;
+
+  function processSheet(img) {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const off = document.createElement("canvas");
+    off.width = w;
+    off.height = h;
+    const octx = off.getContext("2d");
+    octx.drawImage(img, 0, 0);
+
+    try {
+      const imgData = octx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+
+      // Key out white backdrop while preserving delicate blue-grey ice crack lines in Frame 1
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] === 0) continue;
+        const r = d[i], g = d[i + 1], b = d[i + 2];
+        const distFromWhite = Math.hypot(255 - r, 255 - g, 255 - b);
+        if (distFromWhite < 14) {
+          d[i + 3] = 0;
+        } else if (distFromWhite < 44) {
+          d[i + 3] = Math.round(((distFromWhite - 14) / 30) * 255);
+        }
+      }
+      octx.putImageData(imgData, 0, 0);
+
+      let globalMinY = h, globalMaxY = 0;
+      const colHasInk = new Uint8Array(w);
+      for (let x = 0; x < w; x++) {
+        for (let y = 0; y < h; y++) {
+          if (d[(y * w + x) * 4 + 3] > 22) {
+            colHasInk[x] = 1;
+            if (y < globalMinY) globalMinY = y;
+            if (y > globalMaxY) globalMaxY = y;
+          }
+        }
+      }
+
+      if (globalMaxY <= globalMinY) return;
+      globalMinY = Math.max(0, globalMinY - 2);
+      globalMaxY = Math.min(h - 1, globalMaxY + 2);
+      const sharedH = globalMaxY - globalMinY + 1;
+
+      // Group columns into horizontal frame segments (bridging small gaps between crack tips)
+      const rawSegs = [];
+      let segStart = -1;
+      for (let x = 0; x < w; x++) {
+        if (colHasInk[x] && segStart === -1) {
+          segStart = x;
+        } else if (!colHasInk[x] && segStart !== -1) {
+          rawSegs.push([segStart, x - 1]);
+          segStart = -1;
+        }
+      }
+      if (segStart !== -1) rawSegs.push([segStart, w - 1]);
+
+      const mergeGap = Math.max(8, Math.floor(w * 0.015));
+      const merged = [];
+      for (const seg of rawSegs) {
+        const prev = merged[merged.length - 1];
+        if (prev && seg[0] - prev[1] <= mergeGap) {
+          prev[1] = seg[1];
+        } else {
+          merged.push([seg[0], seg[1]]);
+        }
+      }
+      const validSegs = merged.filter(([x0, x1]) => (x1 - x0 + 1) >= Math.max(20, Math.floor(w * 0.04)));
+
+      const sliceRanges = [];
+      if (validSegs.length === 5) {
+        for (const [x0, x1] of validSegs) {
+          sliceRanges.push([Math.max(0, x0 - 2), Math.min(w - 1, x1 + 2)]);
+        }
+      } else {
+        const fifth = Math.floor(w / 5);
+        for (let k = 0; k < 5; k++) {
+          sliceRanges.push([k * fifth, k === 4 ? w - 1 : (k + 1) * fifth - 1]);
+        }
+      }
+
+      const canvases = sliceRanges.map(([x0, x1]) => {
+        const sw = Math.max(1, x1 - x0 + 1);
+        const c = document.createElement("canvas");
+        c.width = sw;
+        c.height = sharedH;
+        c.getContext("2d").drawImage(off, x0, globalMinY, sw, sharedH, 0, 0, sw, sharedH);
+        return c;
+      });
+
+      entry.frames = {
+        idle:    canvases[0],
+        emerge1: canvases[1],
+        emerge2: canvases[2],
+        reach:   canvases[3],
+        strike:  canvases[4]
+      };
+      entry.loaded = true;
     } catch (_) {}
   }
 
@@ -1038,40 +1159,29 @@ const EXTRA_SPRITES = {
   giantAxe:     loadOptionalImage("./char/giant_axe.png"),
   blade:        loadGroundEnemySprite("./char/blade.jpeg", "./char/blade_enemy.png", 0.785),
   knifer:       loadGroundEnemySprite(
-    ["./char/knifer.jpg", "./char/knifer.jpeg", "./char/knifer.png"],
+    ["./char/knifer.png", "./char/knifer.jpg", "./char/knifer.jpeg"],
     1.0
   ),
   bowman:       loadBowmanSpriteSheet([
-    "./Stages/002/bowman.png",
-    "./Stages/002/char/bowman.png",
-    "./Stages/002/bowman.jpg",
-    "./Stages/002/bowman.jpeg",
     "./char/bowman.png",
     "./char/bowman.jpg",
     "./char/bowman.jpeg"
   ]),
   wolf:         loadWolfSpriteSheet([
-    "./Stages/002/char/wolf.png",
-    "./Stages/002/char/wolf.jpg",
-    "./Stages/002/char/wolf.jpeg",
-    "./Stages/002/wolf.png",
-    "./Stages/002/wolf.jpg",
-    "./Stages/002/wolf.jpeg",
     "./char/wolf.png",
     "./char/wolf.jpg",
     "./char/wolf.jpeg"
   ], false),
   alpha_wolf:   loadWolfSpriteSheet([
-    "./Stages/002/char/alpha_wolf.png",
-    "./Stages/002/char/alpha_wolf.jpg",
-    "./Stages/002/char/alpha_wolf.jpeg",
-    "./Stages/002/alpha_wolf.png",
-    "./Stages/002/alpha_wolf.jpg",
-    "./Stages/002/alpha_wolf.jpeg",
     "./char/alpha_wolf.png",
     "./char/alpha_wolf.jpg",
     "./char/alpha_wolf.jpeg"
   ], true),
+  yeti_hand:    loadYetiHandSpriteSheet([
+    "./char/yeti_hand.png",
+    "./char/yeti_hand.jpg",
+    "./char/yeti_hand.jpeg"
+  ]),
   alien:        loadGroundEnemySprite("./char/alien.png", "./char/alien.jpeg", 0.90),
   hat:          loadGroundEnemySprite("./char/hat.png", "./char/hat.jpeg", 1.0),
   cannonball:   loadSpriteFloodFill("./char/cannonball.png", "./char/cannonball.jpeg"),
