@@ -1,4 +1,4 @@
-// js/scoreboard.js — UNBOUND SEEKERS Global Scoreboard (16 Boards × Top 5,000, Auto-Scaled)
+// js/scoreboard.js — UNBOUND SEEKERS Global Scoreboard (Stages × 16 Boards × Top 5,000)
 "use strict";
 
 const SCOREBOARD_API_URL = "https://script.google.com/macros/s/AKfycbyWETo6Kn9b__EvAXFPUHGQAMDSGQw92SZiL4zNOlJQL0jNb0MCUqh9RIrYaph3Axdt/exec";
@@ -8,27 +8,67 @@ const CARD_BASE_H = 550;
 const SUBMIT_TIMEOUT_MS = 30000; // 30s timeout -> auto-retrieve current table
 const FETCH_TIMEOUT_MS = 15000;  // 15s timeout for table reads
 
+const SCOREBOARD_STAGES = [
+  { id: "001", label: "Stage 001 · Ink Ruins" },
+  { id: "002", label: "Stage 002 · Snow Peak" }
+];
+
 const SCOREBOARD_BOARDS = [
   // 5 Easy (5C1)
-  { key: "E_ASTHMA",                   tier: "EASY",   label: "Easy · Asthma" },
-  { key: "E_BLIND",                    tier: "EASY",   label: "Easy · Blind" },
-  { key: "E_DEAF",                     tier: "EASY",   label: "Easy · Deaf" },
-  { key: "E_PROSTHESIS",               tier: "EASY",   label: "Easy · Prosthesis" },
-  { key: "E_TREMOR",                   tier: "EASY",   label: "Easy · Tremor" },
+  { key: "E_ASTHMA",                   shortCode: "A",   tier: "EASY",   label: "Easy · Asthma" },
+  { key: "E_BLIND",                    shortCode: "B",   tier: "EASY",   label: "Easy · Blind" },
+  { key: "E_DEAF",                     shortCode: "D",   tier: "EASY",   label: "Easy · Deaf" },
+  { key: "E_PROSTHESIS",               shortCode: "P",   tier: "EASY",   label: "Easy · Prosthesis" },
+  { key: "E_TREMOR",                   shortCode: "T",   tier: "EASY",   label: "Easy · Tremor" },
   // 10 Medium (5C3)
-  { key: "M_ASTHMA+BLIND+DEAF",        tier: "MEDIUM", label: "Med · Asthma + Blind + Deaf" },
-  { key: "M_ASTHMA+BLIND+PROSTHESIS",  tier: "MEDIUM", label: "Med · Asthma + Blind + Prosthesis" },
-  { key: "M_ASTHMA+BLIND+TREMOR",      tier: "MEDIUM", label: "Med · Asthma + Blind + Tremor" },
-  { key: "M_ASTHMA+DEAF+PROSTHESIS",   tier: "MEDIUM", label: "Med · Asthma + Deaf + Prosthesis" },
-  { key: "M_ASTHMA+DEAF+TREMOR",       tier: "MEDIUM", label: "Med · Asthma + Deaf + Tremor" },
-  { key: "M_ASTHMA+PROSTHESIS+TREMOR", tier: "MEDIUM", label: "Med · Asthma + Prosthesis + Tremor" },
-  { key: "M_BLIND+DEAF+PROSTHESIS",    tier: "MEDIUM", label: "Med · Blind + Deaf + Prosthesis" },
-  { key: "M_BLIND+DEAF+TREMOR",        tier: "MEDIUM", label: "Med · Blind + Deaf + Tremor" },
-  { key: "M_BLIND+PROSTHESIS+TREMOR",  tier: "MEDIUM", label: "Med · Blind + Prosthesis + Tremor" },
-  { key: "M_DEAF+PROSTHESIS+TREMOR",   tier: "MEDIUM", label: "Med · Deaf + Prosthesis + Tremor" },
+  { key: "M_ASTHMA+BLIND+DEAF",        shortCode: "ABD", tier: "MEDIUM", label: "Med · Asthma + Blind + Deaf" },
+  { key: "M_ASTHMA+BLIND+PROSTHESIS",  shortCode: "ABP", tier: "MEDIUM", label: "Med · Asthma + Blind + Prosthesis" },
+  { key: "M_ASTHMA+BLIND+TREMOR",      shortCode: "ABT", tier: "MEDIUM", label: "Med · Asthma + Blind + Tremor" },
+  { key: "M_ASTHMA+DEAF+PROSTHESIS",   shortCode: "ADP", tier: "MEDIUM", label: "Med · Asthma + Deaf + Prosthesis" },
+  { key: "M_ASTHMA+DEAF+TREMOR",       shortCode: "ADT", tier: "MEDIUM", label: "Med · Asthma + Deaf + Tremor" },
+  { key: "M_ASTHMA+PROSTHESIS+TREMOR", shortCode: "APT", tier: "MEDIUM", label: "Med · Asthma + Prosthesis + Tremor" },
+  { key: "M_BLIND+DEAF+PROSTHESIS",    shortCode: "BDP", tier: "MEDIUM", label: "Med · Blind + Deaf + Prosthesis" },
+  { key: "M_BLIND+DEAF+TREMOR",        shortCode: "BDT", tier: "MEDIUM", label: "Med · Blind + Deaf + Tremor" },
+  { key: "M_BLIND+PROSTHESIS+TREMOR",  shortCode: "BPT", tier: "MEDIUM", label: "Med · Blind + Prosthesis + Tremor" },
+  { key: "M_DEAF+PROSTHESIS+TREMOR",   shortCode: "DPT", tier: "MEDIUM", label: "Med · Deaf + Prosthesis + Tremor" },
   // 1 Hard (5C5)
-  { key: "H_ALL5",                     tier: "HARD",   label: "Hard · All 5 Traits" }
+  { key: "H_ALL5",                     shortCode: "ALL", tier: "HARD",   label: "Hard · All 5 Traits" }
 ];
+
+function normalizeScoreStageId(stageId) {
+  const raw = String(stageId || (typeof game !== "undefined" && game.stageId) || "001").trim();
+  const num = parseInt(raw, 10);
+  if (!Number.isFinite(num) || num < 1 || num > 999) return "001";
+  return String(num).padStart(3, "0");
+}
+
+// Stage 001 -> original names (e.g. "M_ASTHMA+BLIND+DEAF")
+// Stage 002+ -> simplified S00n_{CODE} (e.g. "S002_ABD", "S002_B", "S002_ALL")
+function toSheetBoardKey(stageId, baseBoardKey) {
+  const id = normalizeScoreStageId(stageId);
+  const parsed = splitSheetBoardKey(baseBoardKey, id);
+  const boardDef = SCOREBOARD_BOARDS.find(b => b.key === parsed.baseKey) || SCOREBOARD_BOARDS[1];
+
+  if (id === "001") return boardDef.key;
+  return `S${id}_${boardDef.shortCode}`;
+}
+
+function splitSheetBoardKey(fullOrBaseKey, fallbackStageId = null) {
+  const raw = String(fullOrBaseKey || "E_BLIND").trim();
+  const shortMatch = raw.match(/^S(\d{3})_([A-Z]+)$/);
+  if (shortMatch) {
+    const stageId = normalizeScoreStageId(shortMatch[1]);
+    const found = SCOREBOARD_BOARDS.find(b => b.shortCode === shortMatch[2]);
+    return {
+      stageId,
+      baseKey: found ? found.key : "E_BLIND"
+    };
+  }
+  return {
+    stageId: normalizeScoreStageId(fallbackStageId),
+    baseKey: SCOREBOARD_BOARDS.some(b => b.key === raw) ? raw : "E_BLIND"
+  };
+}
 
 function resolveBoardKeyFromTraits(traitsObj) {
   const active = Object.keys(traitsObj || {})
@@ -120,11 +160,16 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS)
 
 const ScoreboardUI = (() => {
   const boardCache = new Map();
-  let activeBoardKey = "E_BLIND";
+  let activeStageId = "001";
+  let activeBaseKey = "E_BLIND";
   let highlightRank = null;
   let rootEl = null;
   let cardEl = null;
   let retryTimer = null;
+
+  function getActiveSheetKey() {
+    return toSheetBoardKey(activeStageId, activeBaseKey);
+  }
 
   function applyResponsiveScale() {
     if (!cardEl || !isOpen()) return;
@@ -134,7 +179,18 @@ const ScoreboardUI = (() => {
     cardEl.style.transform = scale < 0.999 ? `scale(${scale.toFixed(4)})` : "none";
   }
 
-  function populateBoardDropdown(tierFilter, preferredKey) {
+  function ensureStageOption(stageId) {
+    const stageSel = rootEl.querySelector("#ub-sb-stage-select");
+    if (![...stageSel.options].some(o => o.value === stageId)) {
+      const opt = document.createElement("option");
+      opt.value = stageId;
+      opt.textContent = `Stage ${stageId}`;
+      stageSel.appendChild(opt);
+    }
+    stageSel.value = stageId;
+  }
+
+  function populateBoardDropdown(tierFilter, preferredBaseKey) {
     const boardSel = rootEl.querySelector("#ub-sb-board-select");
     const filtered = tierFilter === "ALL"
       ? SCOREBOARD_BOARDS
@@ -144,8 +200,8 @@ const ScoreboardUI = (() => {
       .map(b => `<option value="${b.key}">${b.label}</option>`)
       .join("");
 
-    if (preferredKey && filtered.some(b => b.key === preferredKey)) {
-      boardSel.value = preferredKey;
+    if (preferredBaseKey && filtered.some(b => b.key === preferredBaseKey)) {
+      boardSel.value = preferredBaseKey;
     } else if (filtered.length > 0) {
       boardSel.value = filtered[0].key;
     }
@@ -193,15 +249,15 @@ const ScoreboardUI = (() => {
       #ub-sb-controls {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 6px;
       }
       .ub-sb-select {
         background: #0f172a;
         color: #facc15;
         border: 1px solid #475569;
-        padding: 5px 8px;
+        padding: 5px 7px;
         font-family: inherit;
-        font-size: 13px;
+        font-size: 12px;
         border-radius: 4px;
       }
       #ub-sb-close {
@@ -328,7 +384,10 @@ const ScoreboardUI = (() => {
       <div id="ub-sb-card">
         <div id="ub-sb-header">
           <div id="ub-sb-controls">
-            <strong style="color:#facc15;font-size:15px;">GLOBAL TOP 5,000</strong>
+            <strong style="color:#facc15;font-size:14px;">TOP 5,000</strong>
+            <select id="ub-sb-stage-select" class="ub-sb-select">
+              ${SCOREBOARD_STAGES.map(s => `<option value="${s.id}">${s.label}</option>`).join("")}
+            </select>
             <select id="ub-sb-tier-select" class="ub-sb-select">
               <option value="ALL">All Tiers (16)</option>
               <option value="EASY">Easy (5)</option>
@@ -379,19 +438,26 @@ const ScoreboardUI = (() => {
     document.body.appendChild(rootEl);
     cardEl = rootEl.querySelector("#ub-sb-card");
 
+    const stageSel = rootEl.querySelector("#ub-sb-stage-select");
     const tierSel = rootEl.querySelector("#ub-sb-tier-select");
     const boardSel = rootEl.querySelector("#ub-sb-board-select");
-    populateBoardDropdown("ALL", activeBoardKey);
+    stageSel.value = activeStageId;
+    populateBoardDropdown("ALL", activeBaseKey);
+
+    stageSel.addEventListener("change", () => {
+      highlightRank = null;
+      selectBoard(activeBaseKey, { keepTierFilter: true, stageId: stageSel.value });
+    });
 
     tierSel.addEventListener("change", () => {
       highlightRank = null;
       const nextKey = populateBoardDropdown(tierSel.value, null);
-      selectBoard(nextKey, { keepTierFilter: true });
+      selectBoard(nextKey, { keepTierFilter: true, stageId: stageSel.value });
     });
 
     boardSel.addEventListener("change", () => {
       highlightRank = null;
-      selectBoard(boardSel.value, { keepTierFilter: true });
+      selectBoard(boardSel.value, { keepTierFilter: true, stageId: stageSel.value });
     });
 
     const nameInput = rootEl.querySelector("#ub-sb-name-input");
@@ -403,7 +469,7 @@ const ScoreboardUI = (() => {
     const scrollBox = rootEl.querySelector("#ub-sb-scroll");
     scrollBox.addEventListener("scroll", () => {
       const nearBottom = scrollBox.scrollTop + scrollBox.clientHeight >= scrollBox.scrollHeight - 60;
-      if (nearBottom) loadMoreRows(activeBoardKey);
+      if (nearBottom) loadMoreRows(getActiveSheetKey());
     });
 
     rootEl.querySelector("#ub-sb-refresh-btn").addEventListener("click", () => {
@@ -416,7 +482,6 @@ const ScoreboardUI = (() => {
 
     rootEl.querySelector("#ub-sb-close").addEventListener("click", close);
 
-    // Guarantee ESC always closes the scoreboard modal immediately without freezing
     window.addEventListener("keydown", (e) => {
       if (!isOpen()) return;
       if (e.key === "Escape" || e.key === "Esc") {
@@ -430,9 +495,9 @@ const ScoreboardUI = (() => {
     return rootEl;
   }
 
-  function getBoardState(boardKey) {
-    if (!boardCache.has(boardKey)) {
-      boardCache.set(boardKey, {
+  function getBoardState(sheetKey) {
+    if (!boardCache.has(sheetKey)) {
+      boardCache.set(sheetKey, {
         rows: [],
         total: 0,
         nextOffset: 0,
@@ -442,12 +507,12 @@ const ScoreboardUI = (() => {
         lastError: ""
       });
     }
-    return boardCache.get(boardKey);
+    return boardCache.get(sheetKey);
   }
 
-  function renderRows(boardKey) {
+  function renderRows(sheetKey) {
     const el = ensureModalDOM();
-    const state = getBoardState(boardKey);
+    const state = getBoardState(sheetKey);
     const tbody = el.querySelector("#ub-sb-tbody");
     const countEl = el.querySelector("#ub-sb-count-info");
     const statusEl = el.querySelector("#ub-sb-status");
@@ -484,22 +549,21 @@ const ScoreboardUI = (() => {
     }
   }
 
-  async function loadMoreRows(boardKey) {
-    const state = getBoardState(boardKey);
+  async function loadMoreRows(sheetKey) {
+    const state = getBoardState(sheetKey);
     if (state.loading || !state.hasMore) return;
 
     state.loading = true;
     state.lastError = "";
     const token = ++state.reqToken;
-    renderRows(boardKey);
+    renderRows(sheetKey);
 
     try {
-      const url = `${SCOREBOARD_API_URL}?board=${encodeURIComponent(boardKey)}&offset=${state.nextOffset}&limit=${PAGE_CHUNK_SIZE}&_t=${Date.now()}`;
+      const url = `${SCOREBOARD_API_URL}?board=${encodeURIComponent(sheetKey)}&offset=${state.nextOffset}&limit=${PAGE_CHUNK_SIZE}&_t=${Date.now()}`;
       const res = await fetchWithTimeout(url, { cache: "no-store" }, FETCH_TIMEOUT_MS);
       const data = await res.json();
 
-      // Ignore stale response if board was refreshed/reset while this request was in flight
-      if (boardCache.get(boardKey) !== state || state.reqToken !== token) return;
+      if (boardCache.get(sheetKey) !== state || state.reqToken !== token) return;
       if (!data.ok) throw new Error(data.error || "Failed to load");
 
       const incoming = Array.isArray(data.rows) ? data.rows : [];
@@ -508,30 +572,37 @@ const ScoreboardUI = (() => {
       state.nextOffset = data.nextOffset || state.rows.length;
       state.hasMore = incoming.length > 0 && Boolean(data.hasMore);
     } catch (err) {
-      if (boardCache.get(boardKey) !== state || state.reqToken !== token) return;
+      if (boardCache.get(sheetKey) !== state || state.reqToken !== token) return;
       state.lastError = err.message || "Network error";
-      state.hasMore = false; // Prevent scroll loop on error; user can click REFRESH
+      state.hasMore = false;
     } finally {
-      if (boardCache.get(boardKey) === state && state.reqToken === token) {
+      if (boardCache.get(sheetKey) === state && state.reqToken === token) {
         state.loading = false;
-        if (activeBoardKey === boardKey) renderRows(boardKey);
+        if (getActiveSheetKey() === sheetKey) renderRows(sheetKey);
       }
     }
   }
 
   async function selectBoard(boardKey, opts = {}) {
-    activeBoardKey = boardKey;
+    const parsed = splitSheetBoardKey(boardKey, opts.stageId);
+    activeStageId = parsed.stageId;
+    activeBaseKey = parsed.baseKey;
+    const sheetKey = getActiveSheetKey();
+
     const el = ensureModalDOM();
+    ensureStageOption(activeStageId);
     if (!opts.keepTierFilter) {
       el.querySelector("#ub-sb-tier-select").value = "ALL";
-      populateBoardDropdown("ALL", boardKey);
+      populateBoardDropdown("ALL", activeBaseKey);
+    } else {
+      el.querySelector("#ub-sb-board-select").value = activeBaseKey;
     }
     el.querySelector("#ub-sb-scroll").scrollTop = 0;
 
-    const state = getBoardState(boardKey);
-    renderRows(boardKey);
+    const state = getBoardState(sheetKey);
+    renderRows(sheetKey);
     if (state.rows.length === 0 && state.hasMore) {
-      await loadMoreRows(boardKey);
+      await loadMoreRows(sheetKey);
     }
   }
 
@@ -540,24 +611,26 @@ const ScoreboardUI = (() => {
       clearTimeout(retryTimer);
       retryTimer = null;
     }
-    const targetKey = activeBoardKey;
-    boardCache.delete(targetKey);
-    await selectBoard(targetKey, { keepTierFilter: true });
+    const targetSheetKey = getActiveSheetKey();
+    const targetStage = activeStageId;
+    const targetBase = activeBaseKey;
+    boardCache.delete(targetSheetKey);
+    await selectBoard(targetBase, { keepTierFilter: true, stageId: targetStage });
 
-    // If POST just succeeded (expectedMinTotal > 0) but Sheets hasn't flushed row 1 yet, retry once after 1.2s
-    const state = getBoardState(targetKey);
-    if (expectedMinTotal > 0 && state.rows.length === 0 && activeBoardKey === targetKey) {
+    const state = getBoardState(targetSheetKey);
+    if (expectedMinTotal > 0 && state.rows.length === 0 && getActiveSheetKey() === targetSheetKey) {
       retryTimer = setTimeout(async () => {
-        if (!isOpen() || activeBoardKey !== targetKey) return;
-        boardCache.delete(targetKey);
-        await selectBoard(targetKey, { keepTierFilter: true });
+        if (!isOpen() || getActiveSheetKey() !== targetSheetKey) return;
+        boardCache.delete(targetSheetKey);
+        await selectBoard(targetBase, { keepTierFilter: true, stageId: targetStage });
       }, 1200);
     }
   }
 
   function openVictorySubmit(gameState, heroState) {
     const el = ensureModalDOM();
-    const boardKey = resolveBoardKeyFromTraits(heroState.traits);
+    const stageId = normalizeScoreStageId(gameState?.stageId);
+    const baseKey = resolveBoardKeyFromTraits(heroState.traits);
     const baseFloors = Math.max(1, Math.floor(gameState.transitions || 0));
     const bossBonus = (gameState.bossDefeated || gameState.room?.roomType === "TREASURE" || gameState.room?.isFinal) ? 1 : 0;
     const floorBeaten = Number.isFinite(gameState.floorBeaten) ? gameState.floorBeaten : (baseFloors + bossBonus);
@@ -574,17 +647,19 @@ const ScoreboardUI = (() => {
     const msgEl = el.querySelector("#ub-sb-submit-msg");
     const nameInput = el.querySelector("#ub-sb-name-input");
 
-    if (!boardKey) {
+    if (!baseKey) {
       submitBox.style.display = "none";
-      selectBoard("E_BLIND");
+      selectBoard("E_BLIND", { stageId });
       return;
     }
+
+    const sheetBoardKey = toSheetBoardKey(stageId, baseKey);
 
     submitBox.style.display = "flex";
     submitBtn.disabled = false;
     msgEl.textContent = "Allowed: A-Z, a-z, 0-9, _ - . ! @ # $ + * ?";
     nameInput.value = getDefaultPlayerName();
-    summaryEl.textContent = `BOARD: ${boardKey}  |  SCORE: ${score.toLocaleString()}  |  FLOOR: ${floorBeaten}F  |  OS: ${os}  |  SITE: ${platform}`;
+    summaryEl.textContent = `STAGE ${stageId} (${sheetBoardKey})  |  SCORE: ${score.toLocaleString()}  |  FLOOR: ${floorBeaten}F  |  OS: ${os}  |  SITE: ${platform}`;
 
     let isSubmitting = false;
 
@@ -598,14 +673,14 @@ const ScoreboardUI = (() => {
       msgEl.textContent = "Posting score (auto-refreshing in 30s if slow)...";
 
       try {
-        const sig = computeScoreSignature(boardKey, cleanName, score, floorBeaten);
+        const sig = computeScoreSignature(sheetBoardKey, cleanName, score, floorBeaten);
         const res = await fetchWithTimeout(
           SCOREBOARD_API_URL,
           {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
             body: JSON.stringify({
-              boardKey,
+              boardKey: sheetBoardKey,
               name: cleanName,
               score,
               floorBeaten,
@@ -626,18 +701,17 @@ const ScoreboardUI = (() => {
 
         await refreshCurrentBoard(data.total || 1);
       } catch (err) {
-        // After 30s timeout (or network drop), automatically retrieve the current table
         msgEl.textContent = `${err.message} — retrieving current table...`;
         await refreshCurrentBoard(0);
 
-        const state = getBoardState(boardKey);
+        const state = getBoardState(sheetBoardKey);
         const savedRow = state.rows.find(
           r => r.name === cleanName && Number(r.score) === score && Number(r.floorBeaten) === floorBeaten
         );
 
         if (savedRow) {
           highlightRank = savedRow.rank;
-          renderRows(boardKey);
+          renderRows(sheetBoardKey);
           msgEl.textContent = `Saved! Rank #${savedRow.rank} of ${state.total} (${savedRow.endedAtGmt})`;
         } else {
           submitBtn.disabled = false;
@@ -648,17 +722,18 @@ const ScoreboardUI = (() => {
       }
     };
 
-    selectBoard(boardKey);
+    selectBoard(baseKey, { stageId });
     setTimeout(() => nameInput.focus(), 50);
   }
 
-  function openBrowser(initialBoardKey = "E_BLIND") {
+  function openBrowser(initialBoardKey = "E_BLIND", initialStageId = null) {
     const el = ensureModalDOM();
     highlightRank = null;
     el.querySelector("#ub-sb-submit-box").style.display = "none";
     el.style.display = "flex";
     applyResponsiveScale();
-    selectBoard(initialBoardKey);
+    const parsed = splitSheetBoardKey(initialBoardKey, initialStageId);
+    selectBoard(parsed.baseKey, { stageId: parsed.stageId });
   }
 
   function close() {
