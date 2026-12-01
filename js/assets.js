@@ -174,12 +174,36 @@ function loadSpriteFloodFill(primarySrc, fallbackSrc) {
         if (y + 1 < h && !visited[idx + w] && isBgPixel(idx + w)) { visited[idx + w] = 1; queue[tail++] = idx + w; }
       }
 
+ const visited = new Uint8Array(w * h);
+      const queue = new Int32Array(w * h);
+      let head = 0;
+      let tail = 0;
+      const isOuterWhite = (idx) => {
+        const p = idx * 4;
+        if (d[p + 3] === 0) return true;
+        return d[p] > 236 && d[p + 1] > 236 && d[p + 2] > 236;
+      };
+
+      for (let x = 0; x < w; x++) {
+        const topIdx = x;
+        const botIdx = (h - 1) * w + x;
+        if (!visited[topIdx] && isOuterWhite(topIdx)) { visited[topIdx] = 1; queue[tail++] = topIdx; }
+        if (!visited[botIdx] && isOuterWhite(botIdx)) { visited[botIdx] = 1; queue[tail++] = botIdx; }
+      }
+      while (head < tail) {
+        const idx = queue[head++];
+        d[idx * 4 + 3] = 0;
+        const x = idx % w;
+        const y = (idx - x) / w;
+        if (x > 0 && !visited[idx - 1] && isOuterWhite(idx - 1)) { visited[idx - 1] = 1; queue[tail++] = idx - 1; }
+        if (x + 1 < w && !visited[idx + 1] && isOuterWhite(idx + 1)) { visited[idx + 1] = 1; queue[tail++] = idx + 1; }
+        if (y > 0 && !visited[idx - w] && isOuterWhite(idx - w)) { visited[idx - w] = 1; queue[tail++] = idx - w; }
+        if (y + 1 < h && !visited[idx + w] && isOuterWhite(idx + w)) { visited[idx + w] = 1; queue[tail++] = idx + w; }
+      }
+
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
-          const idx = y * w + x;
-          if (!visited[idx] && d[idx * 4 + 3] > 0) {
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
+          if (d[(y * w + x) * 4 + 3] > 0) {
             if (y < minY) minY = y;
             if (y > maxY) maxY = y;
           }
