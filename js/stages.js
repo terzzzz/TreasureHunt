@@ -302,14 +302,14 @@ function createSnowEnemy(kind, centerX, slopes, minX, maxX, transitions, isBoss 
     y: Math.round(surfaceY) - h,
     w,
     h,
-    vx: isBoss ? -72 : (isWolf ? -78 : 0),
-    chaseSpeed: isBoss ? 118 : (isAlpha ? 182 : (isWolf ? 168 : 0)),
+ vx: isBoss ? -72 : (isWolf ? -23 : 0),
+    chaseSpeed: isBoss ? 118 : (isAlpha ? 55 : (isWolf ? 50 : 0)),
     minX,
     maxX,
     facing: -1,
     hp: isBoss ? Math.round(720 * (1 + transitions * 0.03)) : (isAlpha ? 82 : (isWolf ? 45 : 48)),
     maxHp: isBoss ? Math.round(720 * (1 + transitions * 0.03)) : (isAlpha ? 82 : (isWolf ? 45 : 48)),
-    atk: Math.round((isBoss ? 25 : (isAlpha ? 20 : (isWolf ? 14 : 16))) * atkMult),
+    atk: Math.max(1, Math.round((isBoss ? 25 : (isAlpha ? 8 : (isWolf ? 5.6 : 16))) * atkMult)),
     scoreValue: isBoss ? 5500 : (isAlpha ? 550 : (isWolf ? 300 : 320)),
     aiState: isBoss ? "CHASE" : (isWolf ? "PATROL" : "IDLE"),
     aiTimer: 0,
@@ -579,25 +579,26 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     let alphaSpawnedInRoom = false;
     let yetiHandCountInRoom = 0;
 
-    const findFlatSnowX = (segMin, segMax, preferredX) => {
-      const lo = segMin + 18;
-      const hi = segMax - 18;
+ const findFlatSnowX = (segMin, segMax, preferredX) => {
+      const lo = segMin + 14;
+      const hi = Math.min(innerR - 44, segMax + 16);
       if (lo > hi) return null;
-      const isFlatAt = (px) => {
+      const isValidSnowAt = (px) => {
         for (const sl of slopes) {
-          if (px >= sl.x1 + 14 && px <= sl.x2 - 14 && sl.x2 > sl.x1) {
+          if (px >= sl.x1 + 12 && px <= sl.x2 - 12 && sl.x2 > sl.x1) {
             const grade = Math.abs(sl.y2 - sl.y1) / (sl.x2 - sl.x1);
-            if (grade <= 0.22) return true;
+            if (grade <= 0.42) return true;
           }
         }
         return false;
       };
-      if (isFlatAt(preferredX)) return preferredX;
-      for (let offset = 16; offset <= (hi - lo); offset += 16) {
-        if (preferredX + offset <= hi && isFlatAt(preferredX + offset)) return preferredX + offset;
-        if (preferredX - offset >= lo && isFlatAt(preferredX - offset)) return preferredX - offset;
+      if (isValidSnowAt(preferredX)) return preferredX;
+      for (let offset = 12; offset <= (hi - lo); offset += 12) {
+        if (preferredX + offset <= hi && isValidSnowAt(preferredX + offset)) return preferredX + offset;
+        if (preferredX - offset >= lo && isValidSnowAt(preferredX - offset)) return preferredX - offset;
       }
       return null;
+    
     };
 
     for (let sIdx = 0; sIdx < patrolSegments.length; sIdx++) {
@@ -630,13 +631,37 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
           }
         }
 
-        const enemy = createSnowEnemy(pickedKind, cx, slopes, seg.minX, seg.maxX, stageIndex, false);
+const enemy = createSnowEnemy(pickedKind, cx, slopes, seg.minX, seg.maxX, stageIndex, false);
         if (pickedKind === "bowman" || pickedKind === "yeti_hand") {
           enemy.vx = 0;
           enemy.facing = -1;
         }
         enemy.animTimer = rng.next() * 6;
         enemies.push(enemy);
+      }
+    }
+
+    // Guarantee at least 1 Yeti Hand ambushes the player on every Stage 2 floor
+    if (yetiHandCountInRoom === 0 && patrolSegments.length > 0) {
+      for (let sIdx = patrolSegments.length - 1; sIdx >= 0; sIdx--) {
+        const seg = patrolSegments[sIdx];
+        const midX = Math.round((seg.minX + seg.maxX) * 0.5);
+        const handX = findFlatSnowX(seg.minX, seg.maxX, midX);
+        if (handX !== null) {
+          const handEnemy = createSnowEnemy("yeti_hand", handX, slopes, seg.minX, seg.maxX, stageIndex, false);
+          handEnemy.vx = 0;
+          handEnemy.facing = -1;
+          handEnemy.animTimer = rng.next() * 6;
+          if (enemies.length >= maxRoomEnemies) {
+            const replaceIdx = enemies.findIndex(e => e.kind === "wolf");
+            if (replaceIdx !== -1) enemies[replaceIdx] = handEnemy;
+            else enemies[enemies.length - 1] = handEnemy;
+          } else {
+            enemies.push(handEnemy);
+          }
+          yetiHandCountInRoom++;
+          break;
+        }
       }
     }
 
