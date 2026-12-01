@@ -102,7 +102,6 @@ function getAlignedSnowPathSprite() {
     const imgData = pctx.getImageData(0, 0, w, h);
     const d = imgData.data;
 
-    // Strip any light scan background above the top ink outline of the snow crust in each column
     for (let x = 0; x < w; x++) {
       for (let y = 0; y < h; y++) {
         const p = (y * w + x) * 4;
@@ -176,7 +175,6 @@ function drawStage002Terrain(ctx, scr, worldW, worldH) {
       for (let tx = sl.x1; tx < sl.x2; tx += tileW) {
         const ty = sl.y1 + (tx - sl.x1) * slopeM - 3;
         ctx.save();
-        // Shear vertically so top snow crust follows the slope while icicles hang straight down
         ctx.transform(1, slopeM, 0, 1, tx, ty);
         ctx.drawImage(pathSprite, 0, 0, tileW, tileH);
         ctx.restore();
@@ -359,7 +357,6 @@ function drawWolfEnemy(ctx, e) {
     }
   }
 
-  // Howl shockwave rings when Silver Alpha Wolf roars
   if (e.aiState === "ROAR") {
     const pulse = ((Date.now() % 450) / 450);
     const cx = e.x + e.w * 0.5;
@@ -396,7 +393,6 @@ function drawWolfEnemy(ctx, e) {
     ctx.restore();
   }
 
-  // Mid-leap ice fang / claw slash trail
   if (e.aiState === "LEAP") {
     ctx.save();
     ctx.strokeStyle = e.kind === "alpha_wolf" ? "rgba(224, 242, 254, 0.85)" : "rgba(56, 189, 248, 0.8)";
@@ -461,81 +457,130 @@ function drawBowmanEnemy(ctx, e) {
   }
 }
 
-function drawYetiHandEnemy(ctx, e) {
+function resolveYetiHandSurface(e, scr) {
+  const cx = e.x + e.w * 0.5;
+  const currentBottom = e.y + e.h;
+
+  if (scr) {
+    let bestSlope = null;
+    let bestSlopeY = null;
+    for (const sl of (scr.slopes || [])) {
+      if (cx >= sl.x1 && cx <= sl.x2 && sl.x2 > sl.x1) {
+        const y = sl.y1 + ((cx - sl.x1) / (sl.x2 - sl.x1)) * (sl.y2 - sl.y1);
+        if (y >= e.y - 24 && y <= currentBottom + 140) {
+          if (bestSlopeY === null || Math.abs(y - currentBottom) < Math.abs(bestSlopeY - currentBottom)) {
+            bestSlopeY = y;
+            bestSlope = sl;
+          }
+        }
+      }
+    }
+    if (bestSlope && bestSlopeY !== null) {
+      const angle = Math.atan2(bestSlope.y2 - bestSlope.y1, bestSlope.x2 - bestSlope.x1);
+      return { y: bestSlopeY, angle };
+    }
+
+    let bestFlatY = null;
+    for (const list of [scr.solids || [], scr.oneWay || []]) {
+      for (const s of list) {
+        if (cx >= s.x && cx <= s.x + s.w && s.y >= e.y - 12 && s.y <= currentBottom + 140) {
+          if (bestFlatY === null || Math.abs(s.y - currentBottom) < Math.abs(bestFlatY - currentBottom)) {
+            bestFlatY = s.y;
+          }
+        }
+      }
+    }
+    if (bestFlatY !== null) return { y: bestFlatY, angle: 0 };
+  }
+
+  const fallbackY = typeof e.groundY === "number"
+    ? e.groundY
+    : (typeof e.baseY === "number" ? e.baseY : currentBottom);
+  return { y: fallbackY, angle: 0 };
+}
+
+function drawYetiHandEnemy(ctx, e, scr) {
   const state = e.aiState || "IDLE";
-  const groundY = Math.round(e.y + e.h);
   const cx = Math.round(e.x + e.w * 0.5);
 
-  // Subtle snow crack at the ground line
-  ctx.save();
-  ctx.strokeStyle = state === "IDLE" ? "rgba(51, 65, 85, 0.55)" : "#0f172a";
-  ctx.lineWidth = state === "IDLE" ? 2 : 3;
-  ctx.beginPath();
-  ctx.moveTo(cx - 16, groundY - 1);
-  ctx.lineTo(cx - 5, groundY + 2);
-  ctx.lineTo(cx + 6, groundY - 2);
-  ctx.lineTo(cx + 16, groundY - 1);
-  ctx.stroke();
-  ctx.restore();
-
-  // Dormant under the snow until triggered
-  if (state === "IDLE") return;
-
-  const windup = Math.max(0.1, e.windupSec || 2.2);
-  const emergeProgress = state === "EMERGE"
-    ? Math.max(0.15, Math.min(1, 1 - (e.aiTimer || 0) / windup))
-    : 1;
+  if (e._anchorGroundY == null || state === "IDLE") {
+    const surface = resolveYetiHandSurface(e, scr);
+    e._anchorGroundY = surface.y;
+    e._anchorSlopeAngle = surface.angle;
+  }
+  const groundY = Math.round(e._anchorGroundY);
+  const slopeAngle = e._anchorSlopeAngle || 0;
 
   const sheet = (typeof EXTRA_SPRITES !== "undefined")
     ? (EXTRA_SPRITES.yeti_hand || EXTRA_SPRITES.yetiHand)
     : null;
+  const frames = sheet && sheet.loaded ? sheet.frames : null;
+
   let sprite = null;
-  if (sheet) {
-    if (sheet.frames) {
-      const f = sheet.frames;
-      if (state === "STUCK") {
-        sprite = f.strike || f.attack || f.stuck || f.grab || f.idle;
-      } else {
-        sprite = f.emerge || f.windup || f.reach || f.idle;
-      }
-    } else if (sheet.loaded) {
-      sprite = sheet.canvas || sheet.img || sheet;
+  if (frames) {
+    if (state === "IDLE") {
+      sprite = frames.idle;
+    } else if (state === "EMERGE") {
+      const windup = Math.max(0.1, e.windupSec || 2.2);
+      const progress = Math.max(0, Math.min(1, 1 - (e.aiTimer || 0) / windup));
+      if (progress < 0.35) sprite = frames.emerge1 || frames.idle;
+      else if (progress < 0.70) sprite = frames.emerge2 || frames.reach;
+      else sprite = frames.reach || frames.strike;
+    } else {
+      sprite = frames.strike || frames.reach;
     }
+  } else if (sheet && sheet.loaded) {
+    sprite = sheet.canvas || sheet.img || sheet;
   }
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(e.x - 24, e.y - 36, e.w + 48, e.h + 36);
-  ctx.clip();
-
-  if (e.hurtTimer > 0) ctx.filter = "brightness(1.8)";
-  const visibleOffsetY = Math.round((1 - emergeProgress) * e.h);
 
   if (sprite) {
     const aspect = (sprite.width || e.w) / Math.max(1, sprite.height || e.h);
-    const drawH = Math.round(e.h * 1.15);
-    const drawW = Math.max(e.w, Math.round(drawH * aspect));
-    const drawX = Math.round(e.x + (e.w - drawW) * 0.5);
-    const drawY = Math.round(groundY - drawH + visibleOffsetY);
-    // yeti_hand sprite does not need horizontal inversion
-    drawFlippedOrNormal(ctx, sprite, drawX, drawY, drawW, drawH, false);
-  } else {
-    const handTop = groundY - Math.round(e.h * emergeProgress);
-    ctx.fillStyle = "#e0f2fe";
-    ctx.strokeStyle = "#0f172a";
-    ctx.lineWidth = 2;
-    ctx.fillRect(cx - 8, handTop + 12, 16, groundY - (handTop + 12));
-    ctx.strokeRect(cx - 8, handTop + 12, 16, groundY - (handTop + 12));
-    for (let f = -1; f <= 1; f++) {
-      ctx.fillRect(cx + f * 6 - 2, handTop, 4, 14);
-    }
-  }
-  ctx.restore();
+    const drawW = Math.max(68, Math.round(e.w * 1.7));
+    const drawH = Math.max(60, Math.round(drawW / Math.max(0.25, aspect)));
+    const flipX = (e.facing || 1) < 0;
 
-  if (e.hp < e.maxHp) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(cx, groundY + 4);
+    if (slopeAngle) ctx.rotate(slopeAngle * 0.65);
+    if (flipX) ctx.scale(-1, 1);
+    if (e.hurtTimer > 0) ctx.filter = "brightness(1.8)";
+    else if ((e.stunTimer || 0) > 0) ctx.filter = "sepia(0.55) brightness(1.25)";
+    ctx.drawImage(sprite, Math.round(-drawW * 0.5), Math.round(-drawH), drawW, drawH);
+    ctx.restore();
+  } else {
+    ctx.save();
+    ctx.strokeStyle = "#475569";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 20, groundY + 1);
+    ctx.lineTo(cx - 7, groundY + 3);
+    ctx.lineTo(cx + 6, groundY);
+    ctx.lineTo(cx + 20, groundY + 2);
+    ctx.stroke();
+
+    if (state !== "IDLE") {
+      const windup = Math.max(0.1, e.windupSec || 2.2);
+      const emergeProgress = state === "EMERGE"
+        ? Math.max(0.2, Math.min(1, 1 - (e.aiTimer || 0) / windup))
+        : 1;
+      const handTop = groundY - Math.round(52 * emergeProgress);
+      ctx.fillStyle = "#e0f2fe";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.fillRect(cx - 8, handTop + 12, 16, groundY - (handTop + 12));
+      ctx.strokeRect(cx - 8, handTop + 12, 16, groundY - (handTop + 12));
+      for (let f = -1; f <= 1; f++) {
+        ctx.fillRect(cx + f * 6 - 2, handTop, 4, 14);
+      }
+    }
+    ctx.restore();
+  }
+
+  if (state !== "IDLE" && e.hp < e.maxHp) {
     const barW = 34;
     const bx = Math.round(e.x + (e.w - barW) * 0.5);
-    const by = Math.round(e.y - 10);
+    const by = Math.round(groundY - 62);
     ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
     ctx.fillRect(bx - 1, by - 1, barW + 2, 6);
     ctx.fillStyle = "#38bdf8";
@@ -549,7 +594,6 @@ function drawStage002BossOrSpecialEnemy(ctx, e) {
       ? (EXTRA_SPRITES.alien.canvas || EXTRA_SPRITES.alien.img || EXTRA_SPRITES.alien)
       : null;
     if (sprite) {
-      // Alien raw sprite faces left (-1); do not invert when facing left
       drawFlippedOrNormal(ctx, sprite, e.x - 4, e.y - 4, e.w + 8, e.h + 4, (e.facing || -1) > 0);
     } else {
       ctx.fillStyle = "#38bdf8";
@@ -567,31 +611,26 @@ function drawStage002BossOrSpecialEnemy(ctx, e) {
     return;
   }
 
-  // Summit Boss ("THE FROST TITAN" / giant)
   ctx.save();
   if (e.hurtTimer > 0) ctx.filter = "brightness(1.75)";
   const cx = e.x + e.w * 0.5;
   const dir = e.facing || -1;
 
-  // Frosted armored torso & shoulders
   ctx.fillStyle = "#1e3a5f";
   ctx.fillRect(e.x + 12, e.y + 34, e.w - 24, e.h - 58);
   ctx.fillStyle = "#bae6fd";
   ctx.fillRect(e.x + 6, e.y + 30, e.w - 12, 16);
 
-  // Horned frost helm
   ctx.fillStyle = "#e0f2fe";
   ctx.fillRect(cx - 18, e.y + 6, 36, 26);
   ctx.fillStyle = "#38bdf8";
   ctx.fillRect(dir > 0 ? cx + 4 : cx - 14, e.y + 15, 10, 5);
 
-  // Legs
   const stride = Math.sin((e.animTimer || 0) * 8) * 6;
   ctx.fillStyle = "#0f172a";
   ctx.fillRect(cx - 22, e.y + e.h - 28 + stride, 16, 28 - stride);
   ctx.fillRect(cx + 6, e.y + e.h - 28 - stride, 16, 28 + stride);
 
-  // Giant Ice Greataxe
   ctx.translate(cx + dir * 16, e.y + e.h * 0.46);
   ctx.rotate((e.weaponAngle || -0.35) * dir);
   ctx.fillStyle = "#475569";
@@ -606,7 +645,6 @@ function drawStage002BossOrSpecialEnemy(ctx, e) {
   ctx.fill();
   ctx.restore();
 
-  // Boss HP bar
   const barW = Math.max(76, e.w);
   const bx = Math.round(e.x + (e.w - barW) * 0.5);
   const by = Math.round(e.y - 16);
@@ -703,7 +741,7 @@ function drawStage002EnemiesAndPickups(ctx, scr) {
     } else if (e.kind === "bowman") {
       drawBowmanEnemy(ctx, e);
     } else if (e.kind === "yeti_hand") {
-      drawYetiHandEnemy(ctx, e);
+      drawYetiHandEnemy(ctx, e, scr);
     } else {
       drawStage002BossOrSpecialEnemy(ctx, e);
     }
