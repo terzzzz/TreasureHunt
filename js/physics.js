@@ -911,10 +911,10 @@ function stepProjectilesAndPickups(scr) {
     if (hitEnemy) game.bones.splice(i, 1);
   }
 
-  // Enemy ranged projectiles (e.g. Bowman crossbow bolts)
+  // Enemy ranged projectiles (Bowman arrows travel straight without gravity influence)
   for (let i = game.enemyProjectiles.length - 1; i >= 0; i--) {
     const proj = game.enemyProjectiles[i];
-    proj.life = (proj.life ?? 3.0) - DT;
+    proj.life = (proj.life ?? 5.5) - DT;
     if (proj.life <= 0) {
       game.enemyProjectiles.splice(i, 1);
       continue;
@@ -922,7 +922,10 @@ function stepProjectilesAndPickups(scr) {
 
     const prevCx = proj.x + (proj.w || 28) * 0.5;
     const prevCy = proj.y + (proj.h || 6) * 0.5;
-    proj.vy += (proj.gravity ?? 95) * DT;
+    const isStraightArrow = proj.kind === "arrow" || proj.type === "arrow";
+    if (!isStraightArrow) {
+      proj.vy += (proj.gravity ?? 95) * DT;
+    }
     proj.x += proj.vx * DT;
     proj.y += proj.vy * DT;
     const curCx = proj.x + (proj.w || 28) * 0.5;
@@ -1700,8 +1703,6 @@ function stepEnemies(scr) {
           const dir = e.facing || (dx < 0 ? -1 : 1);
           const muzzleX = dir === 1 ? (e.x + e.w + 4) : (e.x - 32);
           const muzzleY = e.y + e.h * 0.34;
-          const rawPitch = Math.atan2(hy - muzzleY, Math.max(28, Math.abs(hx - muzzleX)));
-          const clampedPitch = Math.max(-0.52, Math.min(0.52, rawPitch));
           const spd = e.arrowSpeed || BOWMAN_ARROW_SPEED;
 
           if (!Array.isArray(game.enemyProjectiles)) game.enemyProjectiles = [];
@@ -1712,11 +1713,11 @@ function stepEnemies(scr) {
             y: muzzleY,
             w: 28,
             h: 6,
-            vx: dir * Math.cos(clampedPitch) * spd,
-            vy: Math.sin(clampedPitch) * spd,
-            gravity: 95,
+            vx: dir * spd,
+            vy: 0,
+            gravity: 0,
             damage: e.atk || Math.round(16 * atkMult),
-            life: 3.0
+            life: 5.5
           });
 
           spawnParticles(muzzleX + (dir === 1 ? 6 : 22), muzzleY + 3, "#e0f2fe", 6, 95);
