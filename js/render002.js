@@ -78,28 +78,95 @@ function drawBottomlessChasmAbyss(ctx, scr, worldW, worldH) {
   ctx.restore();
 }
 
-function drawStage002Terrain(ctx, scr, worldW, worldH) {
-  const pathSprite = (typeof STAGE_002_PATH_SPRITE !== "undefined" && STAGE_002_PATH_SPRITE.loaded)
-    ? STAGE_002_PATH_SPRITE.canvas
+// Trims transparent/light-gray top scan margin above the dark snow crust outline so characters stand flush on the snow
+function getAlignedSnowPathSprite() {
+  const holder = (typeof STAGE_002_PATH_SPRITE !== "undefined" && STAGE_002_PATH_SPRITE.loaded)
+    ? STAGE_002_PATH_SPRITE
     : ((typeof STAGE_002_PATH2_SPRITE !== "undefined" && STAGE_002_PATH2_SPRITE.loaded)
-      ? STAGE_002_PATH2_SPRITE.canvas
+      ? STAGE_002_PATH2_SPRITE
       : null);
+  if (!holder || !holder.canvas) return null;
+  if (holder._alignedCanvas) return holder._alignedCanvas;
 
-// 1. Diagonal Snow Slopes & Ground Paths (with Stages/002/path.jpg texture)
+  const src = holder.canvas;
+  const w = src.width;
+  const h = src.height;
+  if (w <= 0 || h <= 0) return src;
+
+  try {
+    const probe = document.createElement("canvas");
+    probe.width = w;
+    probe.height = h;
+    const pctx = probe.getContext("2d");
+    pctx.drawImage(src, 0, 0);
+    const imgData = pctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+
+    // Strip any light scan background above the top ink outline of the snow crust in each column
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < h; y++) {
+        const p = (y * w + x) * 4;
+        const a = d[p + 3];
+        if (a === 0) continue;
+        const r = d[p], g = d[p + 1], b = d[p + 2];
+        const isLightMargin = r > 224 && g > 224 && b > 224 && Math.abs(r - b) < 20;
+        if (isLightMargin) {
+          d[p + 3] = 0;
+        } else {
+          break;
+        }
+      }
+    }
+    pctx.putImageData(imgData, 0, 0);
+
+    const colTops = [];
+    let maxY = 0;
+    for (let x = 0; x < w; x++) {
+      let foundTop = -1;
+      for (let y = 0; y < h; y++) {
+        if (d[(y * w + x) * 4 + 3] > 64) {
+          if (foundTop === -1) foundTop = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+      if (foundTop !== -1) colTops.push(foundTop);
+    }
+
+    if (colTops.length > 0 && maxY > 0) {
+      colTops.sort((a, b) => a - b);
+      const crustTopY = colTops[Math.floor(colTops.length * 0.5)];
+      const cropH = Math.max(8, maxY - crustTopY + 1);
+      const trimmed = document.createElement("canvas");
+      trimmed.width = w;
+      trimmed.height = cropH;
+      trimmed.getContext("2d").drawImage(probe, 0, crustTopY, w, cropH, 0, 0, w, cropH);
+      holder._alignedCanvas = trimmed;
+      return trimmed;
+    }
+  } catch (_) {}
+
+  holder._alignedCanvas = src;
+  return src;
+}
+
+function drawStage002Terrain(ctx, scr, worldW, worldH) {
+  const pathSprite = getAlignedSnowPathSprite();
+
+  // 1. Diagonal Snow Slopes & Ground Paths (with Stages/002/path.jpg texture aligned flush to collision surface)
   for (const sl of (scr.slopes || [])) {
     const spanW = sl.x2 - sl.x1;
     if (spanW <= 0) continue;
     const slopeM = (sl.y2 - sl.y1) / spanW;
 
     if (pathSprite) {
-      const tileH = 56;
+      const tileH = 44;
       const scale = tileH / Math.max(1, pathSprite.height);
       const tileW = Math.max(48, Math.round(pathSprite.width * scale));
 
       ctx.save();
       ctx.beginPath();
-      ctx.moveTo(sl.x1, sl.y1 - 6);
-      ctx.lineTo(sl.x2, sl.y2 - 6);
+      ctx.moveTo(sl.x1, sl.y1 - 5);
+      ctx.lineTo(sl.x2, sl.y2 - 5);
       ctx.lineTo(sl.x2, sl.y2 + tileH + 8);
       ctx.lineTo(sl.x1, sl.y1 + tileH + 8);
       ctx.closePath();
@@ -174,17 +241,19 @@ function drawStage002Terrain(ctx, scr, worldW, worldH) {
     }
 
     if (pathSprite && s.w >= 48) {
-      const tileH = Math.max(22, Math.min(36, s.h + 6));
+      const tileH = Math.max(24, Math.min(40, s.h + 10));
       const scale = tileH / pathSprite.height;
       const tileW = Math.max(32, Math.round(pathSprite.width * scale));
 
       ctx.save();
       ctx.beginPath();
-      ctx.rect(s.x, s.y - 3, s.w, s.h + 8);
+      ctx.rect(s.x, s.y - 4, s.w, tileH + 8);
       ctx.clip();
+      ctx.imageSmoothingEnabled = false;
       for (let tx = s.x; tx < s.x + s.w; tx += tileW) {
-        ctx.drawImage(pathSprite, tx, s.y - 2, tileW, tileH);
+        ctx.drawImage(pathSprite, tx, s.y - 3, tileW, tileH);
       }
+      ctx.imageSmoothingEnabled = true;
       ctx.restore();
     } else {
       ctx.fillStyle = "#475569";
@@ -208,20 +277,22 @@ function drawStage002Terrain(ctx, scr, worldW, worldH) {
 
   // 4. Red Cliff Warning Stakes at Bottomless Chasm Edges
   for (const st of (scr.cliffStakes || [])) {
+    const slopeY = (typeof sampleSlopeFloorY === "function") ? sampleSlopeFloorY(scr, st.x) : null;
+    const baseY = slopeY !== null ? slopeY : st.y;
     ctx.save();
     ctx.strokeStyle = "#475569";
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(st.x, st.y + 2);
-    ctx.lineTo(st.x, st.y - 22);
+    ctx.moveTo(st.x, baseY + 4);
+    ctx.lineTo(st.x, baseY - 22);
     ctx.stroke();
 
     const dir = st.side === "left" ? 1 : -1;
     ctx.fillStyle = "#ef4444";
     ctx.beginPath();
-    ctx.moveTo(st.x, st.y - 22);
-    ctx.lineTo(st.x + dir * 11, st.y - 17);
-    ctx.lineTo(st.x, st.y - 12);
+    ctx.moveTo(st.x, baseY - 22);
+    ctx.lineTo(st.x + dir * 11, baseY - 17);
+    ctx.lineTo(st.x, baseY - 12);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -593,7 +664,7 @@ function drawStage002EnemyArrows(ctx) {
     const arrowSprite = EXTRA_SPRITES?.bowman?.frames?.arrow;
     const cx = proj.x + (proj.w || 28) * 0.5;
     const cy = proj.y + (proj.h || 6) * 0.5;
-    const vx = proj.vx ?? -390;
+    const vx = proj.vx ?? -110;
     const vy = proj.vy ?? 0;
     const facing = vx < 0 ? -1 : 1;
     const tilt = Math.atan2(vy, Math.abs(vx) || 1) * facing;
