@@ -85,39 +85,63 @@ function drawStage002Terrain(ctx, scr, worldW, worldH) {
       ? STAGE_002_PATH_SPRITE.canvas
       : null);
 
-  // 1. Diagonal Snow Slopes
+// 1. Diagonal Snow Slopes & Ground Paths (with Stages/002/path.jpg texture)
   for (const sl of (scr.slopes || [])) {
-    const depth = sl.thickness || 26;
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(sl.x1, sl.y1);
-    ctx.lineTo(sl.x2, sl.y2);
-    ctx.lineTo(sl.x2, sl.y2 + depth);
-    ctx.lineTo(sl.x1, sl.y1 + depth);
-    ctx.closePath();
+    const spanW = sl.x2 - sl.x1;
+    if (spanW <= 0) continue;
+    const slopeM = (sl.y2 - sl.y1) / spanW;
 
-    const rockGrad = ctx.createLinearGradient(0, Math.min(sl.y1, sl.y2), 0, Math.max(sl.y1, sl.y2) + depth);
-    rockGrad.addColorStop(0, "#bae6fd");
-    rockGrad.addColorStop(0.35, "#64748b");
-    rockGrad.addColorStop(1, "#334155");
-    ctx.fillStyle = rockGrad;
-    ctx.fill();
+    if (pathSprite) {
+      const tileH = 56;
+      const scale = tileH / Math.max(1, pathSprite.height);
+      const tileW = Math.max(48, Math.round(pathSprite.width * scale));
 
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 7;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(sl.x1, sl.y1 + 2);
-    ctx.lineTo(sl.x2, sl.y2 + 2);
-    ctx.stroke();
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(sl.x1, sl.y1 - 6);
+      ctx.lineTo(sl.x2, sl.y2 - 6);
+      ctx.lineTo(sl.x2, sl.y2 + tileH + 8);
+      ctx.lineTo(sl.x1, sl.y1 + tileH + 8);
+      ctx.closePath();
+      ctx.clip();
 
-    ctx.strokeStyle = "#38bdf8";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(sl.x1, sl.y1 + 6);
-    ctx.lineTo(sl.x2, sl.y2 + 6);
-    ctx.stroke();
-    ctx.restore();
+      ctx.imageSmoothingEnabled = false;
+      for (let tx = sl.x1; tx < sl.x2; tx += tileW) {
+        const ty = sl.y1 + (tx - sl.x1) * slopeM - 3;
+        ctx.save();
+        // Shear vertically so top snow crust follows the slope while icicles hang straight down
+        ctx.transform(1, slopeM, 0, 1, tx, ty);
+        ctx.drawImage(pathSprite, 0, 0, tileW, tileH);
+        ctx.restore();
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.restore();
+    } else {
+      const depth = sl.thickness || 26;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(sl.x1, sl.y1);
+      ctx.lineTo(sl.x2, sl.y2);
+      ctx.lineTo(sl.x2, sl.y2 + depth);
+      ctx.lineTo(sl.x1, sl.y1 + depth);
+      ctx.closePath();
+
+      const rockGrad = ctx.createLinearGradient(0, Math.min(sl.y1, sl.y2), 0, Math.max(sl.y1, sl.y2) + depth);
+      rockGrad.addColorStop(0, "#bae6fd");
+      rockGrad.addColorStop(0.35, "#64748b");
+      rockGrad.addColorStop(1, "#334155");
+      ctx.fillStyle = rockGrad;
+      ctx.fill();
+
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 7;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(sl.x1, sl.y1 + 2);
+      ctx.lineTo(sl.x2, sl.y2 + 2);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // 2. Solid Snow Floors & Frosted Stone Walls
