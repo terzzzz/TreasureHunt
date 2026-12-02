@@ -1,6 +1,10 @@
-/* js/stage-paths.js — load as a regular script before js/assets.js */
+/* js/stage-paths.js — load after the book definitions and before js/assets.js */
 (() => {
   "use strict";
+
+  if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "function") {
+    throw new Error("Load js/books.js and the book definitions before js/stage-paths.js.");
+  }
 
   // Resolve from this script so the game also works in a hosted subfolder.
   const projectRoot = new URL("../", document.currentScript.src);
@@ -19,41 +23,46 @@
     };
   }
 
-  const char = filesIn("char/");
-  const books = new Map();
+  function bookKey(id) {
+    return String(id).padStart(3, "0");
+  }
 
-  function registerBook(id, layoutFile, extras = {}) {
+  const char = filesIn("char/");
+  const pathsById = new Map();
+
+  for (const book of UBBooks.list()) {
+    const id = bookKey(book.id);
     const folder = `Stages/${id}/`;
     const asset = filesIn(folder);
 
-    books.set(id, Object.freeze({
-      asset,                         // Files directly inside Stages/<id>/
-      bg: filesIn(`${folder}bg/`),   // Images inside Stages/<id>/bg/
-      layoutURL: layoutFile === null ? null : asset(layoutFile),
-      ...extras
-    }));
+    const paths = {
+      asset,
+      bg: filesIn(`${folder}bg/`),
+
+      // Ink Ruins uses a JSON layout. Do not invent a stage.json for Snow Peak.
+      layoutURL: id === "001" ? asset("stage.json") : null
+    };
+
+    if (id === "002") {
+      // These are shared character assets, NOT files inside Stages/002/.
+      paths.yetiSheets = Object.freeze({
+        idleWalk: char("yeti001.jpeg"),
+        melee:    char("yeti002.jpeg"),
+        summon:   char("yeti003.jpeg")
+      });
+    }
+
+    pathsById.set(id, Object.freeze(paths));
   }
-
-  registerBook("001", "stage.json");
-
-  // Snow Peak generates its rooms in JS; there is no 002/stage.json.
-  registerBook("002", null, {
-    yetiSheets: Object.freeze({
-      idleWalk: char("yeti001.jpeg"),
-      melee:    char("yeti002.jpeg"),
-      summon:   char("yeti003.jpeg")
-    })
-  });
 
   globalThis.UBStagePaths = Object.freeze({
     char,
     traitsURL: char("traits.json"),
 
     forBook(id) {
-      const key = String(id).padStart(3, "0");
-      const book = books.get(key);
-      if (!book) throw new RangeError(`Unknown book ID: ${id}`);
-      return book;
+      const paths = pathsById.get(bookKey(id));
+      if (!paths) throw new RangeError(`Unknown book ID: ${id}`);
+      return paths;
     }
   });
 })();
