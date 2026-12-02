@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Unbound Seekers — Input Parity Test</title>
+</head>
+<body>
+  <h1>Input parity test</h1>
+  <pre id="results">Running…</pre>
+  <canvas id="game" width="984" height="621" hidden></canvas>
+
+  <script src="../js/config.js"></script>
+  <script>
+    const game = {
+      state: "PLAY", camX: 0, camY: 0, activeScreen: { enemies: [] }
+    };
+    const hero = {
+      x: 80, y: 492, w: 34, h: 56, facing: 1,
+      bones: 2, hasMissileHat: true,
+      traits: { deaf: false }, stats: { inputDelaySec: 0.40 }
+    };
+    const SFX = { unlock() {}, beep() {}, toggleMute() {} };
+    function getActiveCamZoom() { return 2; }
+    function returnToCharSelect() {}
+  </script>
+  <script src="../js/input.js"></script>
+  <script src="../js/touch.js"></script>
+
+  <script>
+    (() => {
+      const lines = [];
+
+      function desktop(down) {
+        keys.KeyD = down;
+        keys.Space = down;
+        keys.KeyE = down;
+        keys.KeyF = down;
+        mouse.leftDown = down;
+      }
+
+      function touch(down) {
+        clearGameTouches();
+        if (!down) return;
+        for (const id of ["RIGHT", "JUMP", "FIRE", "BONE", "HAT"]) {
+          const b = touchUI.buttons.find(btn => btn.id === id);
+          touchUI.activeTouches.set(id, {
+            x: b.cx, y: b.cy, btnId: id,
+            role: id === "RIGHT" ? "DPAD" : "ACTION"
+          });
+        }
+      }
+
+      function expectTick(held, pressed, label) {
+        const s = getEffectiveInput();
+        for (const key of ["dHeld", "jumpHeld", "gunHeld", "boneHeld", "hatHeld"]) {
+          if (s[key] !== held) throw new Error(`${label}: ${key} expected ${held}, got ${s[key]}`);
+        }
+        for (const key of ["jumpPressed", "bonePressed", "hatPressed"]) {
+          if (s[key] !== pressed) throw new Error(`${label}: ${key} expected ${pressed}, got ${s[key]}`);
+        }
+      }
+
+      try {
+        buildTouchLayout();
+        touchUI.enabled = true;
+
+        for (const [name, setDevice] of [["desktop", desktop], ["touch", touch]]) {
+          for (const deaf of [false, true]) {
+            resetGameInput();
+            hero.traits.deaf = deaf;
+            const lag = deaf ? 24 : 0;
+            const label = `${name}, ${lag}-tick delay`;
+
+            setDevice(true);
+            for (let i = 0; i < lag; i++) expectTick(false, false, `${label}, early press ${i}`);
+            expectTick(true, true, `${label}, first press`);
+            expectTick(true, false, `${label}, held`);
+
+            setDevice(false);
+            for (let i = 0; i < lag; i++) expectTick(true, false, `${label}, early release ${i}`);
+            expectTick(false, false, `${label}, release`);
+
+            lines.push(`PASS — ${label}: press and release`);
+          }
+        }
+
+        resetGameInput();
+        hero.traits.deaf = false;
+        desktop(true);
+        expectTick(true, true, "desktop starts action");
+        touch(true);
+        expectTick(true, false, "adding touch must not trigger a second press");
+        desktop(false);
+        expectTick(true, false, "releasing desktop must not cancel held touch");
+        touch(false);
+        expectTick(false, false, "both devices released");
+        lines.push("PASS — mixed devices: no double press or premature release");
+      } catch (err) {
+        lines.push(`FAIL — ${err.message}`);
+      }
+
+      document.getElementById("results").textContent = lines.join("\n");
+    })();
+  </script>
+</body>
+</html>
