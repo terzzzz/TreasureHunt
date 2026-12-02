@@ -310,23 +310,7 @@ function drawStage002Terrain(ctx, scr, worldW, worldH) {
     ctx.restore();
   }
 
-  // 6. Exit.
-  if (scr.exit) {
-    const ex = scr.exit;
-    const locked = Boolean(ex.lockedUntilBossDead && !game.bossDefeated);
-    ctx.save();
-    ctx.fillStyle = locked ? "rgba(239,68,68,0.22)" : "rgba(14,165,233,0.22)";
-    ctx.fillRect(ex.x, ex.y, ex.w, ex.h);
-    ctx.strokeStyle = locked ? "#f87171" : "#38bdf8";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(ex.x, ex.y, ex.w, ex.h);
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 11px monospace";
-    ctx.textAlign = "center";
-    ctx.fillText(ex.label || "EXIT", ex.x + ex.w / 2, ex.y - 6);
-    ctx.restore();
-  }
-}
+ 
 
 function stage002HpBar(ctx, cx, y, w, hp, maxHp, color, h = 4) {
   const x = Math.round(cx - w / 2);
