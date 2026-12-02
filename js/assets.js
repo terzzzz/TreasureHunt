@@ -15,8 +15,27 @@ const UBAssetIO = (() => {
     throw new Error("[assets] Load js/stage-paths.js before js/assets.js.");
   }
 
-  const book1 = paths.forBook("001");
-  const book2 = paths.forBook("002");
+if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "function") {
+    throw new Error("[assets] Load js/books.js and the book definitions before js/assets.js.");
+  }
+
+  // Pair each installed book ID with its existing UBStagePaths resolver.
+  // Preserve registry order for the book-selection screen.
+  const registeredPaths = new Map();
+  for (const definition of UBBooks.list()) {
+    const id = String(definition.id).padStart(3, "0");
+    registeredPaths.set(id, paths.forBook(id));
+  }
+
+  // Ink Ruins is required: it supplies the default stage and JSON layout.
+  const book1 = registeredPaths.get("001");
+  if (!book1 || !book1.layoutURL) {
+    throw new Error("[assets] Default book 001 must be registered with a layout URL.");
+  }
+
+  // Snow Peak is procedural. Never use its layoutURL to derive a folder.
+  const book2 = registeredPaths.get("002") || null;
+  
   const root = new URL("../", paths.traitsURL).href;
   const dir001 = new URL(".", book1.layoutURL).href;
 
@@ -183,6 +202,7 @@ const UBAssetIO = (() => {
 
   return {
     char: paths.char, book1, book2, root, dir001, folder001,
+    registeredBookPaths: () => registeredPaths.entries(),
     jpgFirst, pngFirst, variants, folderURL,
     image, processed, lazyImages, roomBackgroundReader
   };
@@ -797,61 +817,89 @@ const STAGE_001_BG_TEMPLATES = (() => {
 })();
 
 const STAGE_002_BG_TEMPLATES = (() => {
-  const bg = UBAssetIO.book2.bg;
-  const exts = UBAssetIO.jpgFirst;
-  return {
-    bg001: loadImageWithExtFallback("bg001", exts, bg),
-    bg002: loadImageWithExtFallback("bg002", exts, bg),
-    bg003: loadImageWithExtFallback("bg003", exts, bg),
-    bg004: loadImageWithExtFallback("bg004", exts, bg)
-  };
+  const { book2, jpgFirst } = UBAssetIO;
+  const templates = {};
+
+  for (const stem of ["bg001", "bg002", "bg003", "bg004"]) {
+    templates[stem] = book2
+      ? loadImageWithExtFallback(stem, jpgFirst, book2.bg)
+      : UBAssetIO.image([]);
+  }
+
+  return templates;
 })();
 
-// Terrain strips live directly in Stages/002/, NOT in Stages/002/bg/.
+// Terrain strips are directly inside Stages/002/, NOT Stages/002/bg/.
+// Keep the two different processors: path2 is cropped; path is a full strip.
 const STAGE_002_PATH2_SPRITE = loadSnowPath2Sprite(
-  UBAssetIO.variants(UBAssetIO.book2.asset, "path2", UBAssetIO.pngFirst)
+  UBAssetIO.book2
+    ? UBAssetIO.variants(UBAssetIO.book2.asset, "path2", UBAssetIO.pngFirst)
+    : []
 );
 
 const STAGE_002_PATH_SPRITE = loadSnowPathSprite(
-  UBAssetIO.variants(UBAssetIO.book2.asset, "path", UBAssetIO.pngFirst)
+  UBAssetIO.book2
+    ? UBAssetIO.variants(UBAssetIO.book2.asset, "path", UBAssetIO.pngFirst)
+    : []
 );
 
-const STAGE_BOOKS = [
-  {
-    id: "001",
-    bookNo: "BOOK 01",
-    titleEn: "INK RUINS",
-    titleZh: "墨跡遺跡",
-    titleJp: "インク遺跡",
-    subtitle: "FLAT STONE & LADDERS • NORMAL GRIP",
-    themeColor: "#f472b6",
-    accentColor: "#1e293b",
-    cover: loadBookCoverSprite(
-      UBAssetIO.variants(UBAssetIO.book1.asset, "book", UBAssetIO.jpgFirst),
-      "pink"
-    )
-  },
-  {
-    id: "002",
-    bookNo: "BOOK 02",
-    titleEn: "SNOW PEAK",
-    titleZh: "雪山攀登",
-    titleJp: "雪山クライム",
-    subtitle: "SLOPES • SLIPPERY SNOW • BOTTOMLESS CHASMS",
-    themeColor: "#b48a60",
-    accentColor: "#991b1b",
-    cover: loadBookCoverSprite(
-      UBAssetIO.variants(UBAssetIO.book2.asset, "book", UBAssetIO.jpgFirst),
-      "brown"
-    ),
+// Keep the existing STAGE_BOOKS array contract for menu/render code.
+// The registry supplies membership and order. These entries supply only
+// the display fields confirmed in this file.
+const STAGE_BOOKS = (() => {
+  const presentation = new Map([
+    ["001", {
+      bookNo: "BOOK 01",
+      titleEn: "INK RUINS",
+      titleZh: "墨跡遺跡",
+      titleJp: "インク遺跡",
+      subtitle: "FLAT STONE & LADDERS • NORMAL GRIP",
+      themeColor: "#f472b6",
+      accentColor: "#1e293b",
+      coverTheme: "pink"
+    }],
+    ["002", {
+      bookNo: "BOOK 02",
+      titleEn: "SNOW PEAK",
+      titleZh: "雪山攀登",
+      titleJp: "雪山クライム",
+      subtitle: "SLOPES • SLIPPERY SNOW • BOTTOMLESS CHASMS",
+      themeColor: "#b48a60",
+      accentColor: "#991b1b",
+      coverTheme: "brown"
+    }]
+  ]);
 
-    // Raw Image objects, cached on first access. File 1 supplies the URLs:
-    // idleWalk -> char/yeti001.jpeg
-    // melee    -> char/yeti002.jpeg
-    // summon   -> char/yeti003.jpeg
-    yetiSheets: UBAssetIO.lazyImages(UBAssetIO.book2.yetiSheets)
+  const cards = [];
+
+  for (const [id, bookPaths] of UBAssetIO.registeredBookPaths()) {
+    const spec = presentation.get(id);
+
+    // Match this batch's two supported books. Do not offer an unknown
+    // book that the current stage dispatcher would send to Ink Ruins.
+    if (!spec) continue;
+
+    const { coverTheme, ...labels } = spec;
+    const card = {
+      id,
+      ...labels,
+      cover: loadBookCoverSprite(
+        UBAssetIO.variants(bookPaths.asset, "book", UBAssetIO.jpgFirst),
+        coverTheme
+      )
+    };
+
+    // Preserve raw Image objects, created only on first access.
+    // For 002 the URLs still point to char/yeti001.jpeg through yeti003.jpeg.
+    if (bookPaths.yetiSheets) {
+      card.yetiSheets = UBAssetIO.lazyImages(bookPaths.yetiSheets);
+    }
+
+    cards.push(card);
   }
-];
+
+  return cards;
+})();
 
 // -----------------------------------------------------------------------------
 // Book 002 snowfall
