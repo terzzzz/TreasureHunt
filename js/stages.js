@@ -1,4 +1,4 @@
-// js/stages.js //
+// js/stages.js
 "use strict";
 
 const MAX_FLOORS = 100;
@@ -302,7 +302,7 @@ function createSnowEnemy(kind, centerX, slopes, minX, maxX, transitions, isBoss 
     y: Math.round(surfaceY) - h,
     w,
     h,
- vx: isBoss ? -72 : (isWolf ? -23 : 0),
+    vx: isBoss ? -72 : (isWolf ? -23 : 0),
     chaseSpeed: isBoss ? 118 : (isAlpha ? 55 : (isWolf ? 50 : 0)),
     minX,
     maxX,
@@ -579,7 +579,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     let alphaSpawnedInRoom = false;
     let yetiHandCountInRoom = 0;
 
- const findFlatSnowX = (segMin, segMax, preferredX) => {
+    const findFlatSnowX = (segMin, segMax, preferredX) => {
       const lo = segMin + 14;
       const hi = Math.min(innerR - 44, segMax + 16);
       if (lo > hi) return null;
@@ -598,7 +598,6 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
         if (preferredX - offset >= lo && isValidSnowAt(preferredX - offset)) return preferredX - offset;
       }
       return null;
-    
     };
 
     for (let sIdx = 0; sIdx < patrolSegments.length; sIdx++) {
@@ -631,7 +630,7 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
           }
         }
 
-const enemy = createSnowEnemy(pickedKind, cx, slopes, seg.minX, seg.maxX, stageIndex, false);
+        const enemy = createSnowEnemy(pickedKind, cx, slopes, seg.minX, seg.maxX, stageIndex, false);
         if (pickedKind === "bowman" || pickedKind === "yeti_hand") {
           enemy.vx = 0;
           enemy.facing = -1;
@@ -641,7 +640,7 @@ const enemy = createSnowEnemy(pickedKind, cx, slopes, seg.minX, seg.maxX, stageI
       }
     }
 
-    // Guarantee at least 1 Yeti Hand ambushes the player on every Stage 2 floor
+    // If none were rolled, try to place a Yeti Hand on a suitable patrol segment.
     if (yetiHandCountInRoom === 0 && patrolSegments.length > 0) {
       for (let sIdx = patrolSegments.length - 1; sIdx >= 0; sIdx--) {
         const seg = patrolSegments[sIdx];
@@ -862,24 +861,50 @@ function generateStage002Vault() {
 // ============================================================================
 // STAGE REGISTRY & UNIFIED DISPATCHER
 // ============================================================================
-const STAGE_GENERATORS = {
-  "001": {
-    stageId: "001",
-    stageName: "INK RUINS",
-    bgm: "music/music001.mp3",
-    maxFloors: 100
-  },
-  "002": {
-    stageId: "002",
-    stageName: "SNOW PEAK",
-    bgm: "music/music002.mp3",
-    maxFloors: 100,
-    generateStart: generateStage002Start,
-    generateFloor: generateStage002Floor,
-    generateBoss: generateStage002Boss,
-    generateVault: generateStage002Vault
+const STAGE_GENERATORS = (() => {
+  if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "function") {
+    throw new Error("Load js/books.js and the book definitions before js/stages.js.");
   }
-};
+
+  // UBBooks supplies the installed IDs. These adapters preserve the runtime
+  // objects that the rest of the game already knows how to use.
+  const adapters = new Map([
+    ["001", {
+      stageName: "INK RUINS",
+      bgm: "music/music001.mp3",
+      maxFloors: MAX_FLOORS
+      // No generate* hooks: Ink Ruins keeps its existing loading path.
+    }],
+    ["002", {
+      stageName: "SNOW PEAK",
+      bgm: "music/music002.mp3",
+      maxFloors: MAX_FLOORS,
+      generateStart: generateStage002Start,
+      generateFloor: generateStage002Floor,
+      generateBoss: generateStage002Boss,
+      generateVault: generateStage002Vault
+    }]
+  ]);
+
+  const stages = {};
+
+  for (const book of UBBooks.list()) {
+    const id = String(book.id).padStart(3, "0");
+    const adapter = adapters.get(id);
+
+    // Registration alone does not give a new book a room generator.
+    if (!adapter) continue;
+
+    stages[id] = { stageId: id, ...adapter };
+  }
+
+  // The existing dispatcher uses Ink Ruins as its default.
+  if (!stages["001"]) {
+    throw new Error("Default book 001 is missing. Check that Stages/001/book.js loaded.");
+  }
+
+  return stages;
+})();
 
 function getActiveStageGenerator() {
   const id = String((typeof game !== "undefined" && game.stageId) || "001").padStart(3, "0");
