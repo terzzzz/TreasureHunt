@@ -777,57 +777,52 @@ const TRAIT_BODY_ZONES = {
 };
 
 const EXTRA_SPRITES = (() => {
-  const { char, book1, variants, pngFirst } = UBAssetIO;
-  const charSet = stem => variants(char, stem, pngFirst);
+  const { monsters: m, pickups: item } = globalThis.UBStagePaths.common;
+  const emptyImage = () => UBAssetIO.image([]);
 
-  return {
-    giant:       loadGroundEnemySprite([char("giant.jpeg"), char("giant.png")], 0.785),
-    giantAxe:    loadOptionalImage(char("giant_axe.png")),
-    blade:       loadGroundEnemySprite([char("blade.jpeg"), char("blade_enemy.png")], 0.785),
-    knifer:      loadGroundEnemySprite(charSet("knifer"), 1.0),
-    bowman:      loadBowmanSpriteSheet(charSet("bowman")),
-    wolf:        loadWolfSpriteSheet(charSet("wolf"), false),
-    alpha_wolf:  loadWolfSpriteSheet(charSet("alpha_wolf"), true),
-    yeti_hand:   loadYetiHandSpriteSheet(charSet("yeti_hand")),
-    alien:       loadGroundEnemySprite([char("alien.png"), char("alien.jpeg")], 0.90),
-    hat:         loadGroundEnemySprite([char("hat.png"), char("hat.jpeg")], 1.0),
-    cannonball:  loadSpriteFloodFill(char("cannonball.png"), char("cannonball.jpeg")),
-    chicken:     loadOptionalImage(char("chicken.png")),
-    bone:        loadOptionalImage(char("bone.png")),
-    crown:       loadOptionalImage(char("crown.png")),
-    treasure:    loadOptionalImage(char("treasure.png")),
+  const sprites = {
+    giant: loadGroundEnemySprite([UBAssetIO.book1.monsters.giant], 0.785),
+    alien: loadGroundEnemySprite([m.alien], 0.90),
+    cannonball: loadSpriteFloodFill(m.cannonball, null),
+    hat: loadGroundEnemySprite([item.hat], 1.0),
+    chicken: loadOptionalImage(item.chicken),
 
-    // Distinct from the single shared char/treasure.png icon.
-    treasureSheet: loadTreasureSheetSprite([
-      book1.asset("treasure.jpeg"),
-      book1.asset("treasure.jpg"),
-      book1.asset("treasure.png")
-    ])
+    // These four standalone images are NOT in the supplied char listing.
+    // Retain the raw Image/.loaded contract without requesting missing URLs.
+    giantAxe: emptyImage(),
+    bone: emptyImage(),
+    crown: emptyImage(),
+    treasure: emptyImage()
   };
-})();
 
-const STAGE_001_BG_TEMPLATES = (() => {
-  const bg = UBAssetIO.book1.bg;
-  const exts = UBAssetIO.jpgFirst;
-  return {
-    bg001: loadImageWithExtFallback("bg001", exts, bg),
-    bg002: loadImageWithExtFallback("bg002", exts, bg),
-    bg003: loadImageWithExtFallback("bg003", exts, bg)
-  };
-})();
-
-const STAGE_002_BG_TEMPLATES = (() => {
-  const { book2, jpgFirst } = UBAssetIO;
-  const templates = {};
-
-  for (const stem of ["bg001", "bg002", "bg003", "bg004"]) {
-    templates[stem] = book2
-      ? loadImageWithExtFallback(stem, jpgFirst, book2.bg)
-      : UBAssetIO.image([]);
+  for (const [, p] of UBAssetIO.registeredBookPaths()) {
+    if (p.runtime) Object.assign(sprites, p.runtime.sprites(p));
   }
 
-  return templates;
+  // Preserve sheet entry shapes if Snow Peak is not installed.
+  for (const key of ["bowman", "wolf", "alpha_wolf", "yeti_hand"]) {
+    if (!sprites[key]) {
+      sprites[key] = { img: emptyImage(), frames: null, loaded: false };
+    }
+  }
+
+  return sprites;
 })();
+
+function ubBookBackgrounds(book, absentKeys = []) {
+  const keys = book ? book.definition.backgroundKeys : absentKeys;
+  return Object.fromEntries(keys.map(key => [
+    key,
+    book
+      ? loadImageWithExtFallback(key, UBAssetIO.jpgFirst, book.bg)
+      : UBAssetIO.image([])
+  ]));
+}
+
+const STAGE_001_BG_TEMPLATES = ubBookBackgrounds(UBAssetIO.book1);
+const STAGE_002_BG_TEMPLATES = ubBookBackgrounds(
+  UBAssetIO.book2, ["bg001", "bg002", "bg003", "bg004"]
+);
 
 // Terrain strips are directly inside Stages/002/, NOT Stages/002/bg/.
 // Keep the two different processors: path2 is cropped; path is a full strip.
@@ -847,124 +842,37 @@ const STAGE_002_PATH_SPRITE = loadSnowPathSprite(
 // The registry supplies membership and order. These entries supply only
 // the display fields confirmed in this file.
 const STAGE_BOOKS = (() => {
-  const presentation = new Map([
-    ["001", {
-      bookNo: "BOOK 01",
-      titleEn: "INK RUINS",
-      titleZh: "墨跡遺跡",
-      titleJp: "インク遺跡",
-      subtitle: "FLAT STONE & LADDERS • NORMAL GRIP",
-      themeColor: "#f472b6",
-      accentColor: "#1e293b",
-      coverTheme: "pink"
-    }],
-    ["002", {
-      bookNo: "BOOK 02",
-      titleEn: "SNOW PEAK",
-      titleZh: "雪山攀登",
-      titleJp: "雪山クライム",
-      subtitle: "SLOPES • SLIPPERY SNOW • BOTTOMLESS CHASMS",
-      themeColor: "#b48a60",
-      accentColor: "#991b1b",
-      coverTheme: "brown"
-    }]
-  ]);
-
   const cards = [];
+  for (const [id, paths] of UBAssetIO.registeredBookPaths()) {
+    // Do not advertise an installed definition with no playable runtime.
+    if (!paths.runtime) continue;
 
-  for (const [id, bookPaths] of UBAssetIO.registeredBookPaths()) {
-    const spec = presentation.get(id);
-
-    // Match this batch's two supported books. Do not offer an unknown
-    // book that the current stage dispatcher would send to Ink Ruins.
-    if (!spec) continue;
-
-    const { coverTheme, ...labels } = spec;
+    const b = paths.definition;
     const card = {
       id,
-      ...labels,
+      bookNo: b.bookNo,
+      titleEn: b.titleEn,
+      titleZh: b.titleZh,
+      titleJp: b.titleJp,
+      subtitle: b.subtitle,
+      themeColor: b.themeColor,
+      accentColor: b.accentColor,
       cover: loadBookCoverSprite(
-        UBAssetIO.variants(bookPaths.asset, "book", UBAssetIO.jpgFirst),
-        coverTheme
+        UBAssetIO.variants(paths.asset, b.coverStem, UBAssetIO.jpgFirst),
+        b.coverTheme
       )
     };
 
-    // Preserve raw Image objects, created only on first access.
-    // For 002 the URLs still point to char/yeti001.jpeg through yeti003.jpeg.
-    if (bookPaths.yetiSheets) {
-      card.yetiSheets = UBAssetIO.lazyImages(bookPaths.yetiSheets);
+    if (paths.yetiSheets) {
+      // Preserve lazy raw Images: do not turn these into processed canvases.
+      card.yetiSheets = UBAssetIO.lazyImages(paths.yetiSheets);
     }
-
     cards.push(card);
   }
-
   return cards;
 })();
 
-// -----------------------------------------------------------------------------
-// Book 002 snowfall
-// -----------------------------------------------------------------------------
-
-const SNOW_SYSTEM = {
-  layer1: [],
-  layer2: [],
-  initialized: false,
-
-  init(worldW = 984, worldH = 621) {
-    this.layer1.length = 0;
-    this.layer2.length = 0;
-
-    for (let i = 0; i < 52; i++) {
-      this.layer1.push({
-        x: Math.random() * worldW,
-        y: Math.random() * worldH,
-        r: 1.5 + Math.random() * 1.4,
-        vy: 30 + Math.random() * 26,
-        vx: -10 + Math.random() * 20,
-        phase: Math.random() * Math.PI * 2,
-        alpha: 0.55 + Math.random() * 0.35
-      });
-    }
-    for (let i = 0; i < 16; i++) {
-      this.layer2.push({
-        x: Math.random() * worldW,
-        y: Math.random() * worldH,
-        r: 2.8 + Math.random() * 1.6,
-        vy: 72 + Math.random() * 40,
-        vx: -18 + Math.random() * 36,
-        phase: Math.random() * Math.PI * 2,
-        alpha: 0.45 + Math.random() * 0.25
-      });
-    }
-    this.initialized = true;
-  },
-
-  step(dt, worldW = 984, worldH = 621, windOffset = 0) {
-    if (!this.initialized) this.init(worldW, worldH);
-
-    const updatePool = (pool, swayAmp) => {
-      for (const f of pool) {
-        f.phase += dt * 2.1;
-        f.x += (f.vx + windOffset + Math.sin(f.phase) * swayAmp) * dt;
-        f.y += f.vy * dt;
-
-        if (f.y > worldH + 8) {
-          f.y = -8;
-          f.x = Math.random() * worldW;
-        }
-        if (f.x < -12) f.x += worldW + 24;
-        else if (f.x > worldW + 12) f.x -= worldW + 24;
-      }
-    };
-
-    updatePool(this.layer1, 12);
-    updatePool(this.layer2, 22);
-  }
-};
-
-// -----------------------------------------------------------------------------
-// Book 001 setup
-// -----------------------------------------------------------------------------
+// Shared: BOTH start rooms use the Hat Alien and floor-height helpers.
 
 function getFloorYAtX(scr, sampleX, fallbackY) {
   let bestY = null;
@@ -1019,7 +927,7 @@ function ensureStartScreenAlien(scr) {
 function resolveStageBgmPath(stageFolder, bgmField) {
   const clean = String(bgmField || "").trim()
     .replace(/\\/g, "/")
-    .replace(/^(?:\.\/)+/, "") || "music/music001.mp3";
+    .replace(/^(?:\.\/)+/, "") || UBAssetIO.book1.bgm;
 
   // Project-relative legacy forms: Stages/001/... or BGM/...
   if (/^\/?(?:Stages|BGM)\//.test(clean)) {
@@ -1037,7 +945,7 @@ function resolveStageBgmPath(stageFolder, bgmField) {
 }
 
 function createStage001BgmAudio(
-  src = resolveStageBgmPath(UBAssetIO.folder001, "music/music001.mp3")
+  src = resolveStageBgmPath(UBAssetIO.folder001, UBAssetIO.book1.bgm)
 ) {
   const audio = new Audio(new URL(src, UBAssetIO.root).href);
   audio.loop = true;
@@ -1052,106 +960,7 @@ function createTitleBgmAudio() {
   return audio;
 }
 
-if (typeof STAGE_001_DEFAULT !== "undefined" && STAGE_001_DEFAULT) {
-  STAGE_001_DEFAULT.stageName = "RUIN CAVE";
-  STAGE_001_DEFAULT.bgm = "music/music001.mp3";
-  if (Array.isArray(STAGE_001_DEFAULT.screens)) {
-    ensureStartScreenAlien(STAGE_001_DEFAULT.screens[0]);
-  }
-}
-
-let ubStage001LoadSerial = 0;
-
-async function initStage001() {
-  if (typeof stageManager === "undefined" || !stageManager) return;
-
-  const manager = stageManager;
-  const serial = ++ubStage001LoadSerial;
-  const defaults = typeof STAGE_001_DEFAULT !== "undefined" ? STAGE_001_DEFAULT : null;
-  const wasAnotherBook = manager.stageFolder &&
-    UBAssetIO.folderURL(manager.stageFolder) !== UBAssetIO.dir001;
-
-  manager.stageFolder = UBAssetIO.folder001;
-  if (wasAnotherBook || !manager.data) manager.data = defaults;
-  const initialData = manager.data;
-
-  if (initialData) {
-    if (!initialData.stageName) initialData.stageName = "RUIN CAVE";
-    if (!initialData.bgm) initialData.bgm = "music/music001.mp3";
-    if (Array.isArray(initialData.screens)) {
-      ensureStartScreenAlien(initialData.screens[0]);
-    }
-  }
-
-  if (!manager.bgmAudio || wasAnotherBook) {
-    if (manager.bgmAudio) manager.bgmAudio.pause();
-    manager.bgmAudio = createStage001BgmAudio(
-      resolveStageBgmPath(manager.stageFolder, initialData?.bgm)
-    );
-  }
-
-  let parsed = null;
-  try {
-    // This file fetches Book 001's layout only. Book 002 is JS-generated.
-    const res = await fetch(UBAssetIO.book1.layoutURL, { cache: "no-store" });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const json = await res.json();
-    if (json && Array.isArray(json.screens) && json.screens.length) {
-      parsed = json;
-    }
-  } catch (error) {
-    console.warn("[assets] Book 001 layout unavailable; using current/default data.", error);
-  }
-
-  // A late Book 001 response must not replace a subsequently selected book.
-  if (
-    serial !== ubStage001LoadSerial ||
-    manager !== stageManager ||
-    manager.data !== initialData ||
-    !manager.stageFolder ||
-    UBAssetIO.folderURL(manager.stageFolder) !== UBAssetIO.dir001
-  ) return;
-
-  if (parsed) {
-    manager.data = {
-      ...defaults,
-      ...parsed,
-      stageName: parsed.stageName || parsed.title || "RUIN CAVE",
-      bgm: parsed.bgm || "music/music001.mp3"
-    };
-  }
-
-  const data = manager.data;
-  if (!data) return;
-
-  const screens = Array.isArray(data.screens) ? data.screens : [];
-  if (screens.length) ensureStartScreenAlien(screens[0]);
-
-  if (
-    typeof game !== "undefined" && game && game.activeScreen &&
-    game.roomType === "START" && game.transitions === 0 &&
-    typeof hero !== "undefined" && hero && !hero.hasMissileHat
-  ) {
-    ensureStartScreenAlien(game.activeScreen);
-  }
-
-  const readBackground = UBAssetIO.roomBackgroundReader(
-    UBAssetIO.book1, STAGE_001_BG_TEMPLATES
-  );
-  manager.bgImages = {};
-  screens.forEach((scr, idx) => {
-    if (!scr) return;
-    const image = readBackground(scr);
-    if (image) manager.bgImages[scr.id || scr.file || String(idx)] = image;
-  });
-
-  const bgmURL = resolveStageBgmPath(manager.stageFolder, data.bgm);
-  if (!manager.bgmAudio || manager.bgmAudio.src !== bgmURL) {
-    if (manager.bgmAudio) manager.bgmAudio.pause();
-    manager.bgmAudio = createStage001BgmAudio(bgmURL);
-  }
-  SFX.syncBgm();
-}
+ubPrepareStage001Defaults();
 
 // -----------------------------------------------------------------------------
 // Audio — original volumes, state rules, pitches, and timing

@@ -1,68 +1,101 @@
-/* js/stage-paths.js — load after the book definitions and before js/assets.js */
+// js/stage-paths.js — classic script, after the book definitions/runtimes.
 (() => {
   "use strict";
 
-  if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "function") {
-    throw new Error("Load js/books.js and the book definitions before js/stage-paths.js.");
+  const books = globalThis.UBBooks;
+  if (!books || typeof books.list !== "function") {
+    throw new Error("[stage-paths] Load js/books.js and the books first.");
   }
 
-  // Resolve from this script so the game also works in a hosted subfolder.
-  const projectRoot = new URL("../", document.currentScript.src);
+  // Resolve from js/stage-paths.js, not from the domain root.
+  const root = new URL("../", document.currentScript.src);
+  const byId = new Map();
+  const oldCharStems = new Map();
 
   function filesIn(folder) {
-    const base = new URL(folder, projectRoot).href;
-
-    return function urlFor(filename) {
-      if (
-        typeof filename !== "string" || !filename.trim() ||
-        filename === "." || filename === ".." || /[\\/]/.test(filename)
-      ) {
-        throw new TypeError(`Expected a filename without a folder: ${filename}`);
+    const base = new URL(folder, root);
+    return name => {
+      if (typeof name !== "string" || !name.trim() ||
+          name === "." || name === ".." || /[\\/]/.test(name)) {
+        throw new TypeError("Expected a filename, not a path: " + name);
       }
-      return base + encodeURIComponent(filename);
+      return new URL(encodeURIComponent(name), base).href;
     };
   }
 
-  function bookKey(id) {
-    return String(id).padStart(3, "0");
+  function catalog(folder, names) {
+    const file = filesIn(folder);
+    const urls = {};
+    for (const [key, name] of Object.entries(names)) {
+      const url = file(name);
+      urls[key] = url;
+      oldCharStems.set(name.slice(0, name.lastIndexOf(".")), url);
+    }
+    return Object.freeze(urls);
   }
 
-  const char = filesIn("char/");
-  const pathsById = new Map();
+  const heroFile = filesIn("char/");
+  const common = Object.freeze({
+    monsters: catalog("common/monsters/", {
+  "alien": "alien.png",
+  "cannonball": "cannonball.jpeg"
+}),
+    pickups: catalog("common/pickups/", {
+  "hat": "hat.png",
+  "chicken": "chicken.png"
+})
+  });
 
-  for (const book of UBBooks.list()) {
-    const id = bookKey(book.id);
+  for (const definition of books.list()) {
+    const id = String(definition.id).padStart(3, "0");
+    const runtime = globalThis.UBBookRuntimes?.get(id) || null;
     const folder = `Stages/${id}/`;
     const asset = filesIn(folder);
+    const music = filesIn(folder + "music/");
+    const monsters = catalog(folder + "monsters/", runtime?.monsterFiles || {});
 
     const paths = {
+      definition,
+      runtime,
       asset,
-      bg: filesIn(`${folder}bg/`),
-
-      // Ink Ruins uses a JSON layout. Do not invent a stage.json for Snow Peak.
-      layoutURL: id === "001" ? asset("stage.json") : null
+      bg: filesIn(folder + "bg/"),
+      monsters,
+      layoutURL: definition.layoutFile == null
+        ? null : asset(definition.layoutFile),
+      bgm: definition.musicFile ? "music/" + definition.musicFile : null,
+      musicURL: definition.musicFile ? music(definition.musicFile) : null
     };
 
-    if (id === "002") {
-      // These are shared character assets, NOT files inside Stages/002/.
-      paths.yetiSheets = Object.freeze({
-        idleWalk: char("yeti001.jpeg"),
-        melee:    char("yeti002.jpeg"),
-        summon:   char("yeti003.jpeg")
-      });
+    if (runtime?.yetiKeys) {
+      paths.yetiSheets = Object.freeze(Object.fromEntries(
+        runtime.yetiKeys.map(key => [key, monsters[key]])
+      ));
     }
 
-    pathsById.set(id, Object.freeze(paths));
+    byId.set(id, Object.freeze(paths));
+  }
+
+  if (oldCharStems.has("blade")) {
+    oldCharStems.set("blade_enemy", oldCharStems.get("blade"));
   }
 
   globalThis.UBStagePaths = Object.freeze({
-    char,
-    traitsURL: char("traits.json"),
+    common,
+    traitsURL: heroFile("traits.json"),
 
-    forBook(id) {
-      const paths = pathsById.get(bookKey(id));
-      if (!paths) throw new RangeError(`Unknown book ID: ${id}`);
-      return paths;
+    // Compatibility for older game code that calls char("wolf.png") or
+    // char("yeti001.jpeg"). New registrations use their real owner below.
+    char(name) {
+      const original = heroFile(name);
+      const match = /^(.*)\.(?:jpe?g|png)$/i.exec(name);
+      return match && oldCharStems.has(match[1])
+        ? oldCharStems.get(match[1]) : original;
+    },
+
+    forBook(value) {
+      const id = String(value).padStart(3, "0");
+      if (!byId.has(id)) throw new RangeError("Unknown book: " + id);
+      return byId.get(id);
     }
   });
 })();

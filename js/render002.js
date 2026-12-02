@@ -590,13 +590,13 @@ function drawYetiHandEnemy(ctx, e, scr) {
 
 // ============================================================================
 // YETI BOSS SPRITE SHEET LOADER, AUTO-SLICER & RENDERER
-// (char/yeti001.jpeg = Idle+Walk, char/yeti002.jpeg = 6-frame Slash,
-//  char/yeti003.jpeg = 4-frame Both-Arms-Raised Summon)
+// (Stages/002/monsters/yeti001.jpg = Idle+Walk, Stages/002/monsters/yeti002.jpg = 6-frame Slash,
+//  Stages/002/monsters/yeti003.jpeg = 4-frame Both-Arms-Raised Summon)
 // ============================================================================
 const YETI_SPRITE_BANK = {
-  walk:   { src: "char/yeti001.jpeg", img: null, frames: null }, // [0]=idle, [1..3]=walk
-  attack: { src: "char/yeti002.jpeg", img: null, frames: null }, // [0..5]=melee slash ([3]=hit)
-  summon: { src: "char/yeti003.jpeg", img: null, frames: null }  // [0..3]=arms raised ([2]=summon)
+  walk:   { src: "Stages/002/monsters/yeti001.jpg", img: null, frames: null }, // [0]=idle, [1..3]=walk
+  attack: { src: "Stages/002/monsters/yeti002.jpg", img: null, frames: null }, // [0..5]=melee slash ([3]=hit)
+  summon: { src: "Stages/002/monsters/yeti003.jpeg", img: null, frames: null }  // [0..3]=arms raised ([2]=summon)
 };
 
 function initYetiSpriteBank() {

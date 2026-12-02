@@ -25,10 +25,10 @@ const YETI_MELEE_COOLDOWN = 1.15;
 const YETI_SUMMON_COOLDOWN = 3.6;
 const YETI_MAX_ACTIVE_HANDS = 6;
 
-// 6-frame melee timing (char/yeti002.jpeg: Frame 3 is the ice-claw strike)
+// 6-frame melee timing (Stages/002/monsters/yeti002.jpg: Frame 3 is the ice-claw strike)
 const YETI_MELEE_FRAME_DURATIONS = [0.12, 0.14, 0.11, 0.16, 0.13, 0.13];
 
-// 4-frame arms-raised summon timing (char/yeti003.jpeg: Frame 2 triggers 3 hands)
+// 4-frame arms-raised summon timing (Stages/002/monsters/yeti003.jpeg: Frame 2 triggers 3 hands)
 const YETI_SUMMON_FRAME_DURATIONS = [0.16, 0.18, 0.42, 0.18];
 
 function isSnowStageActive(scr) {
@@ -384,7 +384,7 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
     e.alerted = true;
     const state = e.aiState || "CHASE";
 
-    // Active 6-frame Melee Slash Animation (char/yeti002.jpeg)
+    // Active 6-frame Melee Slash Animation (Stages/002/monsters/yeti002.jpg)
     if (state === "MELEE") {
       e.vx = 0;
       e.attackFrameTimer -= DT;
@@ -434,7 +434,7 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
       return true;
     }
 
-    // Active 4-frame Both-Arms-Raised Summon Animation (char/yeti003.jpeg)
+    // Active 4-frame Both-Arms-Raised Summon Animation (Stages/002/monsters/yeti003.jpeg)
     if (state === "SUMMON") {
       e.vx = 0;
       e.facing = dx < 0 ? -1 : 1;
