@@ -539,14 +539,21 @@ function drawYetiHandEnemy(ctx, e, scr) {
     const drawH = Math.max(60, Math.round(drawW / Math.max(0.25, aspect)));
     const flipX = (e.facing || 1) < 0;
 
+    // Pin the idle fissure's midpoint to the snow, including when the
+    // emerge animation falls back to the idle image. Other frames keep
+    // their original bottom anchor, four-pixel offset, and gentler tilt.
+    const isCrackFrame = state === "IDLE" || sprite === frames?.idle;
+    const anchorY = isCrackFrame ? 0.5 : 1;
+    const drawY = Math.round(-drawH * anchorY);
+
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.translate(cx, groundY + 4);
-    if (slopeAngle) ctx.rotate(slopeAngle * 0.65);
+    ctx.translate(cx, isCrackFrame ? groundY : groundY + 4);
+    if (slopeAngle) ctx.rotate(isCrackFrame ? slopeAngle : slopeAngle * 0.65);
     if (flipX) ctx.scale(-1, 1);
     if (e.hurtTimer > 0) ctx.filter = "brightness(1.8)";
     else if ((e.stunTimer || 0) > 0) ctx.filter = "sepia(0.55) brightness(1.25)";
-    ctx.drawImage(sprite, Math.round(-drawW * 0.5), Math.round(-drawH), drawW, drawH);
+    ctx.drawImage(sprite, Math.round(-drawW * 0.5), drawY, drawW, drawH);
     ctx.restore();
   } else {
     ctx.save();
