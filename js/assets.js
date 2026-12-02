@@ -1,1127 +1,751 @@
-// js/assets.js //
+// re-structure-ver/js/assets.js
+// Classic script. Load js/stage-paths.js first.
 "use strict";
 
-const BGM_MASTER_VOLUME = 0.30; // 40% of actual volume for all game music
-const SFX_MASTER_GAIN = 3.6; // +80% over previous 2.0
+const BGM_MASTER_VOLUME = 0.30;
+const SFX_MASTER_GAIN = 3.6;
 
-function loadKeyedSprite(src, keyBg = true, eraseOriginalGun = false) {
-  const entry = { img: new Image(), canvas: null, loaded: false };
-  entry.img.onload = () => {
-    const w = entry.img.naturalWidth;
-    const h = entry.img.naturalHeight;
-    const off = document.createElement("canvas");
-    off.width = w;
-    off.height = h;
-    const octx = off.getContext("2d");
-    octx.drawImage(entry.img, 0, 0);
+// -----------------------------------------------------------------------------
+// Paths and image loading
+// -----------------------------------------------------------------------------
 
-    if (eraseOriginalGun) {
-      octx.clearRect(
-        Math.floor(w * 0.65),
-        Math.floor(h * 0.36),
-        Math.ceil(w * 0.35),
-        Math.ceil(h * 0.20)
-      );
-    }
+const UBAssetIO = (() => {
+  const paths = globalThis.UBStagePaths;
+  if (!paths || typeof paths.forBook !== "function") {
+    throw new Error("[assets] Load js/stage-paths.js before js/assets.js.");
+  }
 
-    try {
-      if (keyBg) {
-        const imgData = octx.getImageData(0, 0, w, h);
-        const d = imgData.data;
-        const bgR = d[0], bgG = d[1], bgB = d[2];
-        const visited = new Uint8Array(w * h);
-        const queue = new Int32Array(w * h);
-        let head = 0;
-        let tail = 0;
+  const book1 = paths.forBook("001");
+  const book2 = paths.forBook("002");
+  const root = new URL("../", paths.traitsURL).href;
+  const dir001 = new URL(".", book1.layoutURL).href;
 
-        const isBgPixel = (idx) => {
-          const p = idx * 4;
-          if (d[p + 3] === 0) return true;
-          const r = d[p], g = d[p + 1], b = d[p + 2];
-          const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
-          const isNearWhite = r > 232 && g > 232 && b > 232;
-          return dist < 32 || isNearWhite;
-        };
+  // Preserve the old public stageManager.stageFolder format for other scripts.
+  // Network requests below use resolved URLs, not this string concatenated
+  // with an already-resolved asset URL.
+  const folder001 = "./" + dir001.slice(root.length, -1);
 
-        for (let x = 0; x < w; x++) {
-          const topIdx = x;
-          const botIdx = (h - 1) * w + x;
-          if (!visited[topIdx] && isBgPixel(topIdx)) { visited[topIdx] = 1; queue[tail++] = topIdx; }
-          if (!visited[botIdx] && isBgPixel(botIdx)) { visited[botIdx] = 1; queue[tail++] = botIdx; }
-        }
-        for (let y = 1; y < h - 1; y++) {
-          const leftIdx = y * w;
-          const rightIdx = y * w + (w - 1);
-          if (!visited[leftIdx] && isBgPixel(leftIdx)) { visited[leftIdx] = 1; queue[tail++] = leftIdx; }
-          if (!visited[rightIdx] && isBgPixel(rightIdx)) { visited[rightIdx] = 1; queue[tail++] = rightIdx; }
-        }
+  const jpgFirst = Object.freeze([".jpg", ".jpeg", ".png"]);
+  const pngFirst = Object.freeze([".png", ".jpg", ".jpeg"]);
 
-        while (head < tail) {
-          const idx = queue[head++];
-          d[idx * 4 + 3] = 0;
+  function variants(resolveName, stem, extensions) {
+    return extensions.map(ext => resolveName(stem + ext));
+  }
 
-          const x = idx % w;
-          const y = (idx - x) / w;
+  function folderURL(folder) {
+    const s = String(folder || folder001)
+      .trim()
+      .replace(/\\/g, "/")
+      .replace(/^\/(?=Stages\/)/, "");
+    return new URL(s.endsWith("/") ? s : s + "/", root).href;
+  }
 
-          if (x > 0) {
-            const n = idx - 1;
-            if (!visited[n] && isBgPixel(n)) { visited[n] = 1; queue[tail++] = n; }
-          }
-          if (x + 1 < w) {
-            const n = idx + 1;
-            if (!visited[n] && isBgPixel(n)) { visited[n] = 1; queue[tail++] = n; }
-          }
-          if (y > 0) {
-            const n = idx - w;
-            if (!visited[n] && isBgPixel(n)) { visited[n] = 1; queue[tail++] = n; }
-          }
-          if (y + 1 < h) {
-            const n = idx + w;
-            if (!visited[n] && isBgPixel(n)) { visited[n] = 1; queue[tail++] = n; }
-          }
-        }
+  // Try each candidate once, in order. An absolute resolver URL passes through
+  // unchanged. A sheet processor can reject an unusable image by returning false.
+  function start(img, sources, accept, exhausted) {
+    const list = Array.isArray(sources) ? sources : [sources];
+    const urls = [...new Set(
+      list.filter(s => typeof s === "string" && s.length > 0)
+        .map(s => new URL(s, root).href)
+    )];
 
-        for (let y = 1; y < h - 1; y++) {
-          for (let x = 1; x < w - 1; x++) {
-            const idx = y * w + x;
-            if (visited[idx]) continue;
-            const p = idx * 4;
-            if (d[p + 3] === 0) continue;
-            if (visited[idx - 1] || visited[idx + 1] || visited[idx - w] || visited[idx + w]) {
-              const r = d[p], g = d[p + 1], b = d[p + 2];
-              const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
-              if (dist < 56) {
-                d[p + 3] = Math.round(((dist - 24) / 32) * 255);
-              }
-            }
-          }
-        }
+    let index = 0;
+    let lastError = null;
 
-        octx.putImageData(imgData, 0, 0);
-      }
-    } catch (_) {
-      if (eraseOriginalGun) {
-        octx.fillStyle = "#f5f1e6";
-        octx.fillRect(
-          Math.floor(w * 0.65),
-          Math.floor(h * 0.36),
-          Math.ceil(w * 0.35),
-          Math.ceil(h * 0.20)
-        );
-      }
-    }
-
-    entry.canvas = off;
-    entry.loaded = true;
-  };
-  entry.img.onerror = () => { entry.loaded = false; };
-  entry.img.src = src;
-  return entry;
-}
-
-function loadSpriteFloodFill(primarySrc, fallbackSrc) {
-  const entry = { img: new Image(), canvas: null, loaded: false };
-
-  function processImage(img) {
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    const off = document.createElement("canvas");
-    off.width = w;
-    off.height = h;
-    const octx = off.getContext("2d");
-    octx.drawImage(img, 0, 0);
-
-    let minX = w, minY = h, maxX = 0, maxY = 0;
-    try {
-      const imgData = octx.getImageData(0, 0, w, h);
-      const d = imgData.data;
-      const bgR = d[0], bgG = d[1], bgB = d[2];
-      const visited = new Uint8Array(w * h);
-      const queue = new Int32Array(w * h);
-      let head = 0;
-      let tail = 0;
-
-      const isBgPixel = (idx) => {
-        const p = idx * 4;
-        if (d[p + 3] === 0) return true;
-        const r = d[p], g = d[p + 1], b = d[p + 2];
-        const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
-        const isNearWhite = r > 235 && g > 235 && b > 235;
-        return dist < 28 || isNearWhite;
-      };
-
-      for (let x = 0; x < w; x++) {
-        const topIdx = x;
-        const botIdx = (h - 1) * w + x;
-        if (!visited[topIdx] && isBgPixel(topIdx)) { visited[topIdx] = 1; queue[tail++] = topIdx; }
-        if (!visited[botIdx] && isBgPixel(botIdx)) { visited[botIdx] = 1; queue[tail++] = botIdx; }
-      }
-      for (let y = 1; y < h - 1; y++) {
-        const leftIdx = y * w;
-        const rightIdx = y * w + (w - 1);
-        if (!visited[leftIdx] && isBgPixel(leftIdx)) { visited[leftIdx] = 1; queue[tail++] = leftIdx; }
-        if (!visited[rightIdx] && isBgPixel(rightIdx)) { visited[rightIdx] = 1; queue[tail++] = rightIdx; }
-      }
-
-      while (head < tail) {
-        const idx = queue[head++];
-        d[idx * 4 + 3] = 0;
-        const x = idx % w;
-        const y = (idx - x) / w;
-        if (x > 0 && !visited[idx - 1] && isBgPixel(idx - 1)) { visited[idx - 1] = 1; queue[tail++] = idx - 1; }
-        if (x + 1 < w && !visited[idx + 1] && isBgPixel(idx + 1)) { visited[idx + 1] = 1; queue[tail++] = idx + 1; }
-        if (y > 0 && !visited[idx - w] && isBgPixel(idx - w)) { visited[idx - w] = 1; queue[tail++] = idx - w; }
-        if (y + 1 < h && !visited[idx + w] && isBgPixel(idx + w)) { visited[idx + w] = 1; queue[tail++] = idx + w; }
-      }
-
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const idx = y * w + x;
-          if (!visited[idx] && d[idx * 4 + 3] > 0) {
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
-        }
-      }
-
-      octx.putImageData(imgData, 0, 0);
-
-      if (maxX > minX && maxY > minY) {
-        const cropW = maxX - minX + 1;
-        const cropH = maxY - minY + 1;
-        const cropped = document.createElement("canvas");
-        cropped.width = cropW;
-        cropped.height = cropH;
-        cropped.getContext("2d").drawImage(off, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
-        entry.canvas = cropped;
-        entry.loaded = true;
+    function next() {
+      if (index < urls.length) {
+        img.src = urls[index++];
         return;
       }
-    } catch (_) {}
-
-    entry.canvas = off;
-    entry.loaded = true;
-  }
-
-  entry.img.onload = () => processImage(entry.img);
-  entry.img.onerror = () => {
-    if (fallbackSrc && entry.img.src.indexOf(fallbackSrc) === -1) {
-      entry.img.src = fallbackSrc;
-    } else {
-      entry.loaded = false;
+      exhausted();
+      if (urls.length) {
+        console.warn("[assets] No usable image:", urls, lastError || "");
+      }
     }
-  };
-  entry.img.src = primarySrc;
-  return entry;
-}
 
-// Loads Exercise Book cover images, strips outer white background via flood-fill, and crops tightly
-function loadBookCoverSprite(sources, fallbackTheme = "pink") {
-  const entry = { img: new Image(), canvas: null, loaded: false, fallbackTheme };
-  let srcIndex = 0;
-
-  function processCover(img) {
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    const off = document.createElement("canvas");
-    off.width = w;
-    off.height = h;
-    const octx = off.getContext("2d");
-    octx.drawImage(img, 0, 0);
-
-    let minX = w, minY = h, maxX = 0, maxY = 0;
-    try {
-      const imgData = octx.getImageData(0, 0, w, h);
-      const d = imgData.data;
-      const visited = new Uint8Array(w * h);
-      const queue = new Int32Array(w * h);
-      let head = 0;
-      let tail = 0;
-
-      const isOuterWhite = (idx) => {
-        const p = idx * 4;
-        if (d[p + 3] === 0) return true;
-        const r = d[p], g = d[p + 1], b = d[p + 2];
-        return r > 236 && g > 236 && b > 236 && Math.abs(r - b) < 18;
-      };
-
-      for (let x = 0; x < w; x++) {
-        const topIdx = x;
-        const botIdx = (h - 1) * w + x;
-        if (!visited[topIdx] && isOuterWhite(topIdx)) { visited[topIdx] = 1; queue[tail++] = topIdx; }
-        if (!visited[botIdx] && isOuterWhite(botIdx)) { visited[botIdx] = 1; queue[tail++] = botIdx; }
+    img.onerror = next;
+    img.onload = () => {
+      try {
+        if (accept(img) !== false) return;
+      } catch (error) {
+        lastError = error;
       }
-      for (let y = 1; y < h - 1; y++) {
-        const leftIdx = y * w;
-        const rightIdx = y * w + (w - 1);
-        if (!visited[leftIdx] && isOuterWhite(leftIdx)) { visited[leftIdx] = 1; queue[tail++] = leftIdx; }
-        if (!visited[rightIdx] && isOuterWhite(rightIdx)) { visited[rightIdx] = 1; queue[tail++] = rightIdx; }
-      }
+      next();
+    };
 
-      while (head < tail) {
-        const idx = queue[head++];
-        d[idx * 4 + 3] = 0;
-        const x = idx % w;
-        const y = (idx - x) / w;
-        if (x > 0 && !visited[idx - 1] && isOuterWhite(idx - 1)) { visited[idx - 1] = 1; queue[tail++] = idx - 1; }
-        if (x + 1 < w && !visited[idx + 1] && isOuterWhite(idx + 1)) { visited[idx + 1] = 1; queue[tail++] = idx + 1; }
-        if (y > 0 && !visited[idx - w] && isOuterWhite(idx - w)) { visited[idx - w] = 1; queue[tail++] = idx - w; }
-        if (y + 1 < h && !visited[idx + w] && isOuterWhite(idx + w)) { visited[idx + w] = 1; queue[tail++] = idx + w; }
-      }
-
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const idx = y * w + x;
-          if (!visited[idx] && d[idx * 4 + 3] > 0) {
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
-        }
-      }
-
-      octx.putImageData(imgData, 0, 0);
-
-      if (maxX > minX && maxY > minY) {
-        const cropW = maxX - minX + 1;
-        const cropH = maxY - minY + 1;
-        const cropped = document.createElement("canvas");
-        cropped.width = cropW;
-        cropped.height = cropH;
-        cropped.getContext("2d").drawImage(off, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
-        entry.canvas = cropped;
-        entry.loaded = true;
-        return;
-      }
-    } catch (_) {}
-
-    entry.canvas = off;
-    entry.loaded = true;
+    next();
   }
 
-  function tryNext() {
-    if (srcIndex >= sources.length) {
-      entry.loaded = false;
-      return;
-    }
-    entry.img.src = sources[srcIndex++];
+  function image(sources) {
+    const img = new Image();
+    img.loaded = false;
+    start(
+      img, sources,
+      () => { img.loaded = true; },
+      () => { img.loaded = false; }
+    );
+    return img;
   }
 
-  entry.img.onload = () => processCover(entry.img);
-  entry.img.onerror = () => tryNext();
-  tryNext();
-  return entry;
-}
-
-// Loads horizontal snow path image (path.jpg), removes outer white background while keeping white snow crust opaque, and crops top/bottom
-function loadSnowPathSprite(sources) {
-  const entry = { img: new Image(), canvas: null, loaded: false };
-  let srcIndex = 0;
-
-  function processPath(img) {
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    const off = document.createElement("canvas");
-    off.width = w;
-    off.height = h;
-    const octx = off.getContext("2d");
-    octx.drawImage(img, 0, 0);
-
-    let minY = h, maxY = 0;
-    try {
-      const imgData = octx.getImageData(0, 0, w, h);
-      const d = imgData.data;
-      const pathVisited = new Uint8Array(w * h);
-      const pathQueue = new Int32Array(w * h);
-      let pathHead = 0;
-      let pathTail = 0;
-
-      const isPathOuterWhite = (idx) => {
-        const p = idx * 4;
-        if (d[p + 3] === 0) return true;
-        return d[p] > 236 && d[p + 1] > 236 && d[p + 2] > 236;
-      };
-
-      for (let x = 0; x < w; x++) {
-        const topIdx = x;
-        const botIdx = (h - 1) * w + x;
-        if (!pathVisited[topIdx] && isPathOuterWhite(topIdx)) { pathVisited[topIdx] = 1; pathQueue[pathTail++] = topIdx; }
-        if (!pathVisited[botIdx] && isPathOuterWhite(botIdx)) { pathVisited[botIdx] = 1; pathQueue[pathTail++] = botIdx; }
-      }
-
-      while (pathHead < pathTail) {
-        const idx = pathQueue[pathHead++];
-        d[idx * 4 + 3] = 0;
-        const x = idx % w;
-        const y = (idx - x) / w;
-        if (x > 0 && !pathVisited[idx - 1] && isPathOuterWhite(idx - 1)) { pathVisited[idx - 1] = 1; pathQueue[pathTail++] = idx - 1; }
-        if (x + 1 < w && !pathVisited[idx + 1] && isPathOuterWhite(idx + 1)) { pathVisited[idx + 1] = 1; pathQueue[pathTail++] = idx + 1; }
-        if (y > 0 && !pathVisited[idx - w] && isPathOuterWhite(idx - w)) { pathVisited[idx - w] = 1; pathQueue[pathTail++] = idx - w; }
-        if (y + 1 < h && !pathVisited[idx + w] && isPathOuterWhite(idx + w)) { pathVisited[idx + w] = 1; pathQueue[pathTail++] = idx + w; }
-      }
-
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          if (d[(y * w + x) * 4 + 3] > 0) {
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
-        }
-      }
-      octx.putImageData(imgData, 0, 0);
-
-      if (maxY > minY) {
-        const cropH = maxY - minY + 1;
-        const cropped = document.createElement("canvas");
-        cropped.width = w;
-        cropped.height = cropH;
-        cropped.getContext("2d").drawImage(off, 0, minY, w, cropH, 0, 0, w, cropH);
-        entry.canvas = cropped;
-        entry.loaded = true;
-        return;
-      }
-    } catch (_) {}
-
-    entry.canvas = off;
-    entry.loaded = true;
-  }
-
-  function tryNext() {
-    if (srcIndex >= sources.length) {
-      entry.loaded = false;
-      return;
-    }
-    entry.img.src = sources[srcIndex++];
-  }
-
-  entry.img.onload = () => processPath(entry.img);
-  entry.img.onerror = () => tryNext();
-  tryNext();
-  return entry;
-}
-
-// Extracts the clean, grid-free top-right horizontal snow strip from Stages/002/path2
-function loadSnowPath2Sprite(sources) {
-  const entry = { img: new Image(), canvas: null, loaded: false };
-  let srcIndex = 0;
-
-  function processPath2(img) {
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    const sx = Math.floor(w * 0.51);
-    const sw = w - sx;
-    const sh = Math.floor(h * 0.49);
-    if (sw <= 16 || sh <= 16) return;
-
-    const off = document.createElement("canvas");
-    off.width = sw;
-    off.height = sh;
-    const octx = off.getContext("2d");
-    octx.drawImage(img, sx, 0, sw, sh, 0, 0, sw, sh);
-
-    let minX = sw, maxX = 0, minY = sh, maxY = 0;
-    try {
-      const imgData = octx.getImageData(0, 0, sw, sh);
-      const d = imgData.data;
-
-      for (let y = 0; y < sh; y++) {
-        for (let x = 0; x < sw; x++) {
-          const p = (y * sw + x) * 4;
-          const r = d[p], g = d[p + 1], b = d[p + 2];
-          if (d[p + 3] === 0 || (r > 240 && g > 240 && b > 240)) {
-            d[p + 3] = 0;
-          } else {
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
-        }
-      }
-      octx.putImageData(imgData, 0, 0);
-
-      if (maxX > minX && maxY > minY) {
-        const cropW = maxX - minX + 1;
-        const cropH = maxY - minY + 1;
-        const cropped = document.createElement("canvas");
-        cropped.width = cropW;
-        cropped.height = cropH;
-        cropped.getContext("2d").drawImage(off, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
-        entry.canvas = cropped;
-        entry.loaded = true;
-        return;
-      }
-    } catch (_) {}
-
-    entry.canvas = off;
-    entry.loaded = true;
-  }
-
-  function tryNext() {
-    if (srcIndex >= sources.length) {
-      entry.loaded = false;
-      return;
-    }
-    entry.img.src = sources[srcIndex++];
-  }
-
-  entry.img.onload = () => processPath2(entry.img);
-  entry.img.onerror = () => tryNext();
-  tryNext();
-  return entry;
-}
-
-// Auto-slices bowman sprite sheet:
-// Row 1: [idle]
-// Row 2: [draw1, draw2, aim, fire, arrow]
-// Row 3: [stun]
-function loadBowmanSpriteSheet(sources) {
-  const entry = {
-    img: new Image(),
-    frames: null, // { idle, draw1, draw2, aim, fire, arrow, stun }
-    loaded: false
-  };
-  let srcIdx = 0;
-
-  function processSheet(img) {
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    const off = document.createElement("canvas");
-    off.width = w;
-    off.height = h;
-    const octx = off.getContext("2d");
-    octx.drawImage(img, 0, 0);
-
-    try {
-      const imgData = octx.getImageData(0, 0, w, h);
-      const d = imgData.data;
-      const visited = new Uint8Array(w * h);
-      const queue = new Int32Array(w * h);
-      const blobs = [];
-
-      const isInk = (idx) => {
-        const p = idx * 4;
-        if (d[p + 3] < 32) return false;
-        const r = d[p], g = d[p + 1], b = d[p + 2];
-        return !(r > 238 && g > 238 && b > 238);
-      };
-
-      const minW = Math.max(24, Math.floor(w * 0.025));
-      const minH = Math.max(8, Math.floor(h * 0.012));
-
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const start = y * w + x;
-          if (visited[start] || !isInk(start)) continue;
-
-          let head = 0, tail = 0;
-          visited[start] = 1;
-          queue[tail++] = start;
-
-          let bx0 = x, bx1 = x, by0 = y, by1 = y;
-          while (head < tail) {
-            const cur = queue[head++];
-            const cx = cur % w;
-            const cy = (cur - cx) / w;
-            if (cx < bx0) bx0 = cx;
-            if (cx > bx1) bx1 = cx;
-            if (cy < by0) by0 = cy;
-            if (cy > by1) by1 = cy;
-
-            for (let dy = -1; dy <= 1; dy++) {
-              const ny = cy + dy;
-              if (ny < 0 || ny >= h) continue;
-              for (let dx = -1; dx <= 1; dx++) {
-                const nx = cx + dx;
-                if (nx < 0 || nx >= w) continue;
-                const nIdx = ny * w + nx;
-                if (!visited[nIdx] && isInk(nIdx)) {
-                  visited[nIdx] = 1;
-                  queue[tail++] = nIdx;
-                }
-              }
-            }
-          }
-
-          const bw = bx1 - bx0 + 1;
-          const bh = by1 - by0 + 1;
-          if (bw >= minW && bh >= minH) {
-            blobs.push({ bx0, by0, bx1, by1, bw, bh, cy: (by0 + by1) * 0.5 });
-          }
-        }
-      }
-
-      blobs.sort((a, b) => a.cy - b.cy);
-      const rows = [];
-      const rowTol = h * 0.14;
-      for (const b of blobs) {
-        const lastRow = rows[rows.length - 1];
-        if (lastRow && Math.abs(b.cy - lastRow.avgCy) <= rowTol) {
-          lastRow.items.push(b);
-          lastRow.avgCy = lastRow.items.reduce((s, it) => s + it.cy, 0) / lastRow.items.length;
-        } else {
-          rows.push({ avgCy: b.cy, items: [b] });
-        }
-      }
-      for (const r of rows) r.items.sort((a, b) => a.bx0 - b.bx0);
-
-      const sliceBlob = (b) => {
-        if (!b) return null;
-        const c = document.createElement("canvas");
-        c.width = b.bw;
-        c.height = b.bh;
-        const cctx = c.getContext("2d");
-        const sub = octx.getImageData(b.bx0, b.by0, b.bw, b.bh);
-        const sd = sub.data;
-        for (let i = 0; i < sd.length; i += 4) {
-          const r = sd[i], g = sd[i + 1], bl = sd[i + 2];
-          if (r > 238 && g > 238 && bl > 238) {
-            sd[i + 3] = 0;
-          } else if (r > 220 && g > 220 && bl > 220) {
-            const lum = (r + g + bl) / 3;
-            sd[i + 3] = Math.round(((238 - lum) / 18) * 255);
-          }
-        }
-        cctx.putImageData(sub, 0, 0);
-        return c;
-      };
-
-      const r0 = rows[0]?.items || [];
-      const r1 = rows[1]?.items || [];
-      const r2 = rows[2]?.items || [];
-
-      if (r0.length >= 1 && r1.length >= 4 && r2.length >= 1) {
-        entry.frames = {
-          idle:  sliceBlob(r0[0]),
-          draw1: sliceBlob(r1[0]),
-          draw2: sliceBlob(r1[1]),
-          aim:   sliceBlob(r1[2]),
-          fire:  sliceBlob(r1[3]),
-          arrow: sliceBlob(r1[4] || null),
-          stun:  sliceBlob(r2[0])
-        };
-        entry.loaded = true;
-      }
-    } catch (_) {}
-  }
-
-  function tryNext() {
-    if (srcIdx >= sources.length) {
-      entry.loaded = false;
-      return;
-    }
-    entry.img.src = sources[srcIdx++];
-  }
-
-  entry.img.onload = () => processSheet(entry.img);
-  entry.img.onerror = () => tryNext();
-  tryNext();
-  return entry;
-}
-
-// Auto-slices Frost Wolf & Silver Alpha Wolf sprite sheets:
-// Row 1: [idle] (wolf.png) OR [idle, roar] (alpha_wolf.png)
-// Row 2: [walk1, walk2]
-// Row 3: [jump1, jump2]
-function loadWolfSpriteSheet(sources, hasRoar = false) {
-  const entry = {
-    img: new Image(),
-    frames: null, // { idle, roar, walk1, walk2, jump1, jump2 }
-    loaded: false
-  };
-  let srcIdx = 0;
-
-  function processSheet(img) {
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    const off = document.createElement("canvas");
-    off.width = w;
-    off.height = h;
-    const octx = off.getContext("2d");
-    octx.drawImage(img, 0, 0);
-
-    try {
-      const imgData = octx.getImageData(0, 0, w, h);
-      const d = imgData.data;
-      const visited = new Uint8Array(w * h);
-      const queue = new Int32Array(w * h);
-      const blobs = [];
-
-      const isInk = (idx) => {
-        const p = idx * 4;
-        if (d[p + 3] < 32) return false;
-        const r = d[p], g = d[p + 1], b = d[p + 2];
-        return !(r > 228 && g > 228 && b > 228);
-      };
-
-      const minW = Math.max(28, Math.floor(w * 0.04));
-      const minH = Math.max(24, Math.floor(h * 0.04));
-
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const start = y * w + x;
-          if (visited[start] || !isInk(start)) continue;
-
-          let head = 0, tail = 0;
-          visited[start] = 1;
-          queue[tail++] = start;
-
-          let bx0 = x, bx1 = x, by0 = y, by1 = y;
-          while (head < tail) {
-            const cur = queue[head++];
-            const cx = cur % w;
-            const cy = (cur - cx) / w;
-            if (cx < bx0) bx0 = cx;
-            if (cx > bx1) bx1 = cx;
-            if (cy < by0) by0 = cy;
-            if (cy > by1) by1 = cy;
-
-            for (let dy = -1; dy <= 1; dy++) {
-              const ny = cy + dy;
-              if (ny < 0 || ny >= h) continue;
-              for (let dx = -1; dx <= 1; dx++) {
-                const nx = cx + dx;
-                if (nx < 0 || nx >= w) continue;
-                const nIdx = ny * w + nx;
-                if (!visited[nIdx] && isInk(nIdx)) {
-                  visited[nIdx] = 1;
-                  queue[tail++] = nIdx;
-                }
-              }
-            }
-          }
-
-          const bw = bx1 - bx0 + 1;
-          const bh = by1 - by0 + 1;
-          if (bw >= minW && bh >= minH) {
-            blobs.push({ bx0, by0, bx1, by1, bw, bh, cy: (by0 + by1) * 0.5 });
-          }
-        }
-      }
-
-      blobs.sort((a, b) => a.cy - b.cy);
-      const rows = [];
-      const rowTol = h * 0.16;
-      for (const b of blobs) {
-        const lastRow = rows[rows.length - 1];
-        if (lastRow && Math.abs(b.cy - lastRow.avgCy) <= rowTol) {
-          lastRow.items.push(b);
-          lastRow.avgCy = lastRow.items.reduce((s, it) => s + it.cy, 0) / lastRow.items.length;
-        } else {
-          rows.push({ avgCy: b.cy, items: [b] });
-        }
-      }
-      for (const r of rows) r.items.sort((a, b) => a.bx0 - b.bx0);
-
-      const sliceBlob = (b) => {
-        if (!b) return null;
-        const c = document.createElement("canvas");
-        c.width = b.bw;
-        c.height = b.bh;
-        const cctx = c.getContext("2d");
-        const sub = octx.getImageData(b.bx0, b.by0, b.bw, b.bh);
-        const sd = sub.data;
-        for (let i = 0; i < sd.length; i += 4) {
-          const r = sd[i], g = sd[i + 1], bl = sd[i + 2];
-          if (r > 228 && g > 228 && bl > 228) {
-            sd[i + 3] = 0;
-          } else if (r > 210 && g > 210 && bl > 210) {
-            const lum = (r + g + bl) / 3;
-            sd[i + 3] = Math.round(((228 - lum) / 18) * 255);
-          }
-        }
-        cctx.putImageData(sub, 0, 0);
-        return c;
-      };
-
-      const r0 = rows[0]?.items || [];
-      const r1 = rows[1]?.items || [];
-      const r2 = rows[2]?.items || [];
-
-      if (r0.length >= 1 && r1.length >= 2 && r2.length >= 2) {
-        const idleCanvas = sliceBlob(r0[0]);
-        const roarCanvas = hasRoar ? sliceBlob(r0[1] || r0[0]) : null;
-        entry.frames = {
-          idle:  idleCanvas,
-          roar:  roarCanvas,
-          walk1: sliceBlob(r1[0]),
-          walk2: sliceBlob(r1[1]),
-          jump1: sliceBlob(r2[0]),
-          jump2: sliceBlob(r2[1])
-        };
-        entry.loaded = true;
-      }
-    } catch (_) {}
-  }
-
-  function tryNext() {
-    if (srcIdx >= sources.length) {
-      entry.loaded = false;
-      return;
-    }
-    entry.img.src = sources[srcIdx++];
-  }
-
-  entry.img.onload = () => processSheet(entry.img);
-  entry.img.onerror = () => tryNext();
-  tryNext();
-  return entry;
-}
-
-// Auto-slices 5-frame horizontal Yeti Hand sprite sheet (char/yeti_hand.png):
-// - Boosts contrast/opacity of Frame 1's delicate ice cracks so they read clearly on white snow
-// - Aligns all 5 frames by the horizontal crack centerline so the crack stays glued to the ground
-function loadYetiHandSpriteSheet(sources) {
-  const entry = {
-    img: new Image(),
-    frames: null, // { idle, emerge1, emerge2, reach, strike }
-    loaded: false
-  };
-  let srcIdx = 0;
-
-  function processSheet(img) {
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    const off = document.createElement("canvas");
-    off.width = w;
-    off.height = h;
-    const octx = off.getContext("2d");
-    octx.drawImage(img, 0, 0);
-
-    try {
-      const imgData = octx.getImageData(0, 0, w, h);
-      const d = imgData.data;
-
-      // Key out pure white backdrop while preserving faint ice crack pixels
-      for (let i = 0; i < d.length; i += 4) {
-        if (d[i + 3] === 0) continue;
-        const r = d[i], g = d[i + 1], b = d[i + 2];
-        const distFromWhite = Math.hypot(255 - r, 255 - g, 255 - b);
-        if (distFromWhite < 10) {
-          d[i + 3] = 0;
-        } else if (distFromWhite < 38) {
-          d[i + 3] = Math.round(((distFromWhite - 10) / 28) * 255);
-        }
-      }
-      octx.putImageData(imgData, 0, 0);
-
-      const colHasInk = new Uint8Array(w);
-      for (let x = 0; x < w; x++) {
-        for (let y = 0; y < h; y++) {
-          if (d[(y * w + x) * 4 + 3] > 18) {
-            colHasInk[x] = 1;
-            break;
-          }
-        }
-      }
-
-      const rawSegs = [];
-      let segStart = -1;
-      for (let x = 0; x < w; x++) {
-        if (colHasInk[x] && segStart === -1) {
-          segStart = x;
-        } else if (!colHasInk[x] && segStart !== -1) {
-          rawSegs.push([segStart, x - 1]);
-          segStart = -1;
-        }
-      }
-      if (segStart !== -1) rawSegs.push([segStart, w - 1]);
-
-      const mergeGap = Math.max(8, Math.floor(w * 0.015));
-      const merged = [];
-      for (const seg of rawSegs) {
-        const prev = merged[merged.length - 1];
-        if (prev && seg[0] - prev[1] <= mergeGap) {
-          prev[1] = seg[1];
-        } else {
-          merged.push([seg[0], seg[1]]);
-        }
-      }
-      const validSegs = merged.filter(([x0, x1]) => (x1 - x0 + 1) >= Math.max(20, Math.floor(w * 0.04)));
-
-      const sliceRanges = [];
-      if (validSegs.length === 5) {
-        for (const [x0, x1] of validSegs) {
-          sliceRanges.push([Math.max(0, x0 - 2), Math.min(w - 1, x1 + 2)]);
-        }
-      } else {
-        const fifth = Math.floor(w / 5);
-        for (let k = 0; k < 5; k++) {
-          sliceRanges.push([k * fifth, k === 4 ? w - 1 : (k + 1) * fifth - 1]);
-        }
-      }
-
-      // Enhance Frame 1 (idle ice crack) contrast so pale blue-grey fracture lines stand out on bright snow
-      if (sliceRanges.length > 0) {
-        const [fx0, fx1] = sliceRanges[0];
-        const f0Data = octx.getImageData(fx0, 0, fx1 - fx0 + 1, h);
-        const fd = f0Data.data;
-        for (let i = 0; i < fd.length; i += 4) {
-          const a = fd[i + 3];
-          if (a === 0) continue;
-          // Deepen pale ice-crack lines into crisp cool slate while keeping soft outer feathering
-          fd[i]     = Math.max(28, Math.round(fd[i] * 0.56));
-          fd[i + 1] = Math.max(38, Math.round(fd[i + 1] * 0.62));
-          fd[i + 2] = Math.max(54, Math.round(fd[i + 2] * 0.72));
-          fd[i + 3] = Math.min(255, Math.round(a * 1.85));
-        }
-        octx.putImageData(f0Data, fx0, 0);
-      }
-
-      // Refresh pixel buffer after Frame 1 contrast boost and locate each frame's horizontal crack horizon
-      const updatedData = octx.getImageData(0, 0, w, h).data;
-      const frameMeta = sliceRanges.map(([x0, x1]) => {
-        let minY = h, maxY = 0;
-        for (let y = 0; y < h; y++) {
-          for (let x = x0; x <= x1; x++) {
-            if (updatedData[(y * w + x) * 4 + 3] > 20) {
-              if (y < minY) minY = y;
-              if (y > maxY) maxY = y;
-            }
-          }
-        }
-        if (maxY < minY) { minY = 0; maxY = h - 1; }
-
-        // Widest horizontal row in the lower half of the sprite = the ground crack horizon
-        const searchStartY = Math.floor(minY + (maxY - minY) * 0.45);
-        let crackHorizonY = Math.round((minY + maxY) * 0.5);
-        let widestSpan = -1;
-        for (let y = searchStartY; y <= maxY; y++) {
-          let rowMinX = x1 + 1, rowMaxX = x0 - 1;
-          for (let x = x0; x <= x1; x++) {
-            if (updatedData[(y * w + x) * 4 + 3] > 28) {
-              if (x < rowMinX) rowMinX = x;
-              if (x > rowMaxX) rowMaxX = x;
-            }
-          }
-          const span = rowMaxX - rowMinX;
-          if (span > widestSpan) {
-            widestSpan = span;
-            crackHorizonY = y;
-          }
-        }
-
-        return {
-          x0,
-          x1,
-          minY,
-          maxY,
-          aboveCrack: Math.max(1, crackHorizonY - minY),
-          belowCrack: Math.max(1, maxY - crackHorizonY)
-        };
-      });
-
-      const maxAboveCrack = Math.max(...frameMeta.map(m => m.aboveCrack), 12);
-      const maxBelowCrack = Math.max(...frameMeta.map(m => m.belowCrack), 6);
-      const unifiedH = maxAboveCrack + maxBelowCrack + 1;
-
-      const canvases = frameMeta.map(({ x0, x1, minY, maxY, aboveCrack }) => {
-        const sw = Math.max(1, x1 - x0 + 1);
-        const sh = Math.max(1, maxY - minY + 1);
-        const c = document.createElement("canvas");
-        c.width = sw;
-        c.height = unifiedH;
-        const dstY = maxAboveCrack - aboveCrack;
-        c.getContext("2d").drawImage(off, x0, minY, sw, sh, 0, dstY, sw, sh);
-        return c;
-      });
-
-      entry.frames = {
-        idle:    canvases[0],
-        emerge1: canvases[1],
-        emerge2: canvases[2],
-        reach:   canvases[3],
-        strike:  canvases[4]
-      };
+  // Preserve the original entry shapes:
+  //   { img, canvas, loaded }, { img, frames, loaded }, { img, items, loaded }.
+  function processed(sources, field, initialValue, prepare, extras) {
+    const entry = {
+      img: new Image(),
+      [field]: initialValue,
+      loaded: false,
+      ...extras
+    };
+
+    start(entry.img, sources, img => {
+      const result = prepare(img);
+      if (result == null) return false;
+      entry[field] = result;
       entry.loaded = true;
-    } catch (_) {}
+      return true;
+    }, () => { entry.loaded = false; });
+
+    return entry;
   }
 
-  function tryNext() {
-    if (srcIdx >= sources.length) {
-      entry.loaded = false;
-      return;
-    }
-    entry.img.src = sources[srcIdx++];
-  }
-
-  entry.img.onload = () => processSheet(entry.img);
-  entry.img.onerror = () => tryNext();
-  tryNext();
-  return entry;
-}
-
-// Extracts the 3 treasure chest icons side-by-side from Stages/001/treasure.jpeg into separate cropped canvases
-function loadTreasureSheetSprite(sources) {
-  const entry = { img: new Image(), items: [], loaded: false };
-  let srcIndex = 0;
-
-  function cropSlice(off, d, w, h, xStart, xEnd) {
-    let minX = xEnd, maxX = xStart, minY = h, maxY = 0;
-    for (let y = 0; y < h; y++) {
-      for (let x = xStart; x <= xEnd; x++) {
-        if (d[(y * w + x) * 4 + 3] > 16) {
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
+  function lazyImages(urls) {
+    const group = {};
+    for (const [key, url] of Object.entries(urls)) {
+      let cached;
+      Object.defineProperty(group, key, {
+        enumerable: true,
+        get() {
+          if (!cached) cached = image(url);
+          return cached;
         }
-      }
+      });
     }
-    if (maxX <= minX || maxY <= minY) return null;
-    const cw = maxX - minX + 1;
-    const ch = maxY - minY + 1;
+    return Object.freeze(group);
+  }
+
+  // A JSON screen may use "bg001", "bg001.png", "bg/bg001.png",
+  // "Stages/001/bg/bg001.png", or an already-resolved background URL.
+  // Never pass a folder or a whole URL to book.bg(), which takes a filename.
+  function roomBackgroundReader(book, templates) {
+    const bgDir = new URL(".", book.bg("bg001.jpg")).href;
+    const cache = new Map();
+    const hasTemplate = key =>
+      Object.prototype.hasOwnProperty.call(templates, key);
+
+    function read(value, requireScopedPath = false) {
+      if (typeof value !== "string" || !value.trim()) return null;
+
+      let s = value.trim().replace(/\\/g, "/").replace(/^(?:\.\/)+/, "");
+      let scoped = false;
+
+      if (s.startsWith("bg/")) {
+        s = s.slice(3);
+        scoped = true;
+      } else if (s.includes("/") || /^[a-z][a-z\d+.-]*:/i.test(s)) {
+        let url;
+        try {
+          url = new URL(s.replace(/^\/(?=Stages\/)/, ""), root);
+        } catch {
+          return null;
+        }
+        if (!url.href.startsWith(bgDir)) return null;
+        s = url.href.slice(bgDir.length);
+        scoped = true;
+      }
+
+      if (requireScopedPath && !scoped) return null;
+
+      const parts = /^([^/?#]+)([?#].*)?$/.exec(s);
+      if (!parts) return null;
+
+      let name = parts[1];
+      try { name = decodeURIComponent(name); } catch { /* literal % */ }
+      if (/[\\/]/.test(name)) return null;
+
+      if (hasTemplate(name)) return templates[name];
+      if (!/\.(?:jpe?g|png|webp|avif|gif|bmp|svg)$/i.test(name)) return null;
+
+      const src = book.bg(name) + (parts[2] || "");
+      const stem = name.slice(0, name.lastIndexOf("."));
+      const template = hasTemplate(stem) ? templates[stem] : null;
+
+      if (template && template.loaded && template.src === src) return template;
+      if (!cache.has(src)) cache.set(src, image(src));
+      return cache.get(src);
+    }
+
+    return scr =>
+      read(scr.image) ||
+      read(scr.file, true) ||
+      read(scr.bgTemplate) ||
+      read(scr.file);
+  }
+
+  return {
+    char: paths.char, book1, book2, root, dir001, folder001,
+    jpgFirst, pngFirst, variants, folderURL,
+    image, processed, lazyImages, roomBackgroundReader
+  };
+})();
+
+// -----------------------------------------------------------------------------
+// Shared pixel operations
+// -----------------------------------------------------------------------------
+
+const UBAssetPixels = (() => {
+  function canvas(w, h) {
     const c = document.createElement("canvas");
-    c.width = cw;
-    c.height = ch;
-    c.getContext("2d").drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
+    c.width = w;
+    c.height = h;
     return c;
   }
 
-  function processSheet(img) {
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    const off = document.createElement("canvas");
-    off.width = w;
-    off.height = h;
-    const octx = off.getContext("2d");
-    octx.drawImage(img, 0, 0);
+  function source(img, x = 0, y = 0, w = img.naturalWidth, h = img.naturalHeight) {
+    const c = canvas(w, h);
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, x, y, w, h, 0, 0, w, h);
+    return { c, ctx, w, h };
+  }
+
+  function copy(src, x, y, w, h, outputH = h, destY = 0) {
+    const c = canvas(w, outputH);
+    c.getContext("2d").drawImage(src, x, y, w, h, 0, destY, w, h);
+    return c;
+  }
+
+  function white(d, p, threshold) {
+    return d[p] > threshold && d[p + 1] > threshold && d[p + 2] > threshold;
+  }
+
+  function cornerKey(d, distance, whiteAt) {
+    const r = d[0], g = d[1], b = d[2];
+    const limit = distance * distance;
+    return p => {
+      const dr = d[p] - r, dg = d[p + 1] - g, db = d[p + 2] - b;
+      return dr * dr + dg * dg + db * db < limit || white(d, p, whiteAt);
+    };
+  }
+
+  // Four-connected fill. The snow-path loader deliberately seeds only the
+  // top and bottom edges; all other callers also seed the sides.
+  function flood(d, w, h, isBackground, seedSides = true) {
+    const count = w * h;
+    const seen = new Uint8Array(count);
+    const queue = new Int32Array(count);
+    let head = 0, tail = 0;
+
+    function add(i) {
+      if (seen[i]) return;
+      const p = i * 4;
+      if (d[p + 3] !== 0 && !isBackground(p)) return;
+      seen[i] = 1;
+      queue[tail++] = i;
+    }
+
+    for (let x = 0; x < w; x++) {
+      add(x);
+      add((h - 1) * w + x);
+    }
+    if (seedSides) {
+      for (let y = 1; y < h - 1; y++) {
+        add(y * w);
+        add(y * w + w - 1);
+      }
+    }
+
+    while (head < tail) {
+      const i = queue[head++];
+      d[i * 4 + 3] = 0;
+      const x = i % w;
+      if (x > 0) add(i - 1);
+      if (x + 1 < w) add(i + 1);
+      if (i >= w) add(i - w);
+      if (i + w < count) add(i + w);
+    }
+    return seen;
+  }
+
+  function bounds(d, w, h, alpha = 0, left = 0, right = w - 1) {
+    let l = right + 1, r = left - 1, t = h, b = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = left, p = (y * w + left) * 4 + 3;
+           x <= right; x++, p += 4) {
+        if (d[p] <= alpha) continue;
+        if (x < l) l = x;
+        if (x > r) r = x;
+        if (y < t) t = y;
+        if (y > b) b = y;
+      }
+    }
+    return b < t ? null : { l, r, t, b };
+  }
+
+  function trimmed(s, d, verticalOnly = false) {
+    const box = bounds(d, s.w, s.h);
+    if (!box || box.b <= box.t) return s.c;
+
+    if (verticalOnly) {
+      return copy(s.c, 0, box.t, s.w, box.b - box.t + 1);
+    }
+    if (box.r <= box.l) return s.c;
+    return copy(s.c, box.l, box.t, box.r - box.l + 1, box.b - box.t + 1);
+  }
+
+  function floodSprite(sources, makeKey, verticalOnly = false, extras) {
+    return UBAssetIO.processed(sources, "canvas", null, img => {
+      const s = source(img);
+      try {
+        const data = s.ctx.getImageData(0, 0, s.w, s.h);
+        flood(data.data, s.w, s.h, makeKey(data.data), !verticalOnly);
+        s.ctx.putImageData(data, 0, 0);
+        return trimmed(s, data.data, verticalOnly);
+      } catch {
+        return s.c;
+      }
+    }, extras);
+  }
+
+  function columnRuns(d, w, h, alpha) {
+    const runs = [];
+    let start = -1;
+
+    for (let x = 0; x <= w; x++) {
+      let hasInk = false;
+      if (x < w) {
+        for (let y = 0, p = x * 4 + 3; y < h; y++, p += w * 4) {
+          if (d[p] > alpha) { hasInk = true; break; }
+        }
+      }
+      if (hasInk && start < 0) start = x;
+      if (!hasInk && start >= 0) {
+        runs.push([start, x - 1]);
+        start = -1;
+      }
+    }
+    return runs;
+  }
+
+  function equalRanges(w, count) {
+    const step = Math.floor(w / count);
+    return Array.from({ length: count }, (_, i) => [
+      i * step,
+      i === count - 1 ? w - 1 : (i + 1) * step - 1
+    ]);
+  }
+
+  // Bowman and wolf sheets share the same eight-connected component search.
+  // Keep their different thresholds, minimum blob sizes, and row tolerances.
+  function mobSheet(sources, wolf, hasRoar = false) {
+    return UBAssetIO.processed(sources, "frames", null, img => {
+      const s = source(img);
+      const { w, h, ctx } = s;
+      const d = ctx.getImageData(0, 0, w, h).data;
+      const hard = wolf ? 228 : 238;
+      const soft = wolf ? 210 : 220;
+      const minW = wolf
+        ? Math.max(28, Math.floor(w * 0.04))
+        : Math.max(24, Math.floor(w * 0.025));
+      const minH = wolf
+        ? Math.max(24, Math.floor(h * 0.04))
+        : Math.max(8, Math.floor(h * 0.012));
+      const rowTol = h * (wolf ? 0.16 : 0.14);
+
+      const ink = new Uint8Array(w * h);
+      const queue = new Int32Array(w * h);
+      const blobs = [];
+
+      for (let i = 0, p = 0; i < ink.length; i++, p += 4) {
+        ink[i] = d[p + 3] >= 32 && !white(d, p, hard) ? 1 : 0;
+      }
+
+      for (let start = 0; start < ink.length; start++) {
+        if (!ink[start]) continue;
+        ink[start] = 0;
+        let head = 0, tail = 1;
+        queue[0] = start;
+
+        let l = w, r = -1, t = h, b = -1;
+        while (head < tail) {
+          const i = queue[head++];
+          const x = i % w, y = (i - x) / w;
+          if (x < l) l = x;
+          if (x > r) r = x;
+          if (y < t) t = y;
+          if (y > b) b = y;
+
+          const left = Math.max(0, x - 1), right = Math.min(w - 1, x + 1);
+          const top = Math.max(0, y - 1), bottom = Math.min(h - 1, y + 1);
+          for (let ny = top; ny <= bottom; ny++) {
+            for (let nx = left; nx <= right; nx++) {
+              const n = ny * w + nx;
+              if (!ink[n]) continue;
+              ink[n] = 0;
+              queue[tail++] = n;
+            }
+          }
+        }
+
+        const bw = r - l + 1, bh = b - t + 1;
+        if (bw >= minW && bh >= minH) {
+          blobs.push({ x: l, y: t, w: bw, h: bh, cy: (t + b) * 0.5 });
+        }
+      }
+
+      blobs.sort((a, b) => a.cy - b.cy);
+      const rows = [];
+      for (const blob of blobs) {
+        const row = rows[rows.length - 1];
+        if (row && Math.abs(blob.cy - row.sum / row.items.length) <= rowTol) {
+          row.sum += blob.cy;
+          row.items.push(blob);
+        } else {
+          rows.push({ sum: blob.cy, items: [blob] });
+        }
+      }
+      for (const row of rows) row.items.sort((a, b) => a.x - b.x);
+
+      function slice(blob) {
+        if (!blob) return null;
+        const sub = ctx.getImageData(blob.x, blob.y, blob.w, blob.h);
+        const a = sub.data;
+        for (let p = 0; p < a.length; p += 4) {
+          if (white(a, p, hard)) {
+            a[p + 3] = 0;
+          } else if (white(a, p, soft)) {
+            const lum = (a[p] + a[p + 1] + a[p + 2]) / 3;
+            a[p + 3] = Math.round(((hard - lum) / 18) * 255);
+          }
+        }
+        const c = canvas(blob.w, blob.h);
+        c.getContext("2d").putImageData(sub, 0, 0);
+        return c;
+      }
+
+      const a = rows[0]?.items || [];
+      const b = rows[1]?.items || [];
+      const c = rows[2]?.items || [];
+
+      if (wolf) {
+        if (a.length < 1 || b.length < 2 || c.length < 2) return null;
+        return {
+          idle: slice(a[0]),
+          roar: hasRoar ? slice(a[1] || a[0]) : null,
+          walk1: slice(b[0]), walk2: slice(b[1]),
+          jump1: slice(c[0]), jump2: slice(c[1])
+        };
+      }
+
+      if (a.length < 1 || b.length < 4 || c.length < 1) return null;
+      return {
+        idle: slice(a[0]),
+        draw1: slice(b[0]), draw2: slice(b[1]),
+        aim: slice(b[2]), fire: slice(b[3]), arrow: slice(b[4]),
+        stun: slice(c[0])
+      };
+    });
+  }
+
+  return {
+    source, copy, white, cornerKey, flood, bounds, trimmed,
+    floodSprite, columnRuns, equalRanges, mobSheet
+  };
+})();
+
+// -----------------------------------------------------------------------------
+// Public sprite loaders — names and return types retained
+// -----------------------------------------------------------------------------
+
+function loadKeyedSprite(src, keyBg = true, eraseOriginalGun = false) {
+  const P = UBAssetPixels;
+  return UBAssetIO.processed(src, "canvas", null, img => {
+    const { c, ctx, w, h } = P.source(img);
+    const gunBox = [
+      Math.floor(w * 0.65), Math.floor(h * 0.36),
+      Math.ceil(w * 0.35), Math.ceil(h * 0.20)
+    ];
+
+    if (eraseOriginalGun) ctx.clearRect(...gunBox);
+    if (!keyBg) return c;
 
     try {
-      const imgData = octx.getImageData(0, 0, w, h);
-      const d = imgData.data;
-      const bgR = d[0], bgG = d[1], bgB = d[2];
-      const visited = new Uint8Array(w * h);
-      const queue = new Int32Array(w * h);
-      let head = 0;
-      let tail = 0;
+      const data = ctx.getImageData(0, 0, w, h);
+      const d = data.data;
+      const br = d[0], bg = d[1], bb = d[2];
+      const seen = P.flood(d, w, h, P.cornerKey(d, 32, 232));
 
-      const isBgPixel = (idx) => {
-        const p = idx * 4;
-        if (d[p + 3] === 0) return true;
-        const r = d[p], g = d[p + 1], b = d[p + 2];
-        const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
-        const isNearWhite = r > 236 && g > 236 && b > 236;
-        return dist < 24 || isNearWhite;
-      };
-
-      for (let x = 0; x < w; x++) {
-        const topIdx = x;
-        const botIdx = (h - 1) * w + x;
-        if (!visited[topIdx] && isBgPixel(topIdx)) { visited[topIdx] = 1; queue[tail++] = topIdx; }
-        if (!visited[botIdx] && isBgPixel(botIdx)) { visited[botIdx] = 1; queue[tail++] = botIdx; }
-      }
       for (let y = 1; y < h - 1; y++) {
-        const leftIdx = y * w;
-        const rightIdx = y * w + (w - 1);
-        if (!visited[leftIdx] && isBgPixel(leftIdx)) { visited[leftIdx] = 1; queue[tail++] = leftIdx; }
-        if (!visited[rightIdx] && isBgPixel(rightIdx)) { visited[rightIdx] = 1; queue[tail++] = rightIdx; }
+        for (let x = 1; x < w - 1; x++) {
+          const i = y * w + x, p = i * 4;
+          if (seen[i] || d[p + 3] === 0) continue;
+          if (!(seen[i - 1] || seen[i + 1] || seen[i - w] || seen[i + w])) {
+            continue;
+          }
+          const dist = Math.hypot(d[p] - br, d[p + 1] - bg, d[p + 2] - bb);
+          if (dist < 56) d[p + 3] = Math.round(((dist - 24) / 32) * 255);
+        }
+      }
+      ctx.putImageData(data, 0, 0);
+    } catch {
+      if (eraseOriginalGun) {
+        ctx.fillStyle = "#f5f1e6";
+        ctx.fillRect(...gunBox);
+      }
+    }
+
+    // Do not trim hunter layers: body-zone overlays use full-image coordinates.
+    return c;
+  });
+}
+
+function loadSpriteFloodFill(primarySrc, fallbackSrc) {
+  const P = UBAssetPixels;
+  return P.floodSprite([primarySrc, fallbackSrc], d => P.cornerKey(d, 28, 235));
+}
+
+function loadBookCoverSprite(sources, fallbackTheme = "pink") {
+  const P = UBAssetPixels;
+  return P.floodSprite(
+    sources,
+    d => p => P.white(d, p, 236) && Math.abs(d[p] - d[p + 2]) < 18,
+    false,
+    { fallbackTheme }
+  );
+}
+
+function loadSnowPathSprite(sources) {
+  const P = UBAssetPixels;
+  return P.floodSprite(sources, d => p => P.white(d, p, 236), true);
+}
+
+function loadSnowPath2Sprite(sources) {
+  const P = UBAssetPixels;
+  return UBAssetIO.processed(sources, "canvas", null, img => {
+    const sx = Math.floor(img.naturalWidth * 0.51);
+    const sw = img.naturalWidth - sx;
+    const sh = Math.floor(img.naturalHeight * 0.49);
+    if (sw <= 16 || sh <= 16) return null;
+
+    const s = P.source(img, sx, 0, sw, sh);
+    try {
+      const data = s.ctx.getImageData(0, 0, sw, sh);
+      const d = data.data;
+      for (let p = 0; p < d.length; p += 4) {
+        if (P.white(d, p, 240)) d[p + 3] = 0;
+      }
+      s.ctx.putImageData(data, 0, 0);
+      return P.trimmed(s, d);
+    } catch {
+      return s.c;
+    }
+  });
+}
+
+function loadBowmanSpriteSheet(sources) {
+  return UBAssetPixels.mobSheet(sources, false);
+}
+
+function loadWolfSpriteSheet(sources, hasRoar = false) {
+  return UBAssetPixels.mobSheet(sources, true, hasRoar);
+}
+
+function loadYetiHandSpriteSheet(sources) {
+  const P = UBAssetPixels;
+  return UBAssetIO.processed(sources, "frames", null, img => {
+    const { c, ctx, w, h } = P.source(img);
+    if (w < 5) return null;
+
+    const data = ctx.getImageData(0, 0, w, h);
+    const d = data.data;
+
+    for (let p = 0; p < d.length; p += 4) {
+      if (d[p + 3] === 0) continue;
+      const dist = Math.hypot(255 - d[p], 255 - d[p + 1], 255 - d[p + 2]);
+      if (dist < 10) d[p + 3] = 0;
+      else if (dist < 38) d[p + 3] = Math.round(((dist - 10) / 28) * 255);
+    }
+    ctx.putImageData(data, 0, 0);
+
+    const mergeGap = Math.max(8, Math.floor(w * 0.015));
+    const minWidth = Math.max(20, Math.floor(w * 0.04));
+    const merged = [];
+
+    for (const [l, r] of P.columnRuns(d, w, h, 18)) {
+      const prev = merged[merged.length - 1];
+      if (prev && l - prev[1] <= mergeGap) prev[1] = r;
+      else merged.push([l, r]);
+    }
+
+    const valid = merged.filter(([l, r]) => r - l + 1 >= minWidth);
+    const ranges = valid.length === 5
+      ? valid.map(([l, r]) => [Math.max(0, l - 2), Math.min(w - 1, r + 2)])
+      : P.equalRanges(w, 5);
+
+    // Darken only frame 1's ice crack.
+    const [firstL, firstR] = ranges[0];
+    const first = ctx.getImageData(firstL, 0, firstR - firstL + 1, h);
+    const fd = first.data;
+
+    for (let p = 0; p < fd.length; p += 4) {
+      if (!fd[p + 3]) continue;
+      fd[p]     = Math.max(28, Math.round(fd[p] * 0.56));
+      fd[p + 1] = Math.max(38, Math.round(fd[p + 1] * 0.62));
+      fd[p + 2] = Math.max(54, Math.round(fd[p + 2] * 0.72));
+      fd[p + 3] = Math.min(255, Math.round(fd[p + 3] * 1.85));
+    }
+    ctx.putImageData(first, firstL, 0);
+
+    const updated = ctx.getImageData(0, 0, w, h).data;
+    const meta = ranges.map(([l, r]) => {
+      const box = P.bounds(updated, w, h, 20, l, r);
+      const top = box ? box.t : 0;
+      const bottom = box ? box.b : h - 1;
+      const searchStart = Math.floor(top + (bottom - top) * 0.45);
+      let horizon = Math.round((top + bottom) * 0.5);
+      let widest = -1;
+
+      for (let y = searchStart; y <= bottom; y++) {
+        let rowL = r + 1, rowR = l - 1;
+        for (let x = l; x <= r; x++) {
+          if (updated[(y * w + x) * 4 + 3] > 28) {
+            if (x < rowL) rowL = x;
+            if (x > rowR) rowR = x;
+          }
+        }
+        const span = rowR - rowL;
+        if (span > widest) {
+          widest = span;
+          horizon = y;
+        }
       }
 
-      while (head < tail) {
-        const idx = queue[head++];
-        d[idx * 4 + 3] = 0;
-        const x = idx % w;
-        const y = (idx - x) / w;
-        if (x > 0 && !visited[idx - 1] && isBgPixel(idx - 1)) { visited[idx - 1] = 1; queue[tail++] = idx - 1; }
-        if (x + 1 < w && !visited[idx + 1] && isBgPixel(idx + 1)) { visited[idx + 1] = 1; queue[tail++] = idx + 1; }
-        if (y > 0 && !visited[idx - w] && isBgPixel(idx - w)) { visited[idx - w] = 1; queue[tail++] = idx - w; }
-        if (y + 1 < h && !visited[idx + w] && isBgPixel(idx + w)) { visited[idx + w] = 1; queue[tail++] = idx + w; }
+      return {
+        l, r, top, bottom,
+        above: Math.max(1, horizon - top),
+        below: Math.max(1, bottom - horizon)
+      };
+    });
+
+    const above = Math.max(12, ...meta.map(m => m.above));
+    const below = Math.max(6, ...meta.map(m => m.below));
+    const unifiedH = above + below + 1;
+
+    const frames = meta.map(m => P.copy(
+      c, m.l, m.top, m.r - m.l + 1, m.bottom - m.top + 1,
+      unifiedH, above - m.above
+    ));
+
+    return {
+      idle: frames[0], emerge1: frames[1], emerge2: frames[2],
+      reach: frames[3], strike: frames[4]
+    };
+  });
+}
+
+function loadTreasureSheetSprite(sources) {
+  const P = UBAssetPixels;
+  return UBAssetIO.processed(sources, "items", [], img => {
+    const { c, ctx, w, h } = P.source(img);
+    if (w < 3) return null;
+
+    try {
+      const data = ctx.getImageData(0, 0, w, h);
+      const d = data.data;
+      P.flood(d, w, h, P.cornerKey(d, 24, 236));
+      ctx.putImageData(data, 0, 0);
+
+      const runs = P.columnRuns(d, w, h, 24)
+        .filter(([l, r]) => r - l + 1 >= 16);
+      const ranges = runs.length === 3 ? runs : P.equalRanges(w, 3);
+      const items = [];
+
+      for (const [l, r] of ranges) {
+        const box = P.bounds(d, w, h, 16, l, r);
+        if (box && box.r > box.l && box.b > box.t) {
+          items.push(P.copy(
+            c, box.l, box.t, box.r - box.l + 1, box.b - box.t + 1
+          ));
+        }
       }
+      if (items.length) return items;
+    } catch {
+      // Retain the original raw three-column fallback.
+    }
 
-      octx.putImageData(imgData, 0, 0);
+    const third = Math.floor(w / 3);
+    return [0, 1, 2].map(i => P.copy(img, i * third, 0, third, h));
+  });
+}
 
-      const colHasInk = new Uint8Array(w);
-      for (let x = 0; x < w; x++) {
-        for (let y = 0; y < h; y++) {
-          if (d[(y * w + x) * 4 + 3] > 24) {
-            colHasInk[x] = 1;
-            break;
+function loadOptionalImage(src) {
+  return UBAssetIO.image(src);
+}
+
+function loadGroundEnemySprite(sources, fallbackOrRatio = 0.785, maybeRatio = 0.785) {
+  const P = UBAssetPixels;
+  const list = Array.isArray(sources) ? sources : [sources, fallbackOrRatio];
+  const ratio = typeof fallbackOrRatio === "number" ? fallbackOrRatio : maybeRatio;
+
+  return UBAssetIO.processed(list, "canvas", null, img => {
+    const { c, ctx, w, h } = P.source(img);
+    const cut = Math.max(0, Math.min(h, Math.floor(h * ratio)));
+    if (cut < h) ctx.clearRect(0, cut, w, h - cut);
+    if (cut === 0) return c;
+
+    try {
+      const data = ctx.getImageData(0, 0, w, cut);
+      const d = data.data;
+      const br = d[0], bg = d[1], bb = d[2];
+      let l = w, r = -1, t = cut, b = -1;
+
+      for (let y = 0; y < cut; y++) {
+        for (let x = 0; x < w; x++) {
+          const p = (y * w + x) * 4;
+          if (d[p + 3] === 0) continue;
+
+          const dr = d[p] - br, dg = d[p + 1] - bg, db = d[p + 2] - bb;
+          const dist2 = dr * dr + dg * dg + db * db;
+          if (dist2 < 28 * 28 || P.white(d, p, 232)) {
+            d[p + 3] = 0;
+          } else {
+            if (dist2 < 46 * 46) {
+              d[p + 3] = Math.round(((Math.sqrt(dist2) - 28) / 18) * 255);
+            }
+            if (x < l) l = x;
+            if (x > r) r = x;
+            if (y < t) t = y;
+            if (y > b) b = y;
           }
         }
       }
 
-      const rawSegments = [];
-      let segStart = -1;
-      for (let x = 0; x < w; x++) {
-        if (colHasInk[x] && segStart === -1) {
-          segStart = x;
-        } else if (!colHasInk[x] && segStart !== -1) {
-          if (x - segStart >= 16) rawSegments.push([segStart, x - 1]);
-          segStart = -1;
-        }
-      }
-      if (segStart !== -1 && w - segStart >= 16) {
-        rawSegments.push([segStart, w - 1]);
-      }
-
-      const extracted = [];
-      if (rawSegments.length === 3) {
-        for (const [sx, ex] of rawSegments) {
-          const itemCanvas = cropSlice(off, d, w, h, sx, ex);
-          if (itemCanvas) extracted.push(itemCanvas);
-        }
-      } else {
-        const thirdW = Math.floor(w / 3);
-        for (let k = 0; k < 3; k++) {
-          const sx = k * thirdW;
-          const ex = k === 2 ? w - 1 : (k + 1) * thirdW - 1;
-          const itemCanvas = cropSlice(off, d, w, h, sx, ex);
-          if (itemCanvas) extracted.push(itemCanvas);
-        }
-      }
-
-      if (extracted.length > 0) {
-        entry.items = extracted;
-        entry.loaded = true;
-        return;
-      }
-    } catch (_) {}
-
-    const thirdW = Math.floor(w / 3);
-    for (let k = 0; k < 3; k++) {
-      const c = document.createElement("canvas");
-      c.width = thirdW;
-      c.height = h;
-      c.getContext("2d").drawImage(img, k * thirdW, 0, thirdW, h, 0, 0, thirdW, h);
-      entry.items.push(c);
+      ctx.putImageData(data, 0, 0);
+      if (r > l && b > t) return P.copy(c, l, t, r - l + 1, b - t + 1);
+    } catch {
+      // The floor-cut canvas is still drawable if pixel readback is unavailable.
     }
-    entry.loaded = true;
-  }
-
-  function tryNextSource() {
-    if (srcIndex >= sources.length) {
-      entry.loaded = false;
-      return;
-    }
-    entry.img.src = sources[srcIndex++];
-  }
-
-  entry.img.onload = () => processSheet(entry.img);
-  entry.img.onerror = () => tryNextSource();
-  tryNextSource();
-  return entry;
+    return c;
+  });
 }
 
-function loadOptionalImage(src) {
-  const img = new Image();
-  img.loaded = false;
-  img.onload = () => { img.loaded = true; };
-  img.onerror = () => { img.loaded = false; };
-  img.src = src;
-  return img;
+function loadImageWithExtFallback(
+  basePathNoExt,
+  exts = UBAssetIO.jpgFirst,
+  resolveName = name => name
+) {
+  return UBAssetIO.image(UBAssetIO.variants(resolveName, basePathNoExt, exts));
 }
+
+// -----------------------------------------------------------------------------
+// Asset registration — physical folder and exact filenames are decided here
+// -----------------------------------------------------------------------------
 
 const CHAR_LAYERS = {
-  base:       loadKeyedSprite("./char/normal_char.jpg", true, true),
-  blind:      loadKeyedSprite("./char/blind.jpeg", true, true),
-  deaf:       loadKeyedSprite("./char/deaf.jpeg", true, true),
-  prosthesis: loadKeyedSprite("./char/prosthesis.jpeg", true, true),
-  tremor:     loadKeyedSprite("./char/tremor.jpeg", true, true),
-  asthma:     loadKeyedSprite("./char/asthma.jpeg", true, true)
+  base:       loadKeyedSprite(UBAssetIO.char("normal_char.jpg"), true, true),
+  blind:      loadKeyedSprite(UBAssetIO.char("blind.jpeg"), true, true),
+  deaf:       loadKeyedSprite(UBAssetIO.char("deaf.jpeg"), true, true),
+  prosthesis: loadKeyedSprite(UBAssetIO.char("prosthesis.jpeg"), true, true),
+  tremor:     loadKeyedSprite(UBAssetIO.char("tremor.jpeg"), true, true),
+  asthma:     loadKeyedSprite(UBAssetIO.char("asthma.jpeg"), true, true)
 };
 
 const TRAIT_BODY_ZONES = {
@@ -1132,176 +756,66 @@ const TRAIT_BODY_ZONES = {
   prosthesis: [0.160, 0.64, 0.720, 0.36]
 };
 
-function loadGroundEnemySprite(sources, fallbackOrRatio = 0.785, maybeRatio = 0.785) {
-  const srcList = Array.isArray(sources)
-    ? sources
-    : [sources, fallbackOrRatio].filter(s => typeof s === "string");
-  const floorCutoffRatio = typeof fallbackOrRatio === "number" ? fallbackOrRatio : maybeRatio;
+const EXTRA_SPRITES = (() => {
+  const { char, book1, variants, pngFirst } = UBAssetIO;
+  const charSet = stem => variants(char, stem, pngFirst);
 
-  const entry = { img: new Image(), canvas: null, loaded: false };
-  let srcIdx = 0;
+  return {
+    giant:       loadGroundEnemySprite([char("giant.jpeg"), char("giant.png")], 0.785),
+    giantAxe:    loadOptionalImage(char("giant_axe.png")),
+    blade:       loadGroundEnemySprite([char("blade.jpeg"), char("blade_enemy.png")], 0.785),
+    knifer:      loadGroundEnemySprite(charSet("knifer"), 1.0),
+    bowman:      loadBowmanSpriteSheet(charSet("bowman")),
+    wolf:        loadWolfSpriteSheet(charSet("wolf"), false),
+    alpha_wolf:  loadWolfSpriteSheet(charSet("alpha_wolf"), true),
+    yeti_hand:   loadYetiHandSpriteSheet(charSet("yeti_hand")),
+    alien:       loadGroundEnemySprite([char("alien.png"), char("alien.jpeg")], 0.90),
+    hat:         loadGroundEnemySprite([char("hat.png"), char("hat.jpeg")], 1.0),
+    cannonball:  loadSpriteFloodFill(char("cannonball.png"), char("cannonball.jpeg")),
+    chicken:     loadOptionalImage(char("chicken.png")),
+    bone:        loadOptionalImage(char("bone.png")),
+    crown:       loadOptionalImage(char("crown.png")),
+    treasure:    loadOptionalImage(char("treasure.png")),
 
-  function processImage(img) {
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    const off = document.createElement("canvas");
-    off.width = w;
-    off.height = h;
-    const octx = off.getContext("2d");
-    octx.drawImage(img, 0, 0);
+    // Distinct from the single shared char/treasure.png icon.
+    treasureSheet: loadTreasureSheetSprite([
+      book1.asset("treasure.jpeg"),
+      book1.asset("treasure.jpg"),
+      book1.asset("treasure.png")
+    ])
+  };
+})();
 
-    const floorCutoffY = Math.floor(h * floorCutoffRatio);
-    if (floorCutoffY < h) {
-      octx.clearRect(0, floorCutoffY, w, h - floorCutoffY);
-    }
+const STAGE_001_BG_TEMPLATES = (() => {
+  const bg = UBAssetIO.book1.bg;
+  const exts = UBAssetIO.jpgFirst;
+  return {
+    bg001: loadImageWithExtFallback("bg001", exts, bg),
+    bg002: loadImageWithExtFallback("bg002", exts, bg),
+    bg003: loadImageWithExtFallback("bg003", exts, bg)
+  };
+})();
 
-    let minX = w, minY = floorCutoffY, maxX = 0, maxY = 0;
-    try {
-      const imgData = octx.getImageData(0, 0, w, floorCutoffY);
-      const d = imgData.data;
-      const bgR = d[0], bgG = d[1], bgB = d[2];
+const STAGE_002_BG_TEMPLATES = (() => {
+  const bg = UBAssetIO.book2.bg;
+  const exts = UBAssetIO.jpgFirst;
+  return {
+    bg001: loadImageWithExtFallback("bg001", exts, bg),
+    bg002: loadImageWithExtFallback("bg002", exts, bg),
+    bg003: loadImageWithExtFallback("bg003", exts, bg),
+    bg004: loadImageWithExtFallback("bg004", exts, bg)
+  };
+})();
 
-      for (let y = 0; y < floorCutoffY; y++) {
-        for (let x = 0; x < w; x++) {
-          const i = (y * w + x) * 4;
-          if (d[i + 3] === 0) continue;
-          const r = d[i], g = d[i + 1], b = d[i + 2];
-          const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
-          const isNearWhite = r > 232 && g > 232 && b > 232;
+// Terrain strips live directly in Stages/002/, NOT in Stages/002/bg/.
+const STAGE_002_PATH2_SPRITE = loadSnowPath2Sprite(
+  UBAssetIO.variants(UBAssetIO.book2.asset, "path2", UBAssetIO.pngFirst)
+);
 
-          if (dist < 28 || isNearWhite) {
-            d[i + 3] = 0;
-          } else {
-            if (dist < 46) d[i + 3] = Math.round(((dist - 28) / 18) * 255);
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
-        }
-      }
-      octx.putImageData(imgData, 0, 0);
+const STAGE_002_PATH_SPRITE = loadSnowPathSprite(
+  UBAssetIO.variants(UBAssetIO.book2.asset, "path", UBAssetIO.pngFirst)
+);
 
-      if (maxX > minX && maxY > minY) {
-        const cropW = maxX - minX + 1;
-        const cropH = maxY - minY + 1;
-        const cropped = document.createElement("canvas");
-        cropped.width = cropW;
-        cropped.height = cropH;
-        cropped.getContext("2d").drawImage(off, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
-        entry.canvas = cropped;
-        entry.loaded = true;
-        return;
-      }
-    } catch (_) {}
-
-    entry.canvas = off;
-    entry.loaded = true;
-  }
-
-  function tryNext() {
-    if (srcIdx >= srcList.length) {
-      entry.loaded = false;
-      return;
-    }
-    entry.img.src = srcList[srcIdx++];
-  }
-
-  entry.img.onload = () => processImage(entry.img);
-  entry.img.onerror = () => tryNext();
-  tryNext();
-  return entry;
-}
-
-const EXTRA_SPRITES = {
-  giant:        loadGroundEnemySprite("./char/giant.jpeg", "./char/giant.png", 0.785),
-  giantAxe:     loadOptionalImage("./char/giant_axe.png"),
-  blade:        loadGroundEnemySprite("./char/blade.jpeg", "./char/blade_enemy.png", 0.785),
-  knifer:       loadGroundEnemySprite(
-    ["./char/knifer.png", "./char/knifer.jpg", "./char/knifer.jpeg"],
-    1.0
-  ),
-  bowman:       loadBowmanSpriteSheet([
-    "./char/bowman.png",
-    "./char/bowman.jpg",
-    "./char/bowman.jpeg"
-  ]),
-  wolf:         loadWolfSpriteSheet([
-    "./char/wolf.png",
-    "./char/wolf.jpg",
-    "./char/wolf.jpeg"
-  ], false),
-  alpha_wolf:   loadWolfSpriteSheet([
-    "./char/alpha_wolf.png",
-    "./char/alpha_wolf.jpg",
-    "./char/alpha_wolf.jpeg"
-  ], true),
-  yeti_hand:    loadYetiHandSpriteSheet([
-    "./char/yeti_hand.png",
-    "./char/yeti_hand.jpg",
-    "./char/yeti_hand.jpeg"
-  ]),
-  alien:        loadGroundEnemySprite("./char/alien.png", "./char/alien.jpeg", 0.90),
-  hat:          loadGroundEnemySprite("./char/hat.png", "./char/hat.jpeg", 1.0),
-  cannonball:   loadSpriteFloodFill("./char/cannonball.png", "./char/cannonball.jpeg"),
-  chicken:      loadOptionalImage("./char/chicken.png"),
-  bone:         loadOptionalImage("./char/bone.png"),
-  crown:        loadOptionalImage("./char/crown.png"),
-  treasure:     loadOptionalImage("./char/treasure.png"),
-  treasureSheet: loadTreasureSheetSprite([
-    "./Stages/001/treasure.jpeg",
-    "./stage/001/treasure.jpeg",
-    "./Stages/001/treasure.jpg",
-    "./Stages/001/treasure.png"
-  ])
-};
-
-// Loads background templates trying .jpg / .jpeg / .png automatically
-function loadImageWithExtFallback(basePathNoExt, exts = [".jpg", ".jpeg", ".png"]) {
-  const img = new Image();
-  img.loaded = false;
-  let idx = 0;
-
-  function tryLoad() {
-    if (idx >= exts.length) {
-      img.loaded = false;
-      return;
-    }
-    img.src = `${basePathNoExt}${exts[idx++]}`;
-  }
-
-  img.onload = () => { img.loaded = true; };
-  img.onerror = () => tryLoad();
-  tryLoad();
-  return img;
-}
-
-const STAGE_001_BG_TEMPLATES = {
-  bg001: loadImageWithExtFallback("./Stages/001/bg/bg001"),
-  bg002: loadImageWithExtFallback("./Stages/001/bg/bg002"),
-  bg003: loadImageWithExtFallback("./Stages/001/bg/bg003")
-};
-
-const STAGE_002_BG_TEMPLATES = {
-  bg001: loadImageWithExtFallback("./Stages/002/bg/bg001"),
-  bg002: loadImageWithExtFallback("./Stages/002/bg/bg002"),
-  bg003: loadImageWithExtFallback("./Stages/002/bg/bg003"),
-  bg004: loadImageWithExtFallback("./Stages/002/bg/bg004")
-};
-
-const STAGE_002_PATH2_SPRITE = loadSnowPath2Sprite([
-  "./Stages/002/path2.png",
-  "./Stages/002/path2.jpg",
-  "./Stages/002/path2.jpeg"
-]);
-
-const STAGE_002_PATH_SPRITE = loadSnowPathSprite([
-  "./Stages/002/path.png",
-  "./Stages/002/path.jpg",
-  "./Stages/002/path.jpeg"
-]);
-
-// Exercise Book Catalog for the Horizontal Shifting Ring Menu (BOOK_SELECT)
 const STAGE_BOOKS = [
   {
     id: "001",
@@ -1312,11 +826,10 @@ const STAGE_BOOKS = [
     subtitle: "FLAT STONE & LADDERS • NORMAL GRIP",
     themeColor: "#f472b6",
     accentColor: "#1e293b",
-    cover: loadBookCoverSprite([
-      "./Stages/001/book.jpg",
-      "./Stages/001/book.jpeg",
-      "./Stages/001/book.png"
-    ], "pink")
+    cover: loadBookCoverSprite(
+      UBAssetIO.variants(UBAssetIO.book1.asset, "book", UBAssetIO.jpgFirst),
+      "pink"
+    )
   },
   {
     id: "002",
@@ -1327,17 +840,23 @@ const STAGE_BOOKS = [
     subtitle: "SLOPES • SLIPPERY SNOW • BOTTOMLESS CHASMS",
     themeColor: "#b48a60",
     accentColor: "#991b1b",
-    cover: loadBookCoverSprite([
-      "./Stages/002/book.jpg",
-      "./Stages/002/book.jpeg",
-      "./Stages/002/book.png"
-    ], "brown")
+    cover: loadBookCoverSprite(
+      UBAssetIO.variants(UBAssetIO.book2.asset, "book", UBAssetIO.jpgFirst),
+      "brown"
+    ),
+
+    // Raw Image objects, cached on first access. File 1 supplies the URLs:
+    // idleWalk -> char/yeti001.jpeg
+    // melee    -> char/yeti002.jpeg
+    // summon   -> char/yeti003.jpeg
+    yetiSheets: UBAssetIO.lazyImages(UBAssetIO.book2.yetiSheets)
   }
 ];
 
-// Two-layer snowfall particle pools for Stage 002:
-// layer1 -> drawn between background and landscape+chars
-// layer2 -> drawn lightly in front of landscape+chars
+// -----------------------------------------------------------------------------
+// Book 002 snowfall
+// -----------------------------------------------------------------------------
+
 const SNOW_SYSTEM = {
   layer1: [],
   layer2: [],
@@ -1346,6 +865,7 @@ const SNOW_SYSTEM = {
   init(worldW = 984, worldH = 621) {
     this.layer1.length = 0;
     this.layer2.length = 0;
+
     for (let i = 0; i < 52; i++) {
       this.layer1.push({
         x: Math.random() * worldW,
@@ -1373,11 +893,13 @@ const SNOW_SYSTEM = {
 
   step(dt, worldW = 984, worldH = 621, windOffset = 0) {
     if (!this.initialized) this.init(worldW, worldH);
+
     const updatePool = (pool, swayAmp) => {
       for (const f of pool) {
         f.phase += dt * 2.1;
         f.x += (f.vx + windOffset + Math.sin(f.phase) * swayAmp) * dt;
         f.y += f.vy * dt;
+
         if (f.y > worldH + 8) {
           f.y = -8;
           f.x = Math.random() * worldW;
@@ -1386,10 +908,15 @@ const SNOW_SYSTEM = {
         else if (f.x > worldW + 12) f.x -= worldW + 24;
       }
     };
+
     updatePool(this.layer1, 12);
     updatePool(this.layer2, 22);
   }
 };
+
+// -----------------------------------------------------------------------------
+// Book 001 setup
+// -----------------------------------------------------------------------------
 
 function getFloorYAtX(scr, sampleX, fallbackY) {
   let bestY = null;
@@ -1405,8 +932,10 @@ function getFloorYAtX(scr, sampleX, fallbackY) {
   if (bestY !== null) return Math.round(bestY);
 
   if (Array.isArray(scr.solids)) {
-    const floorSolid = scr.solids.find(s => s.w > 80 && s.y > 120 && sampleX >= s.x && sampleX <= s.x + s.w);
-    if (floorSolid) return floorSolid.y;
+    const floor = scr.solids.find(s =>
+      s.w > 80 && s.y > 120 && sampleX >= s.x && sampleX <= s.x + s.w
+    );
+    if (floor) return floor.y;
   }
   return fallbackY;
 }
@@ -1418,7 +947,7 @@ function ensureStartScreenAlien(scr) {
   scr.pickups = (scr.pickups || []).filter(p => p.type !== "hat");
 
   const alienX = 560;
-  const fallbackY = (typeof H === "number" ? H - 34 : 587);
+  const fallbackY = typeof H === "number" ? H - 34 : 587;
   const floorY = getFloorYAtX(scr, alienX + 22, fallbackY);
 
   scr.enemies.push({
@@ -1439,98 +968,152 @@ function ensureStartScreenAlien(scr) {
   scr._alienSpawned = true;
 }
 
-if (typeof STAGE_001_DEFAULT !== "undefined") {
+function resolveStageBgmPath(stageFolder, bgmField) {
+  const clean = String(bgmField || "").trim()
+    .replace(/\\/g, "/")
+    .replace(/^(?:\.\/)+/, "") || "music/music001.mp3";
+
+  // Project-relative legacy forms: Stages/001/... or BGM/...
+  if (/^\/?(?:Stages|BGM)\//.test(clean)) {
+    return new URL(clean.replace(/^\//, ""), UBAssetIO.root).href;
+  }
+
+  // Already-resolved or origin-relative URL: do not prepend a stage folder.
+  if (/^(?:[a-z][a-z\d+.-]*:|\/)/i.test(clean)) {
+    return new URL(clean, UBAssetIO.root).href;
+  }
+
+  // "music/foo.mp3" stays stage-relative; "foo.mp3" means stage music/.
+  const relative = clean.includes("/") ? clean : "music/" + clean;
+  return new URL(relative, UBAssetIO.folderURL(stageFolder)).href;
+}
+
+function createStage001BgmAudio(
+  src = resolveStageBgmPath(UBAssetIO.folder001, "music/music001.mp3")
+) {
+  const audio = new Audio(new URL(src, UBAssetIO.root).href);
+  audio.loop = true;
+  audio.volume = BGM_MASTER_VOLUME;
+  return audio;
+}
+
+function createTitleBgmAudio() {
+  const audio = new Audio(new URL("BGM/char_select.mp3", UBAssetIO.root).href);
+  audio.loop = true;
+  audio.volume = BGM_MASTER_VOLUME;
+  return audio;
+}
+
+if (typeof STAGE_001_DEFAULT !== "undefined" && STAGE_001_DEFAULT) {
   STAGE_001_DEFAULT.stageName = "RUIN CAVE";
   STAGE_001_DEFAULT.bgm = "music/music001.mp3";
   if (Array.isArray(STAGE_001_DEFAULT.screens)) {
     ensureStartScreenAlien(STAGE_001_DEFAULT.screens[0]);
   }
 }
-if (typeof stageManager !== "undefined" && stageManager.data) {
-  stageManager.data.stageName = "RUIN CAVE";
-  if (!stageManager.data.bgm) stageManager.data.bgm = "music/music001.mp3";
-  if (Array.isArray(stageManager.data.screens)) {
-    ensureStartScreenAlien(stageManager.data.screens[0]);
-  }
-}
 
-function createStage001BgmAudio(src = "./Stages/001/music/music001.mp3") {
-  const audio = new Audio(src);
-  audio.loop = true;
-  audio.volume = BGM_MASTER_VOLUME;
-  return audio;
-}
-
-if (typeof stageManager !== "undefined" && !stageManager.bgmAudio) {
-  stageManager.bgmAudio = createStage001BgmAudio("./Stages/001/music/music001.mp3");
-}
-
-function resolveStageBgmPath(stageFolder, bgmField) {
-  if (!bgmField) return `${stageFolder}/music/music001.mp3`;
-  const clean = String(bgmField).replace(/^\.?\//, "");
-  if (clean.startsWith("Stages/") || clean.startsWith("BGM/")) return `./${clean}`;
-  if (clean.includes("/")) return `${stageFolder}/${clean}`;
-  return `${stageFolder}/music/${clean}`;
-}
+let ubStage001LoadSerial = 0;
 
 async function initStage001() {
-  stageManager.stageFolder = "./Stages/001";
-  try {
-    const res = await fetch(`${stageManager.stageFolder}/stage.json`, { cache: "no-store" });
-    if (res.ok) {
-      const parsed = await res.json();
-      if (parsed && Array.isArray(parsed.screens) && parsed.screens.length > 0) {
-        stageManager.data = {
-          ...STAGE_001_DEFAULT,
-          ...parsed,
-          stageName: parsed.stageName || parsed.title || "RUIN CAVE",
-          bgm: parsed.bgm || "music/music001.mp3"
-        };
-      }
-    }
-  } catch (_) {}
+  if (typeof stageManager === "undefined" || !stageManager) return;
 
-  if (stageManager.data) {
-    if (!stageManager.data.stageName) stageManager.data.stageName = "RUIN CAVE";
-    if (!stageManager.data.bgm) stageManager.data.bgm = "music/music001.mp3";
-    if (Array.isArray(stageManager.data.screens)) {
-      ensureStartScreenAlien(stageManager.data.screens[0]);
+  const manager = stageManager;
+  const serial = ++ubStage001LoadSerial;
+  const defaults = typeof STAGE_001_DEFAULT !== "undefined" ? STAGE_001_DEFAULT : null;
+  const wasAnotherBook = manager.stageFolder &&
+    UBAssetIO.folderURL(manager.stageFolder) !== UBAssetIO.dir001;
+
+  manager.stageFolder = UBAssetIO.folder001;
+  if (wasAnotherBook || !manager.data) manager.data = defaults;
+  const initialData = manager.data;
+
+  if (initialData) {
+    if (!initialData.stageName) initialData.stageName = "RUIN CAVE";
+    if (!initialData.bgm) initialData.bgm = "music/music001.mp3";
+    if (Array.isArray(initialData.screens)) {
+      ensureStartScreenAlien(initialData.screens[0]);
     }
   }
-  if (typeof game !== "undefined" && game.activeScreen && game.roomType === "START" && game.transitions === 0 && !hero.hasMissileHat) {
+
+  if (!manager.bgmAudio || wasAnotherBook) {
+    if (manager.bgmAudio) manager.bgmAudio.pause();
+    manager.bgmAudio = createStage001BgmAudio(
+      resolveStageBgmPath(manager.stageFolder, initialData?.bgm)
+    );
+  }
+
+  let parsed = null;
+  try {
+    // This file fetches Book 001's layout only. Book 002 is JS-generated.
+    const res = await fetch(UBAssetIO.book1.layoutURL, { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const json = await res.json();
+    if (json && Array.isArray(json.screens) && json.screens.length) {
+      parsed = json;
+    }
+  } catch (error) {
+    console.warn("[assets] Book 001 layout unavailable; using current/default data.", error);
+  }
+
+  // A late Book 001 response must not replace a subsequently selected book.
+  if (
+    serial !== ubStage001LoadSerial ||
+    manager !== stageManager ||
+    manager.data !== initialData ||
+    !manager.stageFolder ||
+    UBAssetIO.folderURL(manager.stageFolder) !== UBAssetIO.dir001
+  ) return;
+
+  if (parsed) {
+    manager.data = {
+      ...defaults,
+      ...parsed,
+      stageName: parsed.stageName || parsed.title || "RUIN CAVE",
+      bgm: parsed.bgm || "music/music001.mp3"
+    };
+  }
+
+  const data = manager.data;
+  if (!data) return;
+
+  const screens = Array.isArray(data.screens) ? data.screens : [];
+  if (screens.length) ensureStartScreenAlien(screens[0]);
+
+  if (
+    typeof game !== "undefined" && game && game.activeScreen &&
+    game.roomType === "START" && game.transitions === 0 &&
+    typeof hero !== "undefined" && hero && !hero.hasMissileHat
+  ) {
     ensureStartScreenAlien(game.activeScreen);
   }
 
-  stageManager.bgImages = {};
-  stageManager.data.screens.forEach((scr, idx) => {
-    const key = scr.id || scr.file || String(idx);
-    const imgFile = scr.image || scr.file;
-    if (imgFile) {
-      stageManager.bgImages[key] = loadOptionalImage(`${stageManager.stageFolder}/${imgFile}`);
-    }
+  const readBackground = UBAssetIO.roomBackgroundReader(
+    UBAssetIO.book1, STAGE_001_BG_TEMPLATES
+  );
+  manager.bgImages = {};
+  screens.forEach((scr, idx) => {
+    if (!scr) return;
+    const image = readBackground(scr);
+    if (image) manager.bgImages[scr.id || scr.file || String(idx)] = image;
   });
 
-  const resolvedBgmSrc = resolveStageBgmPath(stageManager.stageFolder, stageManager.data?.bgm);
-  if (!stageManager.bgmAudio) {
-    stageManager.bgmAudio = createStage001BgmAudio(resolvedBgmSrc);
-  } else if (!stageManager.bgmAudio.src.endsWith(resolvedBgmSrc.replace(/^\.\//, ""))) {
-    stageManager.bgmAudio.pause();
-    stageManager.bgmAudio = createStage001BgmAudio(resolvedBgmSrc);
+  const bgmURL = resolveStageBgmPath(manager.stageFolder, data.bgm);
+  if (!manager.bgmAudio || manager.bgmAudio.src !== bgmURL) {
+    if (manager.bgmAudio) manager.bgmAudio.pause();
+    manager.bgmAudio = createStage001BgmAudio(bgmURL);
   }
   SFX.syncBgm();
 }
 
-function createTitleBgmAudio() {
-  const audio = new Audio("./BGM/char_select.mp3");
-  audio.loop = true;
-  audio.volume = BGM_MASTER_VOLUME;
-  return audio;
-}
+// -----------------------------------------------------------------------------
+// Audio — original volumes, state rules, pitches, and timing
+// -----------------------------------------------------------------------------
 
 const SFX = {
   ctx: null,
   muted: false,
   selectBgm: createTitleBgmAudio(),
+
   unlock() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -1541,10 +1124,12 @@ const SFX = {
     }
     this.syncBgm();
   },
+
   syncBgm() {
-    const stageBgm = typeof stageManager !== "undefined" ? stageManager.bgmAudio : null;
+    const stageBgm = typeof stageManager !== "undefined" && stageManager
+      ? stageManager.bgmAudio : null;
     const titleBgm = this.selectBgm;
-    const state = typeof game !== "undefined" ? game.state : "SELECT";
+    const state = typeof game !== "undefined" && game ? game.state : "SELECT";
 
     if (this.muted) {
       if (titleBgm && !titleBgm.paused) titleBgm.pause();
@@ -1567,10 +1152,9 @@ const SFX = {
         titleBgm.currentTime = 0;
       }
       if (stageBgm) {
-        const traitScale = (typeof hero !== "undefined" && hero.stats?.bgmVolumeScale != null)
-          ? hero.stats.bgmVolumeScale
-          : 1.0;
-        stageBgm.volume = Math.max(0, Math.min(1, BGM_MASTER_VOLUME * traitScale));
+        const scale = typeof hero !== "undefined" && hero
+          ? (hero.stats?.bgmVolumeScale ?? 1.0) : 1.0;
+        stageBgm.volume = Math.max(0, Math.min(1, BGM_MASTER_VOLUME * scale));
         if (stageBgm.paused) stageBgm.play().catch(() => {});
       }
     } else {
@@ -1586,18 +1170,18 @@ const SFX = {
 
   beep(freq, dur, type = "square", gainVal = 0.08, slideTo = null) {
     if (this.muted || !this.ctx) return;
-    const deafMult = hero.traits.deaf ? (hero.stats?.sfxGainMultiplier ?? 0.30) : 1.0;
+    const deaf = typeof hero !== "undefined" && !!hero?.traits?.deaf;
+    const mult = deaf ? (hero.stats?.sfxGainMultiplier ?? 0.30) : 1.0;
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
+
     osc.type = type;
-    osc.frequency.setValueAtTime(freq * (hero.traits.deaf ? 0.68 : 1), t);
+    osc.frequency.setValueAtTime(freq * (deaf ? 0.68 : 1), t);
     if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
-
-    const finalGain = Math.min(1.8, gainVal * deafMult * SFX_MASTER_GAIN);
-    gain.gain.setValueAtTime(finalGain, t);
-
+    gain.gain.setValueAtTime(Math.min(1.8, gainVal * mult * SFX_MASTER_GAIN), t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start(t);
@@ -1606,19 +1190,21 @@ const SFX = {
 
   playWolfHowl() {
     if (this.muted || !this.ctx) return;
-    const deafMult = hero.traits.deaf ? (hero.stats?.sfxGainMultiplier ?? 0.30) : 1.0;
-    const pitchScale = hero.traits.deaf ? 0.72 : 1.0;
+    const deaf = typeof hero !== "undefined" && !!hero?.traits?.deaf;
+    const mult = deaf ? (hero.stats?.sfxGainMultiplier ?? 0.30) : 1.0;
+    const pitch = deaf ? 0.72 : 1.0;
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(210 * pitchScale, t);
-    osc.frequency.exponentialRampToValueAtTime(470 * pitchScale, t + 0.32);
-    osc.frequency.exponentialRampToValueAtTime(340 * pitchScale, t + 0.72);
 
-    const peakGain = Math.min(1.8, 0.10 * deafMult * SFX_MASTER_GAIN);
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(210 * pitch, t);
+    osc.frequency.exponentialRampToValueAtTime(470 * pitch, t + 0.32);
+    osc.frequency.exponentialRampToValueAtTime(340 * pitch, t + 0.72);
     gain.gain.setValueAtTime(0.001, t);
-    gain.gain.linearRampToValueAtTime(peakGain, t + 0.14);
+    gain.gain.linearRampToValueAtTime(
+      Math.min(1.8, 0.10 * mult * SFX_MASTER_GAIN), t + 0.14
+    );
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.75);
 
     osc.connect(gain);
@@ -1629,36 +1215,49 @@ const SFX = {
 
   playVictoryFanfare() {
     if (this.muted || !this.ctx) return;
-    const deafMult = hero.traits.deaf ? (hero.stats?.sfxGainMultiplier ?? 0.30) : 1.0;
+    const deaf = typeof hero !== "undefined" && !!hero?.traits?.deaf;
+    const mult = deaf ? (hero.stats?.sfxGainMultiplier ?? 0.30) : 1.0;
     const notes = [
-      { f: 523.25, t: 0.00, d: 0.14 },
-      { f: 659.25, t: 0.14, d: 0.14 },
-      { f: 783.99, t: 0.28, d: 0.14 },
-      { f: 1046.5, t: 0.42, d: 0.32 },
-      { f: 783.99, t: 0.78, d: 0.16 },
-      { f: 1046.5, t: 0.96, d: 0.62 }
+      [523.25, 0.00, 0.14], [659.25, 0.14, 0.14],
+      [783.99, 0.28, 0.14], [1046.5, 0.42, 0.32],
+      [783.99, 0.78, 0.16], [1046.5, 0.96, 0.62]
     ];
     const now = this.ctx.currentTime;
-    for (const n of notes) {
+
+    for (const [freq, offset, dur] of notes) {
+      const t = now + offset;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = "triangle";
-      osc.frequency.setValueAtTime(n.f * (hero.traits.deaf ? 0.85 : 1), now + n.t);
-      gain.gain.setValueAtTime(Math.min(1.6, 0.11 * deafMult * SFX_MASTER_GAIN), now + n.t);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + n.t + n.d);
+      osc.frequency.setValueAtTime(freq * (deaf ? 0.85 : 1), t);
+      gain.gain.setValueAtTime(Math.min(1.6, 0.11 * mult * SFX_MASTER_GAIN), t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
-      osc.start(now + n.t);
-      osc.stop(now + n.t + n.d);
+      osc.start(t);
+      osc.stop(t + dur);
     }
   }
 };
 
 SFX.syncBgm();
-["pointerdown", "keydown"].forEach((evt) => {
+
+for (const evt of ["pointerdown", "keydown"]) {
   window.addEventListener(evt, () => SFX.unlock(), { passive: true });
-});
+}
 setInterval(() => SFX.syncBgm(), 250);
 
-initTraitsJson();
-initStage001();
+// The traits loader belongs to another script. Keep its existing call contract.
+if (typeof initTraitsJson === "function") {
+  initTraitsJson();
+} else {
+  console.warn("[assets] initTraitsJson is missing; check the existing script order.");
+}
+
+if (
+  typeof stageManager !== "undefined" && stageManager &&
+  (!stageManager.stageFolder ||
+    UBAssetIO.folderURL(stageManager.stageFolder) === UBAssetIO.dir001)
+) {
+  void initStage001();
+}
