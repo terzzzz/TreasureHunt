@@ -1,7 +1,8 @@
-// js/input.js //
+// js/input.js
 "use strict";
 
 const keys = Object.create(null);
+
 const mouse = {
   screenX: W * 0.65,
   screenY: H * 0.65,
@@ -10,87 +11,120 @@ const mouse = {
   middleDown: false
 };
 
-const inputDelayBuffer = [];
-let prevEffectiveInput = {
+const NEUTRAL_HELD_INPUT = Object.freeze({
   aHeld: false, dHeld: false, wHeld: false, sHeld: false,
   jumpHeld: false, gunHeld: false, boneHeld: false, hatHeld: false
-};
+});
+
+// Keep these names: main.js resets them when starting a new run.
+const inputDelayBuffer = [];
+let prevEffectiveInput = NEUTRAL_HELD_INPUT;
+
+function inputModalIsOpen() {
+  return typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen();
+}
+
+function clientToCanvasCoords(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (clientX - rect.left) * W / (rect.width || 1),
+    y: (clientY - rect.top) * H / (rect.height || 1)
+  };
+}
+
+function setMouseAimFromPoint(pt) {
+  mouse.screenX = Math.max(0, Math.min(W, pt.x));
+  mouse.screenY = Math.max(0, Math.min(H, pt.y));
+}
+
+function activateInputBox(boxes, pt) {
+  if (!Array.isArray(boxes)) return false;
+  for (const box of boxes) {
+    if (
+      pt.x >= box.x && pt.x <= box.x + box.w &&
+      pt.y >= box.y && pt.y <= box.y + box.h &&
+      typeof box.onClick === "function"
+    ) {
+      box.onClick();
+      return true;
+    }
+  }
+  return false;
+}
 
 function shiftBookRing(delta) {
-  if (typeof STAGE_BOOKS === "undefined" || STAGE_BOOKS.length === 0) return;
+  if (typeof STAGE_BOOKS === "undefined" || !STAGE_BOOKS.length) return;
+
   const total = STAGE_BOOKS.length;
   game.bookRingIndex = (game.bookRingIndex + delta + total) % total;
   game.bookRingOffset = delta;
-  if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
-    SFX.beep(480, 0.06, "triangle", 0.06, delta > 0 ? 560 : 400);
-  }
+  SFX.beep(480, 0.06, "triangle", 0.06, delta > 0 ? 560 : 400);
 }
 
 function confirmBookSelection(targetIdx) {
-  if (typeof STAGE_BOOKS === "undefined" || STAGE_BOOKS.length === 0) {
+  if (typeof STAGE_BOOKS === "undefined" || !STAGE_BOOKS.length) {
     game.stageId = "001";
     game.state = "SELECT";
     return;
   }
-  const idx = (typeof targetIdx === "number")
-    ? ((targetIdx % STAGE_BOOKS.length) + STAGE_BOOKS.length) % STAGE_BOOKS.length
-    : game.bookRingIndex;
+
+  const total = STAGE_BOOKS.length;
+  const index = typeof targetIdx === "number" ? targetIdx : game.bookRingIndex;
+  const idx = ((index % total) + total) % total;
+
   game.bookRingIndex = idx;
   game.bookRingOffset = 0;
   game.stageId = STAGE_BOOKS[idx].id || "001";
   game.state = "SELECT";
-  if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
-    SFX.beep(640, 0.11, "square", 0.08);
-  }
+  SFX.beep(640, 0.11, "square", 0.08);
 }
 
-window.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("contextmenu", e => e.preventDefault());
 
 window.addEventListener("mousemove", e => {
-  if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
-  const rect = canvas.getBoundingClientRect();
-  mouse.screenX = Math.max(0, Math.min(W, ((e.clientX - rect.left) / rect.width) * W));
-  mouse.screenY = Math.max(0, Math.min(H, ((e.clientY - rect.top) / rect.height) * H));
+  if (inputModalIsOpen()) return;
+  setMouseAimFromPoint(clientToCanvasCoords(e.clientX, e.clientY));
 });
 
 window.addEventListener("mousedown", e => {
-  if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
+  if (typeof game === "undefined" || inputModalIsOpen()) return;
   SFX.unlock();
-  const rect = canvas.getBoundingClientRect();
-  const cx = ((e.clientX - rect.left) / rect.width) * W;
-  const cy = ((e.clientY - rect.top) / rect.height) * H;
 
+  const pt = clientToCanvasCoords(e.clientX, e.clientY);
   if (game.state === "BOOK_SELECT" || game.state === "SELECT") {
-    for (const box of setup.uiBoxes) {
-      if (cx >= box.x && cx <= box.x + box.w && cy >= box.y && cy <= box.y + box.h) {
-        box.onClick();
-        break;
-      }
-    }
+    activateInputBox(setup.uiBoxes, pt);
     return;
   }
 
-  mouse.screenX = Math.max(0, Math.min(W, cx));
-  mouse.screenY = Math.max(0, Math.min(H, cy));
+  setMouseAimFromPoint(pt);
   if (e.button === 0) mouse.leftDown = true;
-  if (e.button === 2) mouse.rightDown = true;
   if (e.button === 1) mouse.middleDown = true;
+  if (e.button === 2) mouse.rightDown = true;
 });
 
 window.addEventListener("mouseup", e => {
   if (e.button === 0) mouse.leftDown = false;
-  if (e.button === 2) mouse.rightDown = false;
   if (e.button === 1) mouse.middleDown = false;
+  if (e.button === 2) mouse.rightDown = false;
 });
 
+const INPUT_TRAIT_KEYS = {
+  Digit1: "blind",
+  Digit2: "prosthesis",
+  Digit3: "deaf",
+  Digit4: "tremor",
+  Digit5: "asthma"
+};
+
 window.addEventListener("keydown", e => {
-  if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) {
+  if (inputModalIsOpen()) {
     if (e.code === "Escape") {
       e.preventDefault();
       ScoreboardUI.close();
     }
     return;
   }
+  if (typeof game === "undefined") return;
 
   SFX.unlock();
   keys[e.code] = true;
@@ -114,15 +148,15 @@ window.addEventListener("keydown", e => {
   }
 
   if (game.state === "SELECT") {
-    if (e.code === "Digit1") toggleTraitSelection("blind");
-    else if (e.code === "Digit2") toggleTraitSelection("prosthesis");
-    else if (e.code === "Digit3") toggleTraitSelection("deaf");
-    else if (e.code === "Digit4") toggleTraitSelection("tremor");
-    else if (e.code === "Digit5") toggleTraitSelection("asthma");
+    const traitId = INPUT_TRAIT_KEYS[e.code];
+    if (traitId) toggleTraitSelection(traitId);
     else if (e.code === "KeyN") setDifficulty("NORMAL");
     else if (e.code === "KeyH") setDifficulty("HARD");
     else if (e.code === "KeyU") setDifficulty("ULTIMATE");
-    else if ((e.code === "Enter" || e.code === "Space") && setup.selected.length === requiredTraitCount()) {
+    else if (
+      (e.code === "Enter" || e.code === "Space") &&
+      setup.selected.length === requiredTraitCount()
+    ) {
       startStageWithSelectedTraits();
     }
     return;
@@ -131,10 +165,7 @@ window.addEventListener("keydown", e => {
   if (e.code === "Escape" || e.code === "Tab") {
     e.preventDefault();
     returnToCharSelect();
-    return;
-  }
-
-  if (e.code === "KeyM") {
+  } else if (e.code === "KeyM") {
     SFX.toggleMute();
   }
 });
@@ -143,52 +174,74 @@ window.addEventListener("keyup", e => {
   keys[e.code] = false;
 });
 
+// One fresh snapshot per simulation tick. Device readers contribute HELD
+// actions only. No device independently decides that a new press occurred.
 function sampleRawState() {
-  const aHeld = !!(keys["KeyA"] || keys["ArrowLeft"]);
-  const dHeld = !!(keys["KeyD"] || keys["ArrowRight"]);
-  const wHeld = !!(keys["KeyW"] || keys["ArrowUp"]);
-  const sHeld = !!(keys["KeyS"] || keys["ArrowDown"]);
-  const spaceHeld = !!keys["Space"];
-
-  return {
-    aHeld,
-    dHeld,
-    wHeld,
-    sHeld,
-    jumpHeld: wHeld || spaceHeld,
-    gunHeld:  !!(mouse.leftDown || keys["KeyJ"]),
-    boneHeld: !!(mouse.rightDown || keys["KeyE"] || keys["KeyC"]),
-    hatHeld:  !!(mouse.middleDown || keys["KeyF"] || keys["ShiftLeft"] || keys["ShiftRight"])
+  const keyboardUp = !!(keys.KeyW || keys.ArrowUp);
+  const raw = {
+    aHeld: !!(keys.KeyA || keys.ArrowLeft),
+    dHeld: !!(keys.KeyD || keys.ArrowRight),
+    wHeld: keyboardUp,
+    sHeld: !!(keys.KeyS || keys.ArrowDown),
+    jumpHeld: keyboardUp || !!keys.Space,
+    gunHeld: !!(mouse.leftDown || keys.KeyJ),
+    boneHeld: !!(mouse.rightDown || keys.KeyE || keys.KeyC),
+    hatHeld: !!(mouse.middleDown || keys.KeyF || keys.ShiftLeft || keys.ShiftRight)
   };
+
+  if (typeof mergeTouchHeldInput === "function") {
+    mergeTouchHeldInput(raw);
+  }
+  return raw;
 }
 
 function getEffectiveInput() {
   const raw = sampleRawState();
-  let state = raw;
+  const seconds = hero.traits.deaf ? Number(hero.stats?.inputDelaySec ?? 0.40) : 0;
+  const lagTicks = Number.isFinite(seconds)
+    ? Math.max(0, Math.round(seconds / DT))
+    : 0;
 
-  if (hero.traits.deaf) {
-    const delaySec = hero.stats?.inputDelaySec ?? 0.40;
-    inputDelayBuffer.push({ time: game.elapsedTime, raw });
-    const targetTime = game.elapsedTime - delaySec;
-    while (inputDelayBuffer.length > 1 && inputDelayBuffer[1].time <= targetTime) {
-      inputDelayBuffer.shift();
-    }
-    if (inputDelayBuffer[0].time <= targetTime) {
-      state = inputDelayBuffer[0].raw;
-    } else {
-      state = {
-        aHeld: false, dHeld: false, wHeld: false, sHeld: false,
-        jumpHeld: false, gunHeld: false, boneHeld: false, hatHeld: false
-      };
-    }
+  let held = raw;
+
+  if (lagTicks > 0) {
+    inputDelayBuffer.push(raw);
+
+    // Normally the queue contains lagTicks snapshots. Also handle a delay
+    // being shortened during development without replaying stale samples.
+    while (inputDelayBuffer.length > lagTicks + 1) inputDelayBuffer.shift();
+
+    held = inputDelayBuffer.length > lagTicks
+      ? inputDelayBuffer.shift()
+      : NEUTRAL_HELD_INPUT;
+  } else {
+    inputDelayBuffer.length = 0;
   }
 
-  const effective = {
-    ...state,
-    jumpPressed: state.jumpHeld && !prevEffectiveInput.jumpHeld,
-    bonePressed: state.boneHeld && !prevEffectiveInput.boneHeld,
-    hatPressed:  state.hatHeld  && !prevEffectiveInput.hatHeld
+  const prev = prevEffectiveInput;
+  prevEffectiveInput = held;
+
+  return {
+    ...held,
+    jumpPressed: held.jumpHeld && !prev.jumpHeld,
+    bonePressed: held.boneHeld && !prev.boneHeld,
+    hatPressed: held.hatHeld && !prev.hatHeld
   };
-  prevEffectiveInput = state;
-  return effective;
 }
+
+// A lost keyup/touchend must not leave the hunter walking or firing when
+// the player returns from another tab or app.
+function resetGameInput() {
+  for (const code of Object.keys(keys)) delete keys[code];
+  mouse.leftDown = false;
+  mouse.middleDown = false;
+  mouse.rightDown = false;
+  inputDelayBuffer.length = 0;
+  prevEffectiveInput = NEUTRAL_HELD_INPUT;
+  if (typeof clearGameTouches === "function") clearGameTouches();
+}
+
+window.addEventListener("blur", resetGameInput);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) resetGameInput();
+});
