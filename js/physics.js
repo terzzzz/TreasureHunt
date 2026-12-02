@@ -459,7 +459,7 @@ function stepHero(input, scr) {
       hero.gunReloadTimer = GUN_RELOAD_TIME;
     }
 
-    SFX.beep(640, 0.036, "triangle", 0.06, 240);
+  SFX.beep(780, 0.065, "square", 0.09, 180);
 
     const barrelHit = findSurfaceHit(scr, shoulderX, shoulderY, muzzle.x, muzzle.y);
     if (barrelHit) {
