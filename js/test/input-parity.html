@@ -9,7 +9,7 @@
   <pre id="results">Running…</pre>
   <canvas id="game" width="984" height="621" hidden></canvas>
 
-  <script src="../js/config.js"></script>
+  <script src="../config.js"></script>
   <script>
     const game = {
       state: "PLAY", camX: 0, camY: 0, activeScreen: { enemies: [] }
@@ -23,8 +23,8 @@
     function getActiveCamZoom() { return 2; }
     function returnToCharSelect() {}
   </script>
-  <script src="../js/input.js"></script>
-  <script src="../js/touch.js"></script>
+  <script src="../input.js"></script>
+  <script src="../touch.js"></script>
 
   <script>
     (() => {
