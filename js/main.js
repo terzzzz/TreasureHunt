@@ -1,13 +1,64 @@
 // js/main.js //
 "use strict";
 
+const ROOM_TIME_LIMIT = 100;
 let _introTransitionDone = false;
+
+/**
+ * Returns true when the per-room countdown should actively tick down
+ * (active in START and RANDOM rooms; excluded in BOSS and TREASURE rooms).
+ */
+function isRoomTimerActive() {
+  return game.state === "PLAY" && game.roomType !== "BOSS" && game.roomType !== "TREASURE";
+}
+
+/**
+ * Resets the per-room countdown to 100 seconds and clears any prior timeout flag.
+ */
+function resetRoomTimer() {
+  game.roomTimer = ROOM_TIME_LIMIT;
+  game.deathReason = null;
+}
+
+/**
+ * Ticks down the per-room countdown during active gameplay, plays warning beeps
+ * in the final 10 seconds, and triggers Game Over if the timer reaches 0.
+ */
+function updateRoomTimer(dt) {
+  if (!isRoomTimerActive()) return;
+
+  if (!Number.isFinite(game.roomTimer)) {
+    game.roomTimer = ROOM_TIME_LIMIT;
+  }
+
+  const prevWholeSec = Math.ceil(game.roomTimer);
+  game.roomTimer = Math.max(0, game.roomTimer - dt);
+  const currWholeSec = Math.ceil(game.roomTimer);
+
+  if (currWholeSec > 0 && currWholeSec <= 10 && currWholeSec !== prevWholeSec) {
+    if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
+      SFX.beep(currWholeSec <= 3 ? 880 : 660, 0.06, "square", 0.06);
+    }
+  }
+
+  if (game.roomTimer <= 0) {
+    game.roomTimer = 0;
+    hero.hp = 0;
+    game.deathReason = "TIME_UP";
+    game.state = "GAMEOVER";
+    if (typeof SFX !== "undefined") {
+      if (typeof SFX.syncBgm === "function") SFX.syncBgm();
+      if (typeof SFX.beep === "function") SFX.beep(180, 0.35, "sawtooth", 0.12);
+    }
+  }
+}
 
 function loadScreenObject(scr) {
   game.activeScreen = scr;
   game.roomType = scr.roomType || "START";
   game.worldW = scr.worldW || W;
   game.worldH = scr.worldH || H;
+  resetRoomTimer();
 
   hero.x = scr.spawn?.x ?? 64;
   hero.y = scr.spawn?.y ?? (H - 34 - hero.h);
@@ -172,6 +223,7 @@ function startNewRun() {
   game.screenIdx = 0;
   game.score = 0;
   game.stageTimer = stageManager.data.timeLimit || 600;
+  resetRoomTimer();
   game.elapsedTime = 0;
   game.shakeTimer = 0;
   game.fadeTimer = 0;
@@ -258,8 +310,8 @@ function advanceToNextScreen() {
   }
 
   game.transitions += 1;
-const levelBonus = Math.floor(200 + game.transitions / 5);
-game.score += levelBonus;
+  const levelBonus = Math.floor(200 + game.transitions / 5);
+  game.score += levelBonus;
   game.screenIdx = game.transitions;
   game.state = "SCREEN_FADE";
   game.fadeTimer = 0.24;
@@ -287,6 +339,7 @@ function returnToCharSelect() {
   game.screenIdx = 0;
   game.transitions = 0;
   game.roomType = "START";
+  resetRoomTimer();
   game.score = 0;
   game.elapsedTime = 0;
   game.shakeTimer = 0;
@@ -311,6 +364,7 @@ function returnToCharSelect() {
 
   SFX.syncBgm();
 }
+
 canvas.addEventListener("mousedown", (e) => {
   if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
   if (e.button !== 0 || game.state === "SELECT" || game.state === "BOOK_SELECT") return;
@@ -396,6 +450,8 @@ function updateTick() {
   if (game.state !== "PLAY" || !game.activeScreen) return;
 
   game.elapsedTime += DT;
+  updateRoomTimer(DT);
+  if (game.state !== "PLAY") return;
 
   const input = getEffectiveInput();
   if (typeof syncTouchControlsToInput === "function") {
