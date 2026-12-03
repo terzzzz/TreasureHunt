@@ -517,7 +517,7 @@ function drawYetiHandEnemy(ctx, e, scr) {
 
   // The snow texture starts at collisionY - 3. Placing the bottom edge at
   // collisionY + 2 embeds the crack/wrist on the white snow cap.
-  const surfaceY = base.y + 11;
+  const surfaceY = base.y + 14;
   const crackW = Math.max(22, Math.min(38, e.w * 0.75));
   const windup = Math.max(0.1, e.windupSec || 2.2);
   const progress = Math.max(0, Math.min(1, 1 - (e.aiTimer || 0) / windup));
