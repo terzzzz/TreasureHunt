@@ -4,7 +4,7 @@
 const WOLF_SPRITE_NATIVE_FACING = -1;
 const BOWMAN_SPRITE_NATIVE_FACING = 1;
 
-// true = show a magenta dot where the wrist opening should meet the snow.
+// true = show a magenta dot where the bottom anchor meets the snow.
 const STAGE002_DEBUG_HAND_ANCHOR = false;
 
 function drawFlippedOrNormal(ctx, drawable, x, y, w, h, flipX) {
@@ -309,8 +309,7 @@ function drawStage002Terrain(ctx, scr, worldW, worldH) {
     }
     ctx.restore();
   }
-
- 
+}
 
 function stage002HpBar(ctx, cx, y, w, hp, maxHp, color, h = 4) {
   const x = Math.round(cx - w / 2);
@@ -407,11 +406,10 @@ function drawBowmanEnemy(ctx, e) {
 }
 
 // ============================================================================
-// YETI HAND: terrain contact, visible idle crack, and raised-hand placement.
+// YETI HAND: terrain contact, bottom-aligned frames, and ground anchor.
 // ============================================================================
 
 const STAGE002_HAND_SURFACES = new WeakMap();
-const STAGE002_HAND_CONTACTS = new WeakMap();
 
 function resolveYetiHandSurface(e, scr) {
   const cx = e.x + e.w / 2;
@@ -511,95 +509,40 @@ function stage002DrawHandCrack(ctx, width) {
   ctx.restore();
 }
 
-function stage002HandContact(sprite) {
-  const cached = STAGE002_HAND_CONTACTS.get(sprite);
-  if (cached) return cached;
-  const w = sprite.naturalWidth || sprite.width;
-  const h = sprite.naturalHeight || sprite.height;
-  let result = { x: 0.5, y: 0.78 };
-  if (!(w > 0 && h > 0)) return result;
-
-  try {
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    const g = c.getContext("2d", { willReadFrequently: true });
-    g.drawImage(sprite, 0, 0, w, h);
-    const d = g.getImageData(0, 0, w, h).data;
-
-    // Count the dark opening on BOTH sides of the pale wrist.
-    // Restrict the search to the lower portion of the visible artwork,
-    // not the lower portion of any transparent padding around the frame.
-    let top = h, bottom = -1, left = w, right = -1;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        if (d[(y * w + x) * 4 + 3] < 128) continue;
-        top = Math.min(top, y);
-        bottom = Math.max(bottom, y);
-        left = Math.min(left, x);
-        right = Math.max(right, x);
-      }
-    }
-    if (bottom >= top) {
-      const bw = right - left + 1, bh = bottom - top + 1;
-      result = {
-        x: (left + bw * 0.5) / w,
-        y: (top + bh * 0.78) / h
-      };
-      const start = top + Math.floor(bh * 0.45);
-      const x0 = left + Math.floor(bw * 0.08);
-      const x1 = right - Math.floor(bw * 0.08);
-      const rows = [];
-      let peak = 0, peakRow = 0;
-      for (let y = start; y <= bottom; y++) {
-        let n = 0, sumX = 0;
-        for (let x = x0; x <= x1; x++) {
-          const p = (y * w + x) * 4;
-          if (d[p + 3] >= 160 && Math.max(d[p], d[p + 1], d[p + 2]) < 55) {
-            n++;
-            sumX += x + 0.5;
-          }
-        }
-        if (n > peak) {
-          peak = n;
-          peakRow = rows.length;
-        }
-        rows.push({ n, sumX, y });
-      }
-
-      if (peak >= Math.max(3, bw * 0.06)) {
-        // Only average the contiguous dark band around the widest row.
-        let a = peakRow, b = peakRow;
-        while (a > 0 && rows[a - 1].n >= peak * 0.7) a--;
-        while (b + 1 < rows.length && rows[b + 1].n >= peak * 0.7) b++;
-        let count = 0, sx = 0, sy = 0;
-        for (let i = a; i <= b; i++) {
-          count += rows[i].n;
-          sx += rows[i].sumX;
-          sy += rows[i].n * (rows[i].y + 0.5);
-        }
-        result = { x: sx / count / w, y: sy / count / h };
-      }
-    }
-  } catch (_) {
-    // Drawing still works if the browser disallows pixel readback.
-  }
-  STAGE002_HAND_CONTACTS.set(sprite, result);
-  return result;
-}
-
 function drawYetiHandEnemy(ctx, e, scr) {
   const state = e.aiState || "IDLE";
   const idle = state === "IDLE";
   const base = stage002HandSurface(e, scr, state);
   const cx = e.x + e.w / 2;
 
-  // The snow texture starts at collisionY - 3. Placing the opening at
-  // collisionY + 2 puts it on the white cap rather than above the rim.
+  // The snow texture starts at collisionY - 3. Placing the bottom edge at
+  // collisionY + 2 embeds the crack/wrist on the white snow cap.
   const surfaceY = base.y + 2;
   const crackW = Math.max(22, Math.min(38, e.w * 0.75));
   const windup = Math.max(0.1, e.windupSec || 2.2);
   const progress = Math.max(0, Math.min(1, 1 - (e.aiTimer || 0) / windup));
+
+  const bank = stage002Sprites();
+  const sheet = bank.yeti_hand || bank.yetiHand;
+  const f = sheet && sheet.loaded ? sheet.frames : null;
+  let sprite = null;
+
+  if (f) {
+    const ordered = [f.idle, f.emerge1, f.emerge2, f.reach, f.strike];
+    if (Number.isInteger(e.animFrame) && ordered[e.animFrame]) {
+      sprite = ordered[e.animFrame];
+    } else if (idle) {
+      sprite = f.idle || null;
+    } else if (state === "EMERGE") {
+      if (progress < 0.35) sprite = f.emerge1;
+      else if (progress < 0.70) sprite = f.emerge2 || f.reach;
+      else sprite = f.reach || f.strike;
+    } else {
+      sprite = f.strike || f.reach || f.emerge2;
+    }
+  } else if (!idle && sheet && sheet.loaded) {
+    sprite = sheet.canvas || sheet.img || sheet;
+  }
 
   ctx.save();
   ctx.translate(cx, surfaceY);
@@ -607,40 +550,28 @@ function drawYetiHandEnemy(ctx, e, scr) {
   if ((e.facing || 1) < 0) ctx.scale(-1, 1);
   ctx.imageSmoothingEnabled = false;
 
-  // Always present, even if the idle image is transparent or missing.
-  stage002DrawHandCrack(ctx, crackW);
+  if (sprite) {
+    const sw = sprite.naturalWidth || sprite.width || 1;
+    const sh = sprite.naturalHeight || sprite.height || 1;
+    // Keep one consistent height across all 5 bottom-aligned frames so
+    // wider finger-spread frames never shrink or float above frame 1.
+    const ref = (f && (f.strike || f.reach || f.idle)) || sprite;
+    const refW = ref.naturalWidth || ref.width || sw;
+    const refH = ref.naturalHeight || ref.height || sh;
+    const targetW = Math.max(68, Math.round(e.w * 1.7));
+    const dh = Math.round(targetW * refH / Math.max(1, refW));
+    const dw = Math.round(dh * sw / Math.max(1, sh));
 
-  if (!idle) {
-    const bank = stage002Sprites();
-    const sheet = bank.yeti_hand || bank.yetiHand;
-    const f = sheet && sheet.loaded ? sheet.frames : null;
-    let sprite = null;
-
-    if (f) {
-      if (state === "EMERGE") {
-        if (progress < 0.35) sprite = f.emerge1;
-        else if (progress < 0.70) sprite = f.emerge2 || f.reach;
-        else sprite = f.reach || f.strike;
-      } else {
-        sprite = f.strike || f.reach || f.emerge2;
-      }
-    } else if (sheet && sheet.loaded) {
-      sprite = sheet.canvas || sheet.img || sheet;
-    }
-
-    if (sprite && (!f || sprite !== f.idle)) {
-      const sw = sprite.naturalWidth || sprite.width || 1;
-      const sh = sprite.naturalHeight || sprite.height || 1;
-      const dw = Math.max(68, Math.round(e.w * 1.7));
-      const dh = dw * sh / sw;
-      const p = stage002HandContact(sprite);
-
+    if (!idle) {
       if (e.hurtTimer > 0) ctx.filter = "brightness(1.8)";
       else if (e.stunTimer > 0) ctx.filter = "sepia(0.55) brightness(1.25)";
+    }
 
-      // The wrist opening lands exactly on the procedural idle crack.
-      ctx.drawImage(sprite, -p.x * dw, -p.y * dh, dw, dh);
-    } else if (!f || state !== "EMERGE" || progress >= 0.35) {
+    // Bottom edge (y = 0) aligns every frame's lowest point to frame 1 on surfaceY.
+    ctx.drawImage(sprite, -dw * 0.5, -dh, dw, dh);
+  } else {
+    stage002DrawHandCrack(ctx, crackW);
+    if (!idle && (state !== "EMERGE" || progress >= 0.35)) {
       const amount = state === "EMERGE" ? Math.max(0.2, progress) : 1;
       const top = -Math.round(52 * amount);
       ctx.fillStyle = "#e0f2fe";
