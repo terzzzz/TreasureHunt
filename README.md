@@ -95,4 +95,6 @@
 - **27/11/26:** Added the **Knifer** enemy type and multi-enemy patrol squads, integrated the semi-transparent dark dungeon background template across all floors, added chiptune BGM/SFX audio and a trilingual **How to Play** screen, and rebalanced firepower (5-round burst gun, `%`-HP throwing bones, and 2-per-room Super Cannon Hat).
 - 28/11/26: Posted to plicy and itch, added global scoreboard.
 - 30/11/26: Development of book 2, redefine stage actually means book since there is no progression to next stage concept, add landscape of book 2.
-- 2/12/26: defined background, monsters in book 2.
+- 2/12/26: defined background, monsters in book 2. Tried to re-organisea all files but failed, due to each book has very specific definition on rendering and physics.
+- 3/12/26: polish stage 2 for release
+- 
