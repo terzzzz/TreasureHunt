@@ -1,4 +1,4 @@
-// js/main.js // Updated: 2026-12-03 (1.45x Portrait Camera Zoom + Full-Screen 520px Mobile Canvas)
+// js/main.js // Updated: 2026-12-03 (Full-Size Portrait HUD + 1.45x Mobile Camera)
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
@@ -22,8 +22,6 @@ const PORTRAIT_VIEW = {
   hudScale: 1
 };
 
-// Wrap getActiveCamZoom so hero aiming, reticle projection, and world rendering all
-// share the exact same portrait zoom multiplier automatically.
 const _baseGetActiveCamZoom = typeof getActiveCamZoom === "function" ? getActiveCamZoom : () => 1;
 getActiveCamZoom = function () {
   const base = _baseGetActiveCamZoom();
@@ -45,10 +43,6 @@ function syncViewportMode() {
   PORTRAIT_VIEW.isPortrait = isPortrait;
 
   if (isPortrait) {
-    if (window.scrollX !== 0 || window.scrollY !== 0) {
-      window.scrollTo(0, 0);
-    }
-
     const cw = 520;
     const deckH = 180;
     const screenRatio = vpH / vpW;
@@ -64,7 +58,7 @@ function syncViewportMode() {
     PORTRAIT_VIEW.menuScale = cw / W;
     PORTRAIT_VIEW.menuOffsetX = 0;
     PORTRAIT_VIEW.menuOffsetY = Math.max(0, (ch - H * PORTRAIT_VIEW.menuScale) * 0.5);
-    PORTRAIT_VIEW.hudScale = cw / W;
+    PORTRAIT_VIEW.hudScale = 1; // Portrait uses native 520px full-size HUD
   } else {
     PORTRAIT_VIEW.canvasW = W;
     PORTRAIT_VIEW.canvasH = H;
@@ -138,6 +132,191 @@ function updatePortraitAwareCamera(dt = DT, snap = false) {
     game.camX += (targetX - game.camX) * alpha;
     game.camY += (targetY - game.camY) * alpha;
   }
+}
+
+/**
+ * Draws a full-size, readable 2-row top HUD + thumb-sized interactive buttons
+ * in native 520px portrait canvas coordinates.
+ */
+function drawPortraitHUD() {
+  const cw = PORTRAIT_VIEW.canvasW;
+  game.hudButtons.length = 0;
+
+  ctx.save();
+  // Top status bar background
+  ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+  ctx.fillRect(0, 0, cw, 62);
+  ctx.fillStyle = "rgba(250, 204, 21, 0.35)";
+  ctx.fillRect(0, 61, cw, 1.5);
+
+  ctx.textBaseline = "middle";
+
+  // Row 1: Hunter Name + HP Bar + Floor + Score
+  const hunterName = hero.identity?.displayName || hero.identity?.name || "HUNTER";
+  ctx.fillStyle = "#facc15";
+  ctx.font = 'bold 14px "Courier New", monospace';
+  ctx.textAlign = "left";
+  ctx.fillText(hunterName, 10, 17);
+
+  // HP Bar
+  const hpX = 168;
+  const hpY = 9;
+  const hpW = 118;
+  const hpH = 15;
+  const hpRatio = Math.max(0, Math.min(1, (hero.hp || 0) / Math.max(1, hero.maxHp || 100)));
+
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(hpX, hpY, hpW, hpH);
+  ctx.fillStyle = hpRatio > 0.5 ? "#22c55e" : (hpRatio > 0.25 ? "#f59e0b" : "#ef4444");
+  ctx.fillRect(hpX + 1, hpY + 1, Math.max(0, (hpW - 2) * hpRatio), hpH - 2);
+  ctx.strokeStyle = "#94a3b8";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(hpX, hpY, hpW, hpH);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = 'bold 11px "Courier New", monospace';
+  ctx.textAlign = "center";
+  ctx.fillText(`HP ${Math.max(0, Math.ceil(hero.hp))}/${hero.maxHp}`, hpX + hpW * 0.5, hpY + hpH * 0.5 + 0.5);
+
+  // Floor & Score (top right)
+  ctx.textAlign = "right";
+  ctx.font = 'bold 14px "Courier New", monospace';
+  ctx.fillStyle = "#38bdf8";
+  ctx.fillText(`RM:${game.transitions || 0}`, cw - 104, 17);
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.fillText(String(Math.floor(game.score || 0)).padStart(6, "0"), cw - 10, 17);
+
+  // Row 2: Ammo / Bones / Hat / ATK + Room Timer
+  ctx.textAlign = "left";
+  ctx.font = 'bold 13px "Courier New", monospace';
+
+  const maxMag = hero.stats?.magSize || 6;
+  const curMag = Math.max(0, hero.gunBurstRemaining ?? maxMag);
+  const gunText = hero.gunReloadTimer > 0 ? "GUN:RLD" : `GUN:${curMag}/${maxMag}`;
+  ctx.fillStyle = hero.gunReloadTimer > 0 ? "#fbbf24" : "#93c5fd";
+  ctx.fillText(gunText, 10, 44);
+
+  ctx.fillStyle = "#fde68a";
+  ctx.fillText(`BN:${hero.bones || 0}`, 106, 44);
+
+  const hatText = hero.hasMissileHat ? `HAT:${hero.hatAmmo ?? 0}` : "HAT:--";
+  ctx.fillStyle = hero.hasMissileHat ? "#fca5a5" : "#64748b";
+  ctx.fillText(hatText, 174, 44);
+
+  const atkVal = Number(hero.stats?.attackMult || 1).toFixed(2);
+  ctx.fillStyle = "#cbd5e1";
+  ctx.fillText(`ATK:x${atkVal}`, 252, 44);
+
+  // Timer or Room Type badge (right of Row 2)
+  ctx.textAlign = "right";
+  if (game.roomType === "BOSS") {
+    ctx.fillStyle = "#f87171";
+    ctx.fillText("BOSS ROOM", cw - 10, 44);
+  } else if (game.roomType === "TREASURE") {
+    ctx.fillStyle = "#facc15";
+    ctx.fillText("VAULT", cw - 10, 44);
+  } else {
+    const tSec = Math.max(0, Number(game.roomTimer ?? ROOM_TIME_LIMIT));
+    ctx.fillStyle = tSec <= 10 ? "#f87171" : "#a7f3d0";
+    ctx.fillText(`TIME:${tSec.toFixed(1)}s`, cw - 10, 44);
+  }
+
+  // Row 3: Thumb-sized interactive HUD pills below top bar
+  const addPill = (x, y, w, h, label, bg, border, fg, onClick) => {
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, 5);
+    else ctx.rect(x, y, w, h);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = fg;
+    ctx.font = 'bold 12px "Courier New", monospace';
+    ctx.textAlign = "center";
+    ctx.fillText(label, x + w * 0.5, y + h * 0.5 + 0.5);
+
+    game.hudButtons.push({ x, y, w, h, onClick });
+  };
+
+  const muted = typeof SFX !== "undefined" && SFX.muted;
+  addPill(
+    10, 68, 86, 28,
+    muted ? "BGM:OFF" : "BGM:ON",
+    "rgba(15, 23, 42, 0.84)", "#64748b", "#e2e8f0",
+    () => { if (typeof SFX !== "undefined") SFX.toggleMute(); }
+  );
+
+  addPill(
+    cw - 96, 68, 86, 28,
+    "換角 ESC",
+    "rgba(15, 23, 42, 0.84)", "#94a3b8", "#f8fafc",
+    () => returnToCharSelect()
+  );
+
+  if (game.state === "PLAY" && game.roomType === "RANDOM" && game.transitions >= 10) {
+    addPill(
+      cw * 0.5 - 64, 68, 128, 28,
+      game.bossArmed ? "BOSS:ARMED!" : "BOSS DOOR [B]",
+      game.bossArmed ? "rgba(185, 28, 28, 0.9)" : "rgba(15, 23, 42, 0.84)",
+      "#facc15", "#facc15",
+      () => {
+        game.bossArmed = !game.bossArmed;
+        if (typeof SFX !== "undefined") SFX.beep(game.bossArmed ? 560 : 320, 0.12, "square", 0.08);
+      }
+    );
+  }
+
+  // Portrait Game Over / Victory card with large tap buttons
+  if (game.state === "GAMEOVER" || game.state === "VICTORY") {
+    const isWin = game.state === "VICTORY";
+    const cardW = cw - 56;
+    const cardH = 220;
+    const cardX = 28;
+    const cardY = Math.max(112, (PORTRAIT_VIEW.playH - cardH) * 0.5);
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+    ctx.strokeStyle = isWin ? "#facc15" : "#ef4444";
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(cardX, cardY, cardW, cardH);
+    ctx.strokeRect(cardX, cardY, cardW, cardH);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = isWin ? "#facc15" : "#f87171";
+    ctx.font = 'bold 24px "Courier New", monospace';
+    ctx.fillText(isWin ? "STAGE CLEAR! 通關" : "GAME OVER 任務失敗", cw * 0.5, cardY + 38);
+
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = 'bold 15px "Courier New", monospace';
+    const subText = isWin
+      ? `FINAL SCORE: ${Math.floor(game.score || 0)}`
+      : (game.deathReason === "TIME_UP" ? "TIME UP! 限時已過" : `SCORE: ${Math.floor(game.score || 0)}  |  RM: ${game.transitions}`);
+    ctx.fillText(subText, cw * 0.5, cardY + 76);
+
+    const btnW = (cardW - 36) * 0.5;
+    addPill(
+      cardX + 12, cardY + 112, btnW, 42,
+      "RETRY 重玩 [R]",
+      "#16a34a", "#bbf7d0", "#ffffff",
+      () => startNewRun()
+    );
+    addPill(
+      cardX + 24 + btnW, cardY + 112, btnW, 42,
+      "RANKING 排行 [L]",
+      "#1d4ed8", "#bfdbfe", "#ffffff",
+      () => openGlobalScoreboardBrowser()
+    );
+    addPill(
+      cardX + 12, cardY + 164, cardW - 24, 38,
+      "CHARACTER SELECT 選擇角色",
+      "#334155", "#94a3b8", "#f8fafc",
+      () => returnToCharSelect()
+    );
+  }
+
+  ctx.restore();
 }
 
 /**
@@ -528,6 +707,7 @@ function returnToCharSelect() {
 
 canvas.addEventListener("mousedown", (e) => {
   if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
+  if (typeof touchUI !== "undefined" && Date.now() - (touchUI.lastTouchTime || 0) < 500) return;
   if (e.button !== 0 || game.state === "SELECT" || game.state === "BOOK_SELECT") return;
   const rawPt = typeof clientToCanvasCoords === "function"
     ? clientToCanvasCoords(e.clientX, e.clientY)
@@ -650,6 +830,7 @@ function renderFrame() {
       drawBookSelectScreen();
       drawScoreboardShortcutButton(setup.uiBoxes, W - 128, 12, 110, 26);
     }
+    if (typeof drawTouchDebugRipples === "function") drawTouchDebugRipples();
     return;
   }
 
@@ -671,6 +852,7 @@ function renderFrame() {
         drawScoreboardShortcutButton(setup.uiBoxes, W - 128, 12, 110, 26);
       }
     }
+    if (typeof drawTouchDebugRipples === "function") drawTouchDebugRipples();
     return;
   }
 
@@ -685,7 +867,6 @@ function renderFrame() {
   ctx.rect(0, 0, PORTRAIT_VIEW.playW, PORTRAIT_VIEW.playH);
   ctx.clip();
 
-  // Fill upper backdrop if zoomed-out edge ever exposes margin
   ctx.fillStyle = "#0f172a";
   ctx.fillRect(0, 0, PORTRAIT_VIEW.playW, PORTRAIT_VIEW.playH);
 
@@ -722,19 +903,21 @@ function renderFrame() {
     ctx.fillRect(0, 0, PORTRAIT_VIEW.canvasW, PORTRAIT_VIEW.canvasH);
   }
 
-  ctx.save();
-  if (PORTRAIT_VIEW.hudScale !== 1) {
-    ctx.scale(PORTRAIT_VIEW.hudScale, PORTRAIT_VIEW.hudScale);
+  if (PORTRAIT_VIEW.isPortrait) {
+    drawPortraitHUD();
+  } else {
+    drawHUD();
+    if (game.state === "VICTORY" || game.state === "GAMEOVER") {
+      drawScoreboardShortcutButton(game.hudButtons, W - 128, 44, 110, 26);
+    }
   }
-  drawHUD();
-  if (game.state === "VICTORY" || game.state === "GAMEOVER") {
-    drawScoreboardShortcutButton(game.hudButtons, W - 128, 44, 110, 26);
-  }
-  ctx.restore();
 
   drawPortraitControlDeck();
   if (typeof drawTouchControls === "function") {
     drawTouchControls();
+  }
+  if (typeof drawTouchDebugRipples === "function") {
+    drawTouchDebugRipples();
   }
 }
 
