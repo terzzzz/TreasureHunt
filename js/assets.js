@@ -619,39 +619,17 @@ function loadYetiHandSpriteSheet(sources) {
       const box = P.bounds(updated, w, h, 20, l, r);
       const top = box ? box.t : 0;
       const bottom = box ? box.b : h - 1;
-      const searchStart = Math.floor(top + (bottom - top) * 0.45);
-      let horizon = Math.round((top + bottom) * 0.5);
-      let widest = -1;
-
-      for (let y = searchStart; y <= bottom; y++) {
-        let rowL = r + 1, rowR = l - 1;
-        for (let x = l; x <= r; x++) {
-          if (updated[(y * w + x) * 4 + 3] > 28) {
-            if (x < rowL) rowL = x;
-            if (x > rowR) rowR = x;
-          }
-        }
-        const span = rowR - rowL;
-        if (span > widest) {
-          widest = span;
-          horizon = y;
-        }
-      }
-
-      return {
-        l, r, top, bottom,
-        above: Math.max(1, horizon - top),
-        below: Math.max(1, bottom - horizon)
-      };
+      const frameH = Math.max(1, bottom - top + 1);
+      return { l, r, top, bottom, frameH };
     });
 
-    const above = Math.max(12, ...meta.map(m => m.above));
-    const below = Math.max(6, ...meta.map(m => m.below));
-    const unifiedH = above + below + 1;
+    const unifiedH = Math.max(12, ...meta.map(m => m.frameH));
 
+    // Align the lowest non-transparent pixel of every frame to the bottom edge
+    // so frames 2–5 match frame 1's ground contact point.
     const frames = meta.map(m => P.copy(
-      c, m.l, m.top, m.r - m.l + 1, m.bottom - m.top + 1,
-      unifiedH, above - m.above
+      c, m.l, m.top, m.r - m.l + 1, m.frameH,
+      unifiedH, unifiedH - m.frameH
     ));
 
     return {
