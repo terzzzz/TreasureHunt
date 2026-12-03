@@ -3,6 +3,9 @@
 
 window.STAGE_RENDERERS = window.STAGE_RENDERERS || {};
 
+/**
+ * Looks up the loaded background image asset for a Book 001 screen by screen ID or template key.
+ */
 function resolveStage001Bg(scr) {
   if (!scr) return null;
   if (typeof stageManager !== "undefined" && stageManager.bgImages) {
@@ -26,10 +29,16 @@ function resolveStage001Bg(scr) {
 }
 
 window.STAGE_RENDERERS["001"] = {
+  /**
+   * Returns `true` when `scr` uses a dark dungeon background image rather than plain notebook paper.
+   */
   isDarkDungeon(scr) {
     return Boolean(resolveStage001Bg(scr));
   },
 
+  /**
+   * Draws the Book 001 notebook spread, torchlit dungeon background, and header bar.
+   */
   drawBack(scr) {
     const customBg = resolveStage001Bg(scr);
     const isDark = Boolean(customBg);
@@ -45,21 +54,31 @@ window.STAGE_RENDERERS["001"] = {
     drawNotebookHeaderOverlay(isDark, stageTitle, "#facc15");
   },
 
+  /**
+   * Draws Book 001 platforms, walls, one-way ledges, and ladders.
+   */
   drawLandscape(scr) {
     const isDark = Boolean(resolveStage001Bg(scr));
     drawSharedSolidsAndLadders(scr, { dark: isDark, snow: false });
   },
 
+  /**
+   * Foreground weather hook (no-op for Book 001).
+   */
   drawFront() {
     // Stage 001 has no foreground weather layer
   },
 
-  // Hook for any future Book 01 exclusive items (return true when drawn)
+  /**
+   * Hook for any future Book 01 exclusive items (return `true` when drawn).
+   */
   drawPickup() {
     return false;
   },
 
-  // Hook for any future Book 01 exclusive enemies (return true when drawn)
+  /**
+   * Hook for any future Book 01 exclusive enemies (return `true` when drawn).
+   */
   drawEnemy() {
     return false;
   }
