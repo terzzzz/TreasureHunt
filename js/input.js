@@ -42,25 +42,16 @@ function getPlayableViewportBounds() {
 }
 
 /**
- * Converts pointer/touch coordinates into active canvas buffer coordinates (`0..canvas.width`,
- * `0..canvas.height`), eliminating iOS Safari dynamic-toolbar vertical drift and CSS border offsets.
+ * Converts browser client coordinates `(clientX, clientY)` into active canvas buffer
+ * coordinates (`0..canvas.width`, `0..canvas.height`), matching `getBoundingClientRect()` 1:1.
  */
-function clientToCanvasCoords(clientX, clientY, pageX, pageY) {
+function clientToCanvasCoords(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
   const cw = (typeof canvas !== "undefined" && canvas.width) ? canvas.width : W;
   const ch = (typeof canvas !== "undefined" && canvas.height) ? canvas.height : H;
-
-  const vx = (typeof pageX === "number") ? (pageX - window.scrollX) : clientX;
-  const vy = (typeof pageY === "number") ? (pageY - window.scrollY) : clientY;
-
-  const contentLeft = rect.left + (canvas.clientLeft || 0);
-  const contentTop = rect.top + (canvas.clientTop || 0);
-  const contentW = canvas.clientWidth || rect.width || 1;
-  const contentH = canvas.clientHeight || rect.height || 1;
-
   return {
-    x: (vx - contentLeft) * cw / contentW,
-    y: (vy - contentTop) * ch / contentH
+    x: (clientX - rect.left) * cw / (rect.width || 1),
+    y: (clientY - rect.top) * ch / (rect.height || 1)
   };
 }
 
@@ -80,17 +71,10 @@ function canvasToMenuCoords(pt) {
 }
 
 /**
- * Converts active canvas coordinates into logical `984x621` HUD coordinates when
- * `drawHUD()` is scaled across the portrait width.
+ * Converts active canvas coordinates into HUD coordinates (native 520px in portrait;
+ * 984px in landscape).
  */
 function canvasToHudCoords(pt) {
-  if (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait) {
-    const scale = PORTRAIT_VIEW.hudScale || 1;
-    return {
-      x: pt.x / scale,
-      y: pt.y / scale
-    };
-  }
   return pt;
 }
 
@@ -162,14 +146,17 @@ canvas.addEventListener("contextmenu", e => e.preventDefault());
 
 window.addEventListener("mousemove", e => {
   if (inputModalIsOpen()) return;
-  setMouseAimFromPoint(clientToCanvasCoords(e.clientX, e.clientY, e.pageX, e.pageY));
+  if (typeof touchUI !== "undefined" && Date.now() - (touchUI.lastTouchTime || 0) < 500) return;
+  setMouseAimFromPoint(clientToCanvasCoords(e.clientX, e.clientY));
 });
 
 window.addEventListener("mousedown", e => {
   if (typeof game === "undefined" || inputModalIsOpen()) return;
-  SFX.unlock();
+  // Ignore synthetic ghost mouse events fired by mobile browsers after touchstart
+  if (typeof touchUI !== "undefined" && Date.now() - (touchUI.lastTouchTime || 0) < 500) return;
 
-  const pt = clientToCanvasCoords(e.clientX, e.clientY, e.pageX, e.pageY);
+  SFX.unlock();
+  const pt = clientToCanvasCoords(e.clientX, e.clientY);
   if (game.state === "BOOK_SELECT" || game.state === "SELECT") {
     activateInputBox(setup.uiBoxes, canvasToMenuCoords(pt));
     return;
@@ -253,8 +240,6 @@ window.addEventListener("keyup", e => {
   keys[e.code] = false;
 });
 
-// One fresh snapshot per simulation tick. Device readers contribute HELD
-// actions only. No device independently decides that a new press occurred.
 /**
  * Captures a single-tick snapshot of all currently held keyboard, mouse, and merged
  * touch controls without computing edge-triggered button presses.
@@ -294,11 +279,7 @@ function getEffectiveInput() {
 
   if (lagTicks > 0) {
     inputDelayBuffer.push(raw);
-
-    // Normally the queue contains lagTicks snapshots. Also handle a delay
-    // being shortened during development without replaying stale samples.
     while (inputDelayBuffer.length > lagTicks + 1) inputDelayBuffer.shift();
-
     held = inputDelayBuffer.length > lagTicks
       ? inputDelayBuffer.shift()
       : NEUTRAL_HELD_INPUT;
@@ -317,8 +298,6 @@ function getEffectiveInput() {
   };
 }
 
-// A lost keyup/touchend must not leave the hunter walking or firing when
-// the player returns from another tab or app.
 /**
  * Clears all held keyboard keys, mouse buttons, touch contacts, and input-delay buffers
  * so controls do not remain stuck when the window loses focus or visibility.
@@ -336,4 +315,4 @@ function resetGameInput() {
 window.addEventListener("blur", resetGameInput);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) resetGameInput();
-}); 
+});
