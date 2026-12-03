@@ -1,10 +1,14 @@
-// js/touch.js // Updated: 2026-12-03 (520px Portrait Control Deck)
+// js/touch.js // Updated: 2026-12-03d (Direct Canvas Touch Capture + Bottom Deck Alignment)
 "use strict";
 
 const touchUI = {
-  enabled: ("ontouchstart" in window) || navigator.maxTouchPoints > 0,
+  enabled: ("ontouchstart" in window) ||
+    navigator.maxTouchPoints > 0 ||
+    (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches),
   listening: false,
+  lastTouchTime: 0,
   activeTouches: new Map(),
+  ripples: [],
   dpadCenter: { x: 108, y: H - 112 },
   dpadRingR: 94,
   buttons: [],
@@ -21,18 +25,10 @@ const TOUCH_ACTION_FLAGS = {
   JUMP: "jumpHeld", FIRE: "gunHeld", BONE: "boneHeld", HAT: "hatHeld"
 };
 
-/**
- * Clears all active touch pointers tracked in `touchUI.activeTouches`.
- */
 function clearGameTouches() {
   touchUI.activeTouches.clear();
 }
 
-/**
- * Computes and stores the canvas coordinates and hit radii for the on-screen virtual
- * D-pad and action buttons (`FIRE`, `JUMP`, `BONE`, `HAT`), sized for the 520px portrait
- * deck or landscape overlay.
- */
 function buildTouchLayout() {
   const isPortrait = typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait;
   const cw = (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.canvasW) || W;
@@ -111,9 +107,6 @@ function buildTouchLayout() {
   ];
 }
 
-/**
- * Rebuilds the touch layout automatically if canvas dimensions or orientation changed.
- */
 function ensureTouchLayoutCurrent() {
   const isPortrait = typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait;
   const cw = (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.canvasW) || W;
@@ -129,10 +122,6 @@ function ensureTouchLayoutCurrent() {
   }
 }
 
-/**
- * Returns the closest virtual touch button within its circular hit zone (+6px padding),
- * ignoring hidden `HAT`/`BONE` buttons when unavailable.
- */
 function findTouchButtonAt(x, y) {
   ensureTouchLayoutCurrent();
   let best = null;
@@ -143,7 +132,7 @@ function findTouchButtonAt(x, y) {
     if (b.id === "BONE" && typeof hero !== "undefined" && hero.bones <= 0) continue;
 
     const d = Math.hypot(x - b.cx, y - b.cy);
-    if (d <= b.r + 6 && d < bestDist) {
+    if (d <= b.r + 8 && d < bestDist) {
       best = b;
       bestDist = d;
     }
@@ -151,10 +140,6 @@ function findTouchButtonAt(x, y) {
   return best;
 }
 
-/**
- * Resolves the active button ID for a tracked touch `t`, allowing a thumb on the D-pad
- * to slide smoothly between directional buttons without lifting.
- */
 function currentTouchButtonId(t) {
   if (t.role !== "DPAD") return t.btnId;
   const hovered = findTouchButtonAt(t.x, t.y);
@@ -162,22 +147,12 @@ function currentTouchButtonId(t) {
   return t.btnId;
 }
 
-/**
- * Projects a world-space aim target `(worldX, worldY)` into camera-zoomed viewport coordinates
- * and updates `mouse.screenX` and `mouse.screenY`.
- */
 function setTouchWorldAim(worldX, worldY) {
-  const zoom = getActiveCamZoom();
-  setMouseAimFromPoint({
-    x: (worldX - game.camX) * zoom,
-    y: (worldY - game.camY) * zoom
-  });
+  const baseZoom = typeof getActiveCamZoom === "function" ? getActiveCamZoom() : 1;
+  mouse.screenX = Math.max(0, Math.min(W, (worldX - game.camX) * baseZoom));
+  mouse.screenY = Math.max(0, Math.min(H, (worldY - game.camY) * baseZoom));
 }
 
-/**
- * Aims the hunter's weapon at the nearest living enemy within 520 px,
- * or defaults straight ahead along `hero.facing` if no enemies are within range.
- */
 function aimAtNearestEnemyOrForward() {
   const hx = hero.x + hero.w * 0.5;
   const hy = hero.y + hero.h * 0.45;
@@ -202,10 +177,6 @@ function aimAtNearestEnemyOrForward() {
   setTouchWorldAim(aimX, aimY);
 }
 
-/**
- * Updates the aim vector from a finger holding the `FIRE` button: auto-aims at the nearest
- * enemy when tapped near the button center (<= 16 px), or aims directionally when dragged.
- */
 function aimFromTouchFireButton(t) {
   const btn = touchUI.buttons.find(b => b.id === "FIRE");
   if (!btn) return;
@@ -222,10 +193,6 @@ function aimFromTouchFireButton(t) {
   }
 }
 
-/**
- * Merges active touch-screen inputs (`AIM_FIRE`, `DPAD`, and `ACTION` buttons) into the
- * raw held-input object `raw` prior to trait delay buffering and press detection.
- */
 function mergeTouchHeldInput(raw) {
   if (game.state !== "PLAY") return;
   ensureTouchLayoutCurrent();
@@ -245,15 +212,11 @@ function mergeTouchHeldInput(raw) {
   }
 }
 
-/**
- * Renders the virtual D-pad ring and context-sensitive action buttons
- * (`GUN`, `JUMP`, plus `BONE` and `HAT` when inventory/equipment is available) during `PLAY`.
- */
 function drawTouchControls() {
-  if (!touchUI.enabled || game.state !== "PLAY") return;
+  const isPortraitDeck = typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait;
+  if ((!touchUI.enabled && !isPortraitDeck) || game.state !== "PLAY") return;
   ensureTouchLayoutCurrent();
 
-  const isPortraitDeck = typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait;
   const pressed = new Set();
   for (const t of touchUI.activeTouches.values()) {
     const id = currentTouchButtonId(t);
@@ -296,11 +259,34 @@ function drawTouchControls() {
   ctx.restore();
 }
 
-/**
- * Dispatches a touch tap `pt` during `BOOK_SELECT` or `SELECT` to registered UI hit boxes
- * or the respective screen click handlers (`handleBookClick` / `handleSelectClick`).
- */
+function drawTouchDebugRipples() {
+  if (!touchUI.ripples.length) return;
+  const now = performance.now();
+  ctx.save();
+  for (let i = touchUI.ripples.length - 1; i >= 0; i--) {
+    const r = touchUI.ripples[i];
+    const age = (now - r.t) / 240;
+    if (age >= 1) {
+      touchUI.ripples.splice(i, 1);
+      continue;
+    }
+    ctx.strokeStyle = `rgba(250, 204, 21, ${1 - age})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, 10 + age * 18, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function handleMenuTouchTap(pt) {
+  if (game.state === "SELECT" && typeof setup !== "undefined" && setup.showIntroScreen !== false) {
+    if (typeof advanceIntroScreen === "function") {
+      advanceIntroScreen();
+      return true;
+    }
+  }
+
   const menuPt = typeof canvasToMenuCoords === "function" ? canvasToMenuCoords(pt) : pt;
 
   if (activateInputBox(setup.bookSelectBoxes, menuPt)) return true;
@@ -313,11 +299,6 @@ function handleMenuTouchTap(pt) {
   return typeof handleSelectClick === "function" && Boolean(handleSelectClick(menuPt.x, menuPt.y));
 }
 
-/**
- * Attaches multi-touch (`touchstart`, `touchmove`, `touchend`, `touchcancel`) and
- * `orientationchange` / `resize` listeners on `window` so taps anywhere on the game screen
- * or bottom control strip respond immediately.
- */
 function initTouchListeners() {
   if (touchUI.listening) return;
   touchUI.listening = true;
@@ -332,14 +313,16 @@ function initTouchListeners() {
     buildTouchLayout();
   });
 
-  window.addEventListener("touchstart", e => {
+  canvas.addEventListener("touchstart", e => {
     if (typeof game === "undefined" || inputModalIsOpen()) return;
-    if (e.cancelable) e.preventDefault();
+    e.preventDefault();
     touchUI.enabled = true;
+    touchUI.lastTouchTime = Date.now();
     SFX.unlock();
 
     for (const finger of e.changedTouches) {
       const pt = clientToCanvasCoords(finger.clientX, finger.clientY);
+      touchUI.ripples.push({ x: pt.x, y: pt.y, t: performance.now() });
 
       if (game.state === "BOOK_SELECT" || game.state === "SELECT") {
         if (!handleMenuTouchTap(pt) && game.state === "BOOK_SELECT") {
@@ -375,9 +358,10 @@ function initTouchListeners() {
     }
   }, { passive: false });
 
-  window.addEventListener("touchmove", e => {
+  canvas.addEventListener("touchmove", e => {
     if (inputModalIsOpen()) return;
-    if (e.cancelable) e.preventDefault();
+    e.preventDefault();
+    touchUI.lastTouchTime = Date.now();
     for (const finger of e.changedTouches) {
       const tracked = touchUI.activeTouches.get(finger.identifier);
       if (!tracked) continue;
@@ -395,7 +379,8 @@ function initTouchListeners() {
 
   function finishTouches(e, allowSwipe) {
     if (inputModalIsOpen()) return;
-    if (e.cancelable) e.preventDefault();
+    e.preventDefault();
+    touchUI.lastTouchTime = Date.now();
     for (const finger of e.changedTouches) {
       const tracked = touchUI.activeTouches.get(finger.identifier);
       if (allowSwipe && tracked?.role === "BOOK_SWIPE" && game.state === "BOOK_SELECT") {
@@ -411,6 +396,6 @@ function initTouchListeners() {
     }
   }
 
-  window.addEventListener("touchend", e => finishTouches(e, true), { passive: false });
-  window.addEventListener("touchcancel", e => finishTouches(e, false), { passive: false });
+  canvas.addEventListener("touchend", e => finishTouches(e, true), { passive: false });
+  canvas.addEventListener("touchcancel", e => finishTouches(e, false), { passive: false });
 }
