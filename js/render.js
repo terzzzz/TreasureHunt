@@ -3,26 +3,41 @@
 
 window.STAGE_RENDERERS = window.STAGE_RENDERERS || {};
 
+/**
+ * Resolves the registered stage renderer module for `scr` (defaulting to stage `"001"`).
+ */
 function getActiveStageRenderer(scr) {
   const id = String((scr && scr.stageId) || (typeof game !== "undefined" && game.stageId) || "001").padStart(3, "0");
   return window.STAGE_RENDERERS[id] || window.STAGE_RENDERERS["001"];
 }
 
+/**
+ * Invokes the active stage renderer's background pass (`drawBack`).
+ */
 function drawStageBack(scr) {
   const renderer = getActiveStageRenderer(scr);
   if (renderer && typeof renderer.drawBack === "function") renderer.drawBack(scr);
 }
 
+/**
+ * Invokes the active stage renderer's terrain and mid-ground pass (`drawLandscape`).
+ */
 function drawStageLandscape(scr) {
   const renderer = getActiveStageRenderer(scr);
   if (renderer && typeof renderer.drawLandscape === "function") renderer.drawLandscape(scr);
 }
 
+/**
+ * Invokes the active stage renderer's foreground weather/overlay pass (`drawFront`).
+ */
 function drawStageFront(scr) {
   const renderer = getActiveStageRenderer(scr);
   if (renderer && typeof renderer.drawFront === "function") renderer.drawFront(scr);
 }
 
+/**
+ * Draws both the background and landscape layers for the active screen.
+ */
 function drawActiveScreenBackground(scr) {
   drawStageBack(scr);
   drawStageLandscape(scr);
@@ -31,6 +46,11 @@ function drawActiveScreenBackground(scr) {
 // ============================================================================
 // SHARED NOTEBOOK PAPER, HEADER & PLATFORM HELPERS (Used by render001 / 002)
 // ============================================================================
+
+/**
+ * Renders the two-page open notebook spread with optional custom background art, color tint,
+ * ruled page lines, page numbers, and center spine crease.
+ */
 function drawNotebookPaperBase(scr, isDarkDungeon, customBg, opts = {}) {
   const grad = ctx.createLinearGradient(0, 0, W, 0);
   if (Array.isArray(opts.fallbackStops)) {
@@ -75,6 +95,10 @@ function drawNotebookPaperBase(scr, isDarkDungeon, customBg, opts = {}) {
   ctx.restore();
 }
 
+/**
+ * Draws horizontal ruled notebook lines, vertical red margin rule, and footer page number
+ * on either the left or right half-page.
+ */
 function drawRuledPage(px, py, pageNum, isLeft, isDarkDungeon = false) {
   const padX = 28;
   const headerY = py + 52;
@@ -107,6 +131,10 @@ function drawRuledPage(px, py, pageNum, isLeft, isDarkDungeon = false) {
   ctx.restore();
 }
 
+/**
+ * Renders the top notebook header banner displaying the live device date, trilingual stage/floor
+ * title, and live device time.
+ */
 function drawNotebookHeaderOverlay(isDarkDungeon = false, stageTitle = "INK RUINS 遺跡洞窟", accentColor = "#facc15") {
   const { dateStr, timeStr } = getDeviceDateTimeStrings();
   const isSnow = accentColor === "#7dd3fc";
@@ -146,6 +174,10 @@ function drawNotebookHeaderOverlay(isDarkDungeon = false, stageTitle = "INK RUIN
   ctx.restore();
 }
 
+/**
+ * Draws solid blocks (including hatched ladder-top blocks), one-way platforms, and climbable
+ * ladders using either light notebook ink or dark dungeon/snow palette styling.
+ */
 function drawSharedSolidsAndLadders(scr, opts = {}) {
   const isDarkDungeon = Boolean(opts.dark);
   const isSnow = Boolean(opts.snow);
@@ -261,6 +293,10 @@ function drawSharedSolidsAndLadders(scr, opts = {}) {
 // ============================================================================
 // EXIT MARK, PICKUPS & ENTITIES (Delegates stage-specific items/foes first)
 // ============================================================================
+
+/**
+ * Draws the pulsing exit chevron or the trilingual `FINISH` portal box once unlocked.
+ */
 function drawSubtleExitMark(scr) {
   const exit = scr.exit;
   if (!exit) return;
@@ -333,6 +369,10 @@ function drawSubtleExitMark(scr) {
   ctx.restore();
 }
 
+/**
+ * Renders a coin or crown pickup with a pulsing radial glow, diagonal specular sheen sweep,
+ * and twinkling four-point sparkles.
+ */
 function drawShinyCoinPickup(p, bob) {
   const cleanCoins = getStageCoinsCanvas();
   const stageKey = getCurrentStageFolderKey();
@@ -437,6 +477,9 @@ function drawShinyCoinPickup(p, bob) {
   }
 }
 
+/**
+ * Draws three orbiting yellow stun stars above an enemy while `e.stunTimer > 0`.
+ */
 function drawEnemyStunStars(e) {
   if (!e || !e.alive || (e.stunTimer || 0) <= 0) return;
   const cx = e.x + e.w * 0.5;
@@ -458,6 +501,9 @@ function drawEnemyStunStars(e) {
   ctx.restore();
 }
 
+/**
+ * Draws the state-colored health bar above a `bowman` enemy.
+ */
 function drawBowmanHpBar(e) {
   if (!e || !e.alive) return;
   const isStunned = (e.stunTimer || 0) > 0;
@@ -469,6 +515,10 @@ function drawBowmanHpBar(e) {
   ctx.fillRect(e.x, e.y - 10, e.w * Math.max(0, e.hp / Math.max(1, e.maxHp)), 4);
 }
 
+/**
+ * Renders a roast chicken pickup, flood-filling and trimming any opaque white background
+ * on first draw if needed.
+ */
 function drawChickenPickup(p, bob) {
   const spr = typeof EXTRA_SPRITES !== "undefined" ? EXTRA_SPRITES.chicken : null;
   if (spr && spr.loaded) {
@@ -569,6 +619,10 @@ function drawChickenPickup(p, bob) {
   }
 }
 
+/**
+ * Draws the room exit marker, active pickups, and living enemies, delegating stage-exclusive
+ * items and enemies to the active stage renderer first.
+ */
 function drawScreenEntities(scr) {
   const renderer = getActiveStageRenderer(scr);
   const isDarkDungeon = renderer && typeof renderer.isDarkDungeon === "function"
@@ -665,6 +719,10 @@ function drawScreenEntities(scr) {
 // ============================================================================
 // SHARED ENEMY & HERO RENDERERS
 // ============================================================================
+
+/**
+ * Fallback renderer for a `bowman` enemy when no stage-specific renderer handles it.
+ */
 function drawBowmanFallbackEnemy(e) {
   const sheet = typeof EXTRA_SPRITES !== "undefined" ? EXTRA_SPRITES.bowman : null;
   if (sheet && sheet.loaded && sheet.frames) {
@@ -701,6 +759,9 @@ function drawBowmanFallbackEnemy(e) {
   ctx.restore();
 }
 
+/**
+ * Renders the Start-Screen Hat Alien enemy, its health bar, trilingual label, and wind-up alert.
+ */
 function drawAlienEnemy(e, isDarkDungeon = false) {
   ctx.save();
   ctx.translate(e.x + e.w / 2, e.y + e.h);
@@ -739,6 +800,9 @@ function drawAlienEnemy(e, isDarkDungeon = false) {
   ctx.textAlign = "left";
 }
 
+/**
+ * Renders a `blade` swordsman enemy with walking bob, slash arc visual, and health bar.
+ */
 function drawBladeEnemy(e) {
   ctx.save();
   const isStunned = (e.stunTimer || 0) > 0;
@@ -782,6 +846,9 @@ function drawBladeEnemy(e) {
   ctx.fillRect(e.x, e.y - 9, e.w * Math.max(0, e.hp / e.maxHp), 4);
 }
 
+/**
+ * Renders a `knifer` enemy with dash afterimages, wind-up/lunge tilt, and health bar.
+ */
 function drawKniferEnemy(e) {
   const isStunned = (e.stunTimer || 0) > 0;
   const isDashing = !isStunned && e.aiState === "DASH_STAB";
@@ -837,6 +904,9 @@ function drawKniferEnemy(e) {
   ctx.fillRect(e.x, barY, e.w * Math.max(0, e.hp / e.maxHp), 4);
 }
 
+/**
+ * Renders an Axe Giant (or Book 001 Boss Titan with crown), cleave arc visual, and health bar.
+ */
 function drawAxeGiant(g) {
   ctx.save();
   const isStunned = (g.stunTimer || 0) > 0;
@@ -893,6 +963,10 @@ function drawAxeGiant(g) {
   ctx.fillRect(g.x + 1, g.y - 11, (g.w - 2) * Math.max(0, g.hp / g.maxHp), 4);
 }
 
+/**
+ * Draws a character sprite layer with pixel-art nearest-neighbor filtering and optional
+ * normalized `[rx, ry, rw, rh]` rectangular clipping.
+ */
 function drawSpriteLayer(layer, dx, dy, dw, dh, clipZone = null) {
   if (!layer || !layer.loaded) return false;
   const src = layer.canvas || layer.img;
@@ -913,6 +987,10 @@ function drawSpriteLayer(layer, dx, dy, dw, dh, clipZone = null) {
   return true;
 }
 
+/**
+ * Draws the lower-body leg sprite slice with alternating stride offsets during `RUN`, `CLIMB`,
+ * and `JUMP` states.
+ */
 function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer) {
   const src = legLayer.canvas || legLayer.img;
   const legTopRatio = 0.66;
@@ -949,6 +1027,9 @@ function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer
   ctx.imageSmoothingEnabled = prevSmooth;
 }
 
+/**
+ * Draws the hunter's aiming arm, machine gun, recoil kickback, and muzzle flash at the shoulder.
+ */
 function drawAimingGunArm(localAimAngle, hasGunRecoil, isTremor) {
   const clampedAngle = Math.max(-1.25, Math.min(1.25, localAimAngle));
   const jitter = isTremor ? Math.sin(game.elapsedTime * 55) * 0.06 : 0;
@@ -983,6 +1064,9 @@ function drawAimingGunArm(localAimAngle, hasGunRecoil, isTremor) {
   ctx.restore();
 }
 
+/**
+ * Draws the equipped Super Cannon top hat perched above the character's head.
+ */
 function drawEquippedCannonHat(topHeadY) {
   ctx.save();
   ctx.scale(-1, 1);
@@ -999,6 +1083,10 @@ function drawEquippedCannonHat(topHeadY) {
   ctx.restore();
 }
 
+/**
+ * Composites the modular layered hunter character (torso, animated legs, active physical trait
+ * overlays, tilting head, Cannon Hat, and aiming gun arm) for both gameplay and roster previews.
+ */
 function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, opts = {}) {
   const spriteW = 54;
   const spriteH = 66;
@@ -1074,6 +1162,10 @@ function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, 
   ctx.restore();
 }
 
+/**
+ * Renders the player hunter with invulnerability blinking, movement bob/tilt, and the overhead
+ * asthma fatigue meter when applicable.
+ */
 function drawHero() {
   if (hero.invulnTimer > 0 && Math.floor(hero.invulnTimer * 20) % 2 === 0) return;
 
@@ -1122,6 +1214,9 @@ const footOffsetY = 6; // Tune between 5 and 7 until the boot soles touch the fl
   }
 }
 
+/**
+ * Renders a spinning Super Cannon bomb projectile `m`.
+ */
 function drawCannonBallSprite(m) {
   const r = m.r || 11;
   ctx.save();
@@ -1146,6 +1241,9 @@ function drawCannonBallSprite(m) {
   ctx.restore();
 }
 
+/**
+ * Draws an enemy arrow projectile aligned along its velocity vector.
+ */
 function drawFallbackEnemyArrow(proj) {
   const arrowSprite =
     typeof EXTRA_SPRITES !== "undefined" &&
@@ -1186,6 +1284,10 @@ function drawFallbackEnemyArrow(proj) {
   ctx.restore();
 }
 
+/**
+ * Renders all active player bullets, thrown bones, cannonballs, enemy projectiles, blast
+ * shockwaves, particles, and the world-space aiming reticle during `PLAY`.
+ */
 function drawProjectilesAndAimMark() {
   const renderer = getActiveStageRenderer(game.activeScreen);
 
