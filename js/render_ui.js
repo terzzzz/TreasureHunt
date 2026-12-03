@@ -105,9 +105,47 @@ function drawBlindSightMask() {
 }
 
 /**
+ * Draws the 100s per-room countdown badge below the top-left header bar
+ * whenever `isRoomTimerActive()` is true (excluded on BOSS and TREASURE rooms).
+ */
+function drawRoomTimerHUD() {
+  const active = typeof isRoomTimerActive === "function"
+    ? isRoomTimerActive()
+    : (game.state === "PLAY" && game.roomType !== "BOSS" && game.roomType !== "TREASURE");
+  if (!active) return;
+
+  const limit = typeof ROOM_TIME_LIMIT === "number" ? ROOM_TIME_LIMIT : 100;
+  const secLeft = Math.max(0, Number.isFinite(game.roomTimer) ? game.roomTimer : limit);
+  const isCritical = secLeft <= 10;
+  const isWarning = !isCritical && secLeft <= 25;
+  const pulse = isCritical ? (0.65 + 0.35 * Math.sin(game.elapsedTime * 14)) : 1.0;
+
+  const bx = 24;
+  const by = 56;
+  const bw = 186;
+  const bh = 24;
+
+  ctx.save();
+  ctx.fillStyle = isCritical
+    ? `rgba(127, 29, 29, ${0.88 * pulse})`
+    : "rgba(15, 23, 42, 0.88)";
+  ctx.fillRect(bx, by, bw, bh);
+
+  ctx.strokeStyle = isCritical ? "#ef4444" : (isWarning ? "#facc15" : "#38bdf8");
+  ctx.lineWidth = isCritical ? 2 : 1.4;
+  ctx.strokeRect(bx, by, bw, bh);
+
+  ctx.fillStyle = isCritical ? "#fca5a5" : (isWarning ? "#fde047" : "#e0f2fe");
+  ctx.font = "bold 11.5px monospace";
+  ctx.textAlign = "left";
+  ctx.fillText(`TIME 時限: ${secLeft.toFixed(1)}s`, bx + 10, by + 16);
+  ctx.restore();
+}
+
+/**
  * Renders the top gameplay HUD bar (identity, HP bar, gun ammo/reload, bones, Cannon Hat ammo,
- * room depth, ATK multiplier, score, and `[ESC]`/`[M]` buttons), active Boss health bar,
- * floor-10+ `[B]` Face Boss toggle button, and `GAMEOVER`/`VICTORY` overlays.
+ * room depth, ATK multiplier, score, and `[ESC]`/`[M]` buttons), per-room countdown timer,
+ * active Boss health bar, floor-10+ `[B]` Face Boss toggle button, and `GAMEOVER`/`VICTORY` overlays.
  */
 function drawHUD() {
   game.hudButtons.length = 0;
@@ -172,6 +210,8 @@ function drawHUD() {
   ctx.fillText(`[M]BGM音`, 872, 17);
   game.hudButtons.push({ x: 868, y: 0, w: 72, h: 26, onClick: () => { if (typeof SFX.toggleMute === "function") SFX.toggleMute(); } });
 
+  drawRoomTimerHUD();
+
   if (game.roomType === "BOSS" && game.activeScreen) {
     const boss = game.activeScreen.enemies.find(e => e.isBoss && e.alive);
     if (boss) {
@@ -231,6 +271,8 @@ function drawHUD() {
   }
 
   if (game.state === "GAMEOVER" || game.state === "VICTORY") {
+    const isTimeUp = game.state === "GAMEOVER" && game.deathReason === "TIME_UP";
+
     ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
     ctx.fillRect(0, 0, W, H);
 
@@ -240,7 +282,9 @@ function drawHUD() {
     ctx.fillText(
       game.state === "VICTORY"
         ? "CONGRATZ! TREASURE CLAIMED!  |  恭喜成功尋獲秘寶！"
-        : "YOU FELL IN THE DEPTHS!  |  勇者倒於深淵之中！",
+        : (isTimeUp
+            ? "TIME'S UP! UNABLE TO ASCEND!  |  時間到！未能及時登頂！"
+            : "YOU FELL IN THE DEPTHS!  |  勇者倒於深淵之中！"),
       W / 2, H / 2 - 84
     );
 
@@ -248,7 +292,7 @@ function drawHUD() {
     ctx.fillText(
       game.state === "VICTORY"
         ? "おめでとう！お宝を獲得した！"
-        : "ダンジョンの深淵に倒れた…",
+        : (isTimeUp ? "時間切れ！制限時間内に登れなかった…" : "ダンジョンの深淵に倒れた…"),
       W / 2, H / 2 - 48
     );
 
