@@ -1,4 +1,4 @@
-// js/main.js // Updated: 2026-12-03 (4:3 Portrait Viewport + Narrow Control Deck)
+// js/main.js // Updated: 2026-12-03
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
@@ -33,6 +33,10 @@ function syncViewportMode() {
   PORTRAIT_VIEW.isPortrait = isPortrait;
 
   if (isPortrait) {
+    if (window.scrollX !== 0 || window.scrollY !== 0) {
+      window.scrollTo(0, 0);
+    }
+
     const playW = Math.round(H * 4 / 3); // 828px (exact 4:3 with 621px height)
     const deckH = 190;                   // Narrow control deck below the floor
     const cw = playW;
@@ -513,13 +517,15 @@ function returnToCharSelect() {
 canvas.addEventListener("mousedown", (e) => {
   if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
   if (e.button !== 0 || game.state === "SELECT" || game.state === "BOOK_SELECT") return;
-  const rect = canvas.getBoundingClientRect();
-  const hudScale = PORTRAIT_VIEW.hudScale || 1;
-  const cx = (((e.clientX - rect.left) / rect.width) * canvas.width) / hudScale;
-  const cy = (((e.clientY - rect.top) / rect.height) * canvas.height) / hudScale;
+  const rawPt = typeof clientToCanvasCoords === "function"
+    ? clientToCanvasCoords(e.clientX, e.clientY, e.pageX, e.pageY)
+    : { x: e.clientX, y: e.clientY };
+  const hudPt = typeof canvasToHudCoords === "function"
+    ? canvasToHudCoords(rawPt)
+    : rawPt;
 
   for (const btn of game.hudButtons) {
-    if (cx >= btn.x && cx <= btn.x + btn.w && cy >= btn.y && cy <= btn.y + btn.h) {
+    if (hudPt.x >= btn.x && hudPt.x <= btn.x + btn.w && hudPt.y >= btn.y && hudPt.y <= btn.y + btn.h) {
       btn.onClick();
       mouse.leftDown = false;
       e.stopImmediatePropagation();
@@ -731,4 +737,3 @@ function loop(now) {
 }
 
 requestAnimationFrame(loop);
-
