@@ -7,6 +7,18 @@ const BOWMAN_SPRITE_NATIVE_FACING = 1;
 // true = show a magenta dot where the bottom anchor meets the snow.
 const STAGE002_DEBUG_HAND_ANCHOR = false;
 
+// Reuses js/assets.js's 3-item sheet slicer (`loadTreasureSheetSprite`) for Book 002's Vault relics.
+const STAGE_002_TREASURE_SHEET = typeof loadTreasureSheetSprite === "function"
+  ? loadTreasureSheetSprite([
+      "Stages/002/treasure.jpeg",
+      "Stages/002/treasure.jpg",
+      "Stages/002/treasure.png",
+      "stage/002/treasure.jpeg",
+      "stage/002/treasure.jpg",
+      "stage/002/treasure.png"
+    ])
+  : null;
+
 /**
  * Draws `drawable` at `(x, y, w, h)`, mirroring horizontally across its bounding box when `flipX` is true.
  */
@@ -889,6 +901,92 @@ function drawStage002BossOrSpecialEnemy(ctx, e) {
 }
 
 /**
+ * Renders one of Book 002's three Vault relics extracted by `loadTreasureSheetSprite`
+ * (0 = Frost Chest, 1 = Feathered Spirit Mask, 2 = Amethyst Geodes), anchored to `p.y + p.h`.
+ */
+function drawStage002TreasurePickup(ctx, p, bob) {
+  const items = STAGE_002_TREASURE_SHEET && STAGE_002_TREASURE_SHEET.loaded
+    ? STAGE_002_TREASURE_SHEET.items
+    : null;
+  const variant = Math.max(0, Math.min(2, Number(p.treasureVariant) || 0));
+  const sprite = items && items.length > 0
+    ? (items[Math.min(variant, items.length - 1)] || items[0])
+    : null;
+
+  const cx = p.x + p.w * 0.5;
+  const floorY = p.y + p.h;
+  const now = typeof game !== "undefined" && Number.isFinite(game.elapsedTime)
+    ? game.elapsedTime
+    : Date.now() * 0.001;
+
+  if (!sprite) {
+    const y = Math.round(p.y + bob);
+    ctx.fillStyle = variant === 2 ? "#38bdf8" : (variant === 1 ? "#f43f5e" : "#f59e0b");
+    ctx.fillRect(p.x + 2, y + 6, p.w - 4, p.h - 6);
+    ctx.strokeStyle = "#fef08a";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(p.x + 2, y + 6, p.w - 4, p.h - 6);
+    return;
+  }
+
+  // Center Spirit Mask (variant 1) stands slightly taller as the shrine centerpiece
+  const targetH = variant === 1
+    ? Math.max(p.h * 1.55, 62)
+    : Math.max(p.h * 1.38, 54);
+  const scale = targetH / Math.max(1, sprite.height);
+  const dw = Math.round(sprite.width * scale);
+  const dh = Math.round(sprite.height * scale);
+  const floatY = variant === 1 ? bob * 0.75 : bob * 0.35;
+  const dx = Math.round(cx - dw * 0.5);
+  const dy = Math.round(floorY - dh + floatY);
+
+  ctx.save();
+
+  // Subtle frost / amethyst shrine aura behind each relic
+  const auraR = Math.max(dw, dh) * 0.72;
+  const auraGrad = ctx.createRadialGradient(cx, floorY - dh * 0.45, 4, cx, floorY - dh * 0.45, auraR);
+  if (variant === 2) {
+    auraGrad.addColorStop(0, "rgba(192, 132, 252, 0.34)");
+    auraGrad.addColorStop(1, "rgba(192, 132, 252, 0)");
+  } else if (variant === 1) {
+    auraGrad.addColorStop(0, "rgba(125, 211, 252, 0.38)");
+    auraGrad.addColorStop(1, "rgba(125, 211, 252, 0)");
+  } else {
+    auraGrad.addColorStop(0, "rgba(250, 204, 21, 0.28)");
+    auraGrad.addColorStop(1, "rgba(250, 204, 21, 0)");
+  }
+  ctx.fillStyle = auraGrad;
+  ctx.beginPath();
+  ctx.arc(cx, floorY - dh * 0.45, auraR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Ground contact shadow
+  ctx.fillStyle = "rgba(2, 6, 23, 0.40)";
+  ctx.beginPath();
+  ctx.ellipse(cx, floorY + 1, dw * 0.42, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Extracted relic sprite
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(sprite, dx, dy, dw, dh);
+
+  // Periodic four-point glint
+  if (typeof drawFourPointSparkle === "function") {
+    const wave = Math.max(0, Math.sin(now * 3.2 + variant * 1.9));
+    if (wave > 0.35) {
+      drawFourPointSparkle(
+        cx + (variant - 1) * 8,
+        dy + dh * 0.32,
+        6.5 * wave,
+        wave
+      );
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
  * Draws pickups for standalone Stage 002 rendering mode.
  */
 function drawStage002Pickups(ctx, scr) {
@@ -917,12 +1015,7 @@ function drawStage002Pickups(ctx, scr) {
     } else if (p.type === "hat" && bank.hat?.loaded) {
       ctx.drawImage(bank.hat.canvas || bank.hat.img || bank.hat, p.x, y, p.w, p.h);
     } else if (p.type === "treasure") {
-      ctx.fillStyle = p.treasureVariant === 2 ? "#38bdf8" :
-        p.treasureVariant === 1 ? "#f43f5e" : "#f59e0b";
-      ctx.fillRect(p.x + 2, y + 6, p.w - 4, p.h - 6);
-      ctx.strokeStyle = "#fef08a";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(p.x + 2, y + 6, p.w - 4, p.h - 6);
+      drawStage002TreasurePickup(ctx, p, bob);
     } else {
       ctx.fillStyle = "#fbbf24";
       ctx.fillRect(p.x + 4, y + 4, p.w - 8, p.h - 8);
@@ -1054,9 +1147,14 @@ window.STAGE_RENDERERS["002"] = {
   },
 
   /**
-   * Defers pickup rendering to shared `render.js` handlers.
+   * Draws Book 002's extracted Vault treasure relics (`p.type === "treasure"`) and defers
+   * all other pickups to shared `render.js` handlers.
    */
   drawPickup(p, bob, isDarkDungeon) {
+    if (p && p.type === "treasure") {
+      drawStage002TreasurePickup(ctx, p, bob);
+      return true;
+    }
     return false;
   },
 
