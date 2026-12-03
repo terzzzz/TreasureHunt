@@ -1,4 +1,4 @@
-// js/intro.js //
+// js/intro.js // Updated: 2026-12-03d
 "use strict";
 
 /**
@@ -12,7 +12,6 @@ const GAME_BADGE_SPRITE = (() => {
     const h = entry.img.naturalHeight || entry.img.height;
     if (!w || !h) return;
 
-    // Crop tightly around the circular medallion (79.5% of image height)
     const cropSize = Math.round(Math.min(w, h) * 0.795);
     const sx = Math.round((w - cropSize) * 0.5);
     const sy = Math.round((h - cropSize) * 0.5);
@@ -23,25 +22,18 @@ const GAME_BADGE_SPRITE = (() => {
     const octx = off.getContext("2d");
     octx.drawImage(entry.img, sx, sy, cropSize, cropSize, 0, 0, cropSize, cropSize);
 
-    // Strip outer light-gray/white corner pixels outside the medallion rim
     try {
       const imgData = octx.getImageData(0, 0, cropSize, cropSize);
       const data = imgData.data;
       const visited = new Uint8Array(cropSize * cropSize);
       const stack = [];
 
-      /**
-       * Returns true if pixel `idx` is near-white/light-gray background outside the rim.
-       */
       const isOuterLight = (idx) => {
         const p = idx * 4;
         const r = data[p], g = data[p + 1], b = data[p + 2];
         return r > 210 && g > 210 && b > 210 && Math.abs(r - b) < 22;
       };
 
-      /**
-       * Marks pixel `(x, y)` as visited and pushes it onto the flood-fill stack if light.
-       */
       const pushIfLight = (x, y) => {
         if (x < 0 || x >= cropSize || y < 0 || y >= cropSize) return;
         const idx = y * cropSize + x;
@@ -71,9 +63,7 @@ const GAME_BADGE_SPRITE = (() => {
         pushIfLight(x, y + 1);
       }
       octx.putImageData(imgData, 0, 0);
-    } catch (_) {
-      // Fallback for local file:// browsing where getImageData is restricted
-    }
+    } catch (_) {}
 
     entry.canvas = off;
     entry.loaded = true;
@@ -82,10 +72,6 @@ const GAME_BADGE_SPRITE = (() => {
   return entry;
 })();
 
-/**
- * Draws the game medallion badge clipped to a circle centered at `(cx, cy)`
- * with the specified `diameter` and opacity `alpha`. Returns `false` if not loaded yet.
- */
 function drawGameBadge(cx, cy, diameter, alpha = 1.0) {
   if (!GAME_BADGE_SPRITE.loaded) return false;
   const src = GAME_BADGE_SPRITE.canvas || GAME_BADGE_SPRITE.img;
@@ -102,7 +88,6 @@ function drawGameBadge(cx, cy, diameter, alpha = 1.0) {
 }
 
 const INTRO_CRAWL_LINES = [
-  // Stanza 1: Traditional Chinese / English / Japanese
   {
     text: "話說一個人若無夢想，同條鹹魚有咩分別呢？",
     yRatio: 0.23,
@@ -127,8 +112,6 @@ const INTRO_CRAWL_LINES = [
     font: '15px "Yu Gothic", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif',
     color: "#94a3b8"
   },
-
-  // Stanza 2: Traditional Chinese / English / Japanese
   {
     text: "咁如果係身體有障礙呢。。。",
     yRatio: 0.47,
@@ -172,10 +155,6 @@ const introCrawlState = {
   completed: false
 };
 
-/**
- * Resets the intro crawl animation state and re-enables `setup.showIntroScreen`
- * so the opening narrative sequence plays from the beginning.
- */
 function resetIntroScreen() {
   introCrawlState.startTime = null;
   introCrawlState.completed = false;
@@ -184,11 +163,6 @@ function resetIntroScreen() {
   }
 }
 
-/**
- * Advances the intro sequence on user input:
- * - First input fast-forwards any remaining crawl animation to its completed state.
- * - Second input dismisses the intro screen (`setup.showIntroScreen = false`).
- */
 function advanceIntroScreen() {
   if (typeof SFX !== "undefined" && typeof SFX.unlock === "function") {
     SFX.unlock();
@@ -208,11 +182,6 @@ function advanceIntroScreen() {
   }
 }
 
-/**
- * Renders the full-screen opening story crawl (stage backdrop, dark overlay, pulsing
- * badge emblem, vignette, rising gold dust, eased trilingual text lines, and prompt)
- * and registers a full-screen click/tap hit box to advance.
- */
 function drawIntroCrawlScreen() {
   if (typeof setup !== "undefined" && Array.isArray(setup.uiBoxes)) {
     setup.uiBoxes.length = 0;
@@ -230,12 +199,10 @@ function drawIntroCrawlScreen() {
     introCrawlState.completed = true;
   }
 
-  // Dark theatrical backdrop
   ctx.save();
   ctx.fillStyle = "rgba(10, 15, 28, 0.89)";
   ctx.fillRect(0, 0, W, H);
 
-  // Dull background badge emblem
   const badgeFade = Math.min(1, elapsed / 1.1);
   const badgePulse = 0.20 + 0.025 * Math.sin(now * 2.0);
   drawGameBadge(HALF_W, H * 0.47, 455, badgeFade * badgePulse);
@@ -250,7 +217,6 @@ function drawIntroCrawlScreen() {
   ctx.lineWidth = 2;
   ctx.strokeRect(28, 22, W - 56, H - 44);
 
-  // Subtle rising dust particles
   for (let i = 0; i < 18; i++) {
     const px = ((i * 197 + 63) % (W - 80)) + 40;
     const py = H - (((now * (14 + (i % 5) * 4) + i * 71) % (H - 60)) + 30);
@@ -259,7 +225,6 @@ function drawIntroCrawlScreen() {
     ctx.fillRect(px, py, 2.5, 2.5);
   }
 
-  // Rising fade-in credit lines
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
@@ -281,7 +246,6 @@ function drawIntroCrawlScreen() {
     ctx.restore();
   }
 
-  // Pulsing trilingual prompt
   const promptT = Math.max(0, Math.min(1, (elapsed - INTRO_PROMPT_START) / 0.75));
   if (promptT > 0) {
     const pulse = 0.55 + 0.45 * Math.sin(now * 4.2);
@@ -299,7 +263,6 @@ function drawIntroCrawlScreen() {
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
 
-  // Allow mouse click or touch tap anywhere on screen to advance
   if (typeof setup !== "undefined" && Array.isArray(setup.uiBoxes)) {
     setup.uiBoxes.push({
       x: 0,
@@ -311,10 +274,6 @@ function drawIntroCrawlScreen() {
   }
 }
 
-/**
- * Global capture-phase keydown listener that advances or dismisses the intro crawl
- * when any non-modifier key is pressed while `setup.showIntroScreen` is active.
- */
 window.addEventListener("keydown", (e) => {
   if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
   if (typeof game === "undefined" || game.state !== "SELECT" || typeof setup === "undefined") return;
