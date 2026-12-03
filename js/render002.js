@@ -884,6 +884,9 @@ function drawStage002EnemyArrows(ctx) {
 }
 
 function drawStage002EnemiesAndPickups(ctx, scr) {
+  if (scr.exit && typeof drawSubtleExitMark === "function") {
+    drawSubtleExitMark(scr);
+  }
   drawStage002Pickups(ctx, scr);
   for (const e of scr.enemies || []) {
     if (!e.alive || e.kind === "yeti_hand") continue;
