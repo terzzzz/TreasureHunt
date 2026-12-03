@@ -75,7 +75,7 @@ const game = {
 };
 
 const hero = {
-  x: 112, y: 492, w: 34, h: 56,
+  x: 112, y: 498, w: 34, h: 50,
   vx: 0, vy: 0, facing: 1, aimAngle: 0,
   grounded: false, onLadder: false, activeLadder: null, dropThroughTimer: 0, downHoldTimer: 0,
   hp: 100, maxHp: 100, invulnTimer: 0, controlLockTimer: 0,
