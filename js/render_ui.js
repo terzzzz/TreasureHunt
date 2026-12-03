@@ -20,6 +20,9 @@ let _canvasFilterSupported = null;
 let _iosBlurCanvas = null;
 let _iosBlurCtx = null;
 
+/**
+ * Tests and caches whether `testCtx` supports CSS `ctx.filter` blur effects (false on older iOS Safari).
+ */
 function supportsCanvasFilter(testCtx) {
   if (_canvasFilterSupported !== null) return _canvasFilterSupported;
   if (!testCtx || typeof testCtx.filter !== "string") {
@@ -33,6 +36,10 @@ function supportsCanvasFilter(testCtx) {
   return _canvasFilterSupported;
 }
 
+/**
+ * Renders a blurred, darkened copy of the main game canvas onto `blurCanvas`, using a
+ * downscale/upscale fallback when `ctx.filter` is unsupported.
+ */
 function drawBlurredBlindBackdrop() {
   blurCtx.save();
   blurCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -69,6 +76,10 @@ function drawBlurredBlindBackdrop() {
   blurCtx.restore();
 }
 
+/**
+ * Applies the `blind` trait sight-radius vignette around the hunter using radial `destination-out`
+ * compositing on `blurCanvas`.
+ */
 function drawBlindSightMask() {
   if (!hero.traits.blind || game.state === "VICTORY_WALK") return;
 
@@ -93,6 +104,11 @@ function drawBlindSightMask() {
   ctx.drawImage(blurCanvas, 0, 0, W, H);
 }
 
+/**
+ * Renders the top gameplay HUD bar (identity, HP bar, gun ammo/reload, bones, Cannon Hat ammo,
+ * room depth, ATK multiplier, score, and `[ESC]`/`[M]` buttons), active Boss health bar,
+ * floor-10+ `[B]` Face Boss toggle button, and `GAMEOVER`/`VICTORY` overlays.
+ */
 function drawHUD() {
   game.hudButtons.length = 0;
 
@@ -280,6 +296,10 @@ function drawHUD() {
   }
 }
 
+/**
+ * Draws a procedural Hong Kong exercise book cover (spine, borders, ruled label box, and titles)
+ * at `(x, y, w, h)` when `book.cover` has no loaded image asset.
+ */
 function drawProceduralExerciseBookCover(book, x, y, w, h) {
   const isBrown = book.id === "002" || book.cover?.fallbackTheme === "brown";
 
@@ -329,6 +349,10 @@ function drawProceduralExerciseBookCover(book, x, y, w, h) {
   ctx.restore();
 }
 
+/**
+ * Renders the Exercise Book carousel screen (`BOOK_SELECT`) where players slide between books
+ * and confirm which book's stage ruleset to open.
+ */
 function drawBookSelectScreen() {
   setup.uiBoxes.length = 0;
   drawActiveScreenBackground(STAGE_001_DEFAULT.screens[0]);
@@ -479,6 +503,10 @@ function drawBookSelectScreen() {
   ctx.textAlign = "left";
 }
 
+/**
+ * Draws word- and CJK-character-wrapped text lines starting at `(x, startY)` within `maxWidth`
+ * and returns the next vertical cursor position `curY`.
+ */
 function drawWrappedGuideLines(lines, x, startY, maxWidth, lineHeight, font, color) {
   ctx.save();
   ctx.font = font;
@@ -514,6 +542,10 @@ function drawWrappedGuideLines(lines, x, startY, maxWidth, lineHeight, font, col
   return curY;
 }
 
+/**
+ * Renders the three-column trilingual (English, Traditional Chinese, Japanese) How-To-Play guide
+ * overlay and its return button.
+ */
 function drawHowToPlayScreen() {
   setup.uiBoxes.length = 0;
   drawActiveScreenBackground(STAGE_001_DEFAULT.screens[0]);
@@ -671,6 +703,11 @@ function drawHowToPlayScreen() {
   });
 }
 
+/**
+ * Renders the Character & Difficulty Select screen (`SELECT`), including the active Exercise Book
+ * button, difficulty selector (`NORMAL`/`HARD`/`ULTIMATE`), five physical-trait cards, live 2.8x
+ * layered hunter preview, and `START` / `HOW TO PLAY` buttons.
+ */
 function drawSelectScreen() {
   if (typeof drawIntroCrawlScreen === "function" && setup.showIntroScreen !== false) {
     drawIntroCrawlScreen();
@@ -917,6 +954,10 @@ function drawSelectScreen() {
   ctx.textAlign = "left";
 }
 
+/**
+ * Intercepts `?`, `F1`, or `T` (and close keys while the guide is open) on the `SELECT` screen
+ * to toggle the How-To-Play overlay.
+ */
 window.addEventListener("keydown", (e) => {
   if (typeof game === "undefined" || game.state !== "SELECT" || typeof setup === "undefined") return;
   if (setup.showIntroScreen !== false) return;
