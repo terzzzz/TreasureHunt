@@ -1,4 +1,4 @@
-// js/touch.js // Updated: 2026-12-03
+// js/touch.js // Updated: 2026-12-03 (520px Portrait Control Deck)
 "use strict";
 
 const touchUI = {
@@ -30,8 +30,8 @@ function clearGameTouches() {
 
 /**
  * Computes and stores the canvas coordinates and hit radii for the on-screen virtual
- * D-pad and action buttons (`FIRE`, `JUMP`, `BONE`, `HAT`), scaled to fit the compact
- * 190px portrait control deck or landscape overlay.
+ * D-pad and action buttons (`FIRE`, `JUMP`, `BONE`, `HAT`), sized for the 520px portrait
+ * deck or landscape overlay.
  */
 function buildTouchLayout() {
   const isPortrait = typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait;
@@ -47,9 +47,9 @@ function buildTouchLayout() {
     const deckH = Math.max(150, ch - deckTop);
     const deckCenterY = deckTop + deckH * 0.50;
 
-    const dpadR = Math.min(36, Math.round(deckH * 0.19));
-    const step = Math.min(54, Math.round(deckH * 0.28));
-    const cx = 132;
+    const dpadR = 30;
+    const step = 44;
+    const cx = 104;
     const cy = deckCenterY;
 
     touchUI.dpadCenter = { x: cx, y: cy };
@@ -62,30 +62,30 @@ function buildTouchLayout() {
 
       {
         id: "FIRE", label: "GUN",
-        cx: cw - 96,
-        cy: deckCenterY + 18,
-        r: 48,
+        cx: cw - 68,
+        cy: deckCenterY + 14,
+        r: 40,
         color: "rgba(29, 78, 216, 0.85)"
       },
       {
         id: "JUMP", label: "JUMP",
-        cx: cw - 216,
-        cy: deckCenterY + 26,
-        r: 42,
+        cx: cw - 168,
+        cy: deckCenterY + 20,
+        r: 35,
         color: "rgba(22, 163, 74, 0.85)"
       },
       {
         id: "BONE", label: "BONE",
-        cx: cw - 204,
-        cy: deckCenterY - 46,
-        r: 34,
+        cx: cw - 160,
+        cy: deckCenterY - 44,
+        r: 27,
         color: "rgba(217, 119, 6, 0.85)"
       },
       {
         id: "HAT", label: "HAT",
-        cx: cw - 92,
-        cy: deckCenterY - 54,
-        r: 34,
+        cx: cw - 66,
+        cy: deckCenterY - 48,
+        r: 27,
         color: "rgba(220, 38, 38, 0.85)"
       }
     ];
@@ -130,7 +130,7 @@ function ensureTouchLayoutCurrent() {
 }
 
 /**
- * Returns the closest virtual touch button within its circular hit zone (+12px padding),
+ * Returns the closest virtual touch button within its circular hit zone (+6px padding),
  * ignoring hidden `HAT`/`BONE` buttons when unavailable.
  */
 function findTouchButtonAt(x, y) {
@@ -143,7 +143,7 @@ function findTouchButtonAt(x, y) {
     if (b.id === "BONE" && typeof hero !== "undefined" && hero.bones <= 0) continue;
 
     const d = Math.hypot(x - b.cx, y - b.cy);
-    if (d <= b.r + 12 && d < bestDist) {
+    if (d <= b.r + 6 && d < bestDist) {
       best = b;
       bestDist = d;
     }
@@ -269,7 +269,7 @@ function drawTouchControls() {
   ctx.fill();
   ctx.stroke();
 
-  ctx.font = "bold 16px monospace";
+  ctx.font = "bold 14px monospace";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
@@ -339,7 +339,7 @@ function initTouchListeners() {
     SFX.unlock();
 
     for (const finger of e.changedTouches) {
-      const pt = clientToCanvasCoords(finger.clientX, finger.clientY, finger.pageX, finger.pageY);
+      const pt = clientToCanvasCoords(finger.clientX, finger.clientY);
 
       if (game.state === "BOOK_SELECT" || game.state === "SELECT") {
         if (!handleMenuTouchTap(pt) && game.state === "BOOK_SELECT") {
@@ -381,7 +381,7 @@ function initTouchListeners() {
     for (const finger of e.changedTouches) {
       const tracked = touchUI.activeTouches.get(finger.identifier);
       if (!tracked) continue;
-      const pt = clientToCanvasCoords(finger.clientX, finger.clientY, finger.pageX, finger.pageY);
+      const pt = clientToCanvasCoords(finger.clientX, finger.clientY);
       if (tracked.role === "BOOK_SWIPE") {
         const menuPt = typeof canvasToMenuCoords === "function" ? canvasToMenuCoords(pt) : pt;
         tracked.x = menuPt.x;
@@ -399,7 +399,7 @@ function initTouchListeners() {
     for (const finger of e.changedTouches) {
       const tracked = touchUI.activeTouches.get(finger.identifier);
       if (allowSwipe && tracked?.role === "BOOK_SWIPE" && game.state === "BOOK_SELECT") {
-        const rawEnd = clientToCanvasCoords(finger.clientX, finger.clientY, finger.pageX, finger.pageY);
+        const rawEnd = clientToCanvasCoords(finger.clientX, finger.clientY);
         const end = typeof canvasToMenuCoords === "function" ? canvasToMenuCoords(rawEnd) : rawEnd;
         const dx = end.x - tracked.startX;
         const dy = end.y - tracked.startY;
