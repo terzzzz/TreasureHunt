@@ -13,6 +13,10 @@ const _coinsShineBuffer = (() => {
 
 const _stageCoinsCache = Object.create(null);
 
+/**
+ * Draws a red-tinted flash silhouette of `src` at `(dx, dy, dw, dh)` using `_hitFlashBuffer`
+ * to indicate hit feedback on damaged enemies.
+ */
 function drawRedFlashSprite(src, dx, dy, dw, dh, alpha = 0.72) {
   const sw = src.naturalWidth || src.width;
   const sh = src.naturalHeight || src.height;
@@ -36,6 +40,10 @@ function drawRedFlashSprite(src, dx, dy, dw, dh, alpha = 0.72) {
   ctx.drawImage(_hitFlashBuffer.canvas, dx, dy, dw, dh);
 }
 
+/**
+ * Resolves the active stage folder key from `game.stageId` or `stageManager`, zero-padding
+ * numeric IDs to three digits (defaulting to `"001"`).
+ */
 function getCurrentStageFolderKey() {
   if (typeof game !== "undefined" && game && game.stageId) {
     const gStr = String(game.stageId).trim();
@@ -54,6 +62,10 @@ function getCurrentStageFolderKey() {
   return "001";
 }
 
+/**
+ * Flood-fills away near-white background pixels starting from the image edges, feathers
+ * 1px white fringe pixels, and returns a tightly cropped offscreen canvas.
+ */
 function stripNearWhiteBorderAndTrim(rawSrc, bgThreshold = 222, edgeThreshold = 195) {
   const sw = rawSrc.naturalWidth || rawSrc.width;
   const sh = rawSrc.naturalHeight || rawSrc.height;
@@ -167,10 +179,17 @@ function stripNearWhiteBorderAndTrim(rawSrc, bgThreshold = 222, edgeThreshold = 
   return trimmed;
 }
 
+/**
+ * Strips the near-white background and trims a raw coin sprite image into a clean canvas.
+ */
 function buildCleanCoinCanvas(rawSrc) {
   return stripNearWhiteBorderAndTrim(rawSrc, 222, 195);
 }
 
+/**
+ * Lazily probes, loads, cleans, and caches the current stage's `coins.jpeg` asset (falling
+ * back to `Stages/001/coins.jpeg`), returning the cleaned canvas once ready.
+ */
 function getStageCoinsCanvas() {
   const stageKey = getCurrentStageFolderKey();
   let entry = _stageCoinsCache[stageKey];
@@ -213,6 +232,10 @@ function getStageCoinsCanvas() {
   return entry.status === "loaded" ? entry.cleanCanvas : null;
 }
 
+/**
+ * Returns a background-stripped, trimmed canvas for `EXTRA_SPRITES.knifer`, caching the
+ * result on the sprite entry.
+ */
 function getCleanKniferCanvas() {
   if (typeof EXTRA_SPRITES === "undefined" || !EXTRA_SPRITES.knifer || !EXTRA_SPRITES.knifer.loaded) {
     return null;
@@ -237,6 +260,9 @@ function getCleanKniferCanvas() {
   return cleaned;
 }
 
+/**
+ * Draws a four-point star sparkle with diagonal rays and a bright center dot at `(cx, cy)`.
+ */
 function drawFourPointSparkle(cx, cy, radius, alpha) {
   if (alpha <= 0.02 || radius <= 0.3) return;
   ctx.save();
@@ -266,6 +292,10 @@ function drawFourPointSparkle(cx, cy, radius, alpha) {
   ctx.restore();
 }
 
+/**
+ * Computes the world-space `{ x, y }` coordinates of the hunter's gun muzzle, matching the
+ * character's run/climb/jump bob offsets and clamped aim angle.
+ */
 function getHeroGunMuzzlePos() {
   const runBobY = hero.animState === "RUN" ? Math.abs(Math.sin(hero.animTimer)) * -3.5 : 0;
   const climbBobX = hero.animState === "CLIMB" ? Math.sin(hero.animTimer) * 2.5 : 0;
@@ -290,6 +320,9 @@ function getHeroGunMuzzlePos() {
   };
 }
 
+/**
+ * Spawns a burst of 7 radial sparkle particles into `game.particles` at `(hitX, hitY)`.
+ */
 function spawnBulletHitSparks(hitX, hitY) {
   if (typeof game === "undefined" || !Array.isArray(game.particles)) return;
   const sparkColors = ["#ffffff", "#fef08a", "#facc15", "#fb923c"];
@@ -311,6 +344,9 @@ function spawnBulletHitSparks(hitX, hitY) {
   }
 }
 
+/**
+ * Formats the player's local device date and time as `{ dateStr: "YYYY-MM-DD", timeStr: "HH:MM" }`.
+ */
 function getDeviceDateTimeStrings() {
   const now = new Date();
   const yyyy = now.getFullYear();
