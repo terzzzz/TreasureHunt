@@ -21,10 +21,18 @@ const ROOM_ARCHETYPES = [
   "TOWER_DESCENT"
 ];
 
+/**
+ * Computes the exponential enemy attack scaling multiplier (`1.02^transitions`)
+ * based on how many rooms the player has cleared.
+ */
 function getCompoundAttackMultiplier(transitions) {
   return Math.pow(1.02, Math.max(0, transitions || 0));
 }
 
+/**
+ * Randomly selects a Book 002 enemy archetype (`"alpha_wolf"`, `"yeti_hand"`, `"wolf"`,
+ * or `"bowman"`) weighted by `stageIndex`.
+ */
 function pickStage002EnemyKind(rng = Math.random, stageIndex = 1) {
   const rand = typeof rng === "function"
     ? rng
@@ -40,6 +48,11 @@ function pickStage002EnemyKind(rng = Math.random, stageIndex = 1) {
   return "bowman";
 }
 
+/**
+ * Constructs a fully initialized enemy entity (`isBoss` Vault Warden, `yeti_hand`,
+ * `bowman`, `wolf`, `alpha_wolf`, `giant`, `knifer`, or default `blade`) positioned at
+ * `(centerX, floorY)` with stats scaled by `transitions`.
+ */
 function createEnemyInstance(kind, centerX, floorY, minX, maxX, transitions = 0, isBoss = false) {
   const atkMult = getCompoundAttackMultiplier(transitions);
   const scale = 1 + Math.min(2.5, transitions * 0.04);
@@ -343,8 +356,15 @@ if (kind === "wolf") {
   };
 }
 
+/**
+ * Returns a deterministic Mulberry32 pseudo-random number generator yielding floats in `[0, 1)`
+ * initialized from 32-bit integer `seedInt`.
+ */
 function createSeededRng(seedInt) {
   let a = seedInt >>> 0;
+  /**
+   * Advances the internal 32-bit state and returns the next uniform float in `[0, 1)`.
+   */
   return function rng() {
     a |= 0;
     a = (a + 0x6D2B79F5) | 0;
@@ -357,6 +377,11 @@ function createSeededRng(seedInt) {
 // ============================================================================
 // PATHABILITY VALIDATOR (Walk + Jump + Low-Wall Vault + Ladder + Drop-Through)
 // ============================================================================
+/**
+ * Runs a breadth-first reachability graph check across sampled floor nodes to verify
+ * that a generated `room` can be traversed from `spawn` to `exit` (and to all `pickups`)
+ * via walking, jumping, low-wall vaulting, ladder climbing, and one-way drop-throughs.
+ */
 function isRoomPassable(room, params = PROCGEN_PARAMS) {
   if (!room || !room.spawn || !room.exit) return false;
 
@@ -384,6 +409,10 @@ function isRoomPassable(room, params = PROCGEN_PARAMS) {
   }
   if (surfaces.length === 0) return false;
 
+  /**
+   * Returns the height above `floorY` of any solid obstacle overlapping a hero standing
+   * at `x`, or `999` if a solid ceiling/overhang blocks head clearance.
+   */
   function getObstructionHeight(x, floorY) {
     const left = x - heroW * 0.42;
     const right = x + heroW * 0.42;
@@ -402,6 +431,10 @@ function isRoomPassable(room, params = PROCGEN_PARAMS) {
     return maxWallH;
   }
 
+  /**
+   * Returns `true` if any solid block intersects the vertical column `[yTop, yBottom]` at `x`,
+   * optionally ignoring floor hatches intersected by `ignoreLadderZone`.
+   */
   function isVerticallyBlocked(x, yTop, yBottom, ignoreLadderZone) {
     const left = x - heroW * 0.35;
     const right = x + heroW * 0.35;
@@ -447,6 +480,9 @@ function isRoomPassable(room, params = PROCGEN_PARAMS) {
   if (!startNode || bestStartDist > 48) return false;
 
   const ex = room.exit;
+  /**
+   * Returns `true` if a hero standing on surface node `n` overlaps the room's exit trigger box.
+   */
   function reachesExit(n) {
     const heroBox = { x: n.x - heroW * 0.5, y: n.y - heroH, w: heroW, h: heroH };
     const exitBox = { x: ex.x - 6, y: ex.y - 6, w: ex.w + 12, h: ex.h + 12 };
@@ -574,6 +610,10 @@ function isRoomPassable(room, params = PROCGEN_PARAMS) {
 // ============================================================================
 // ARCHITECTURAL HELPERS (Exact Integer Tiers — Zero Pixel Misalignment)
 // ============================================================================
+/**
+ * Builds a horizontal floor tier from `xStart` to `xEnd` at elevation `floorY`, splitting
+ * solid floor segments around ladder `hatches` and inserting passable `oneWay` bridges.
+ */
 function buildTierFloor(solids, oneWay, xStart, xEnd, floorY, thickness, hatches) {
   const sortedHatches = [...(hatches || [])]
     .filter(h => h.x + h.w > xStart + 8 && h.x < xEnd - 8)
@@ -596,6 +636,10 @@ function buildTierFloor(solids, oneWay, xStart, xEnd, floorY, thickness, hatches
   }
 }
 
+/**
+ * Places a vertical ladder centered at `centerX` spanning from `upperY` to `lowerY`
+ * and registers an 86 px floor hatch opening in `hatchMap[floorKey]`.
+ */
 function addShaftLadder(ladders, hatchMap, floorKey, upperY, lowerY, centerX) {
   const hatchW = 86;
   const ladderW = 34;
@@ -611,6 +655,10 @@ function addShaftLadder(ladders, hatchMap, floorKey, upperY, lowerY, centerX) {
   });
 }
 
+/**
+ * Appends a tall, non-jumpable solid divider wall (`148..180` px high) standing on `floorY`
+ * at `wallX` to force multi-tier routing.
+ */
 function addHighDividerWall(solids, wallX, floorY, height) {
   const h = Math.max(PROCGEN_PARAMS.highWallMinHeight, Math.min(PROCGEN_PARAMS.highWallMaxHeight, height));
   solids.push({
@@ -622,6 +670,10 @@ function addHighDividerWall(solids, wallX, floorY, height) {
   });
 }
 
+/**
+ * Appends a jumpable tactical cover wall (`44..64` px high) standing on `floorY` at `wallX`
+ * to break enemy sightlines and patrol zones.
+ */
 function addLowCoverWall(solids, wallX, floorY, height = PROCGEN_PARAMS.lowWallHeight) {
   const h = Math.max(44, Math.min(64, height));
   solids.push({
@@ -636,6 +688,11 @@ function addLowCoverWall(solids, wallX, floorY, height = PROCGEN_PARAMS.lowWallH
 // ============================================================================
 // MAIN PROCEDURAL GENERATOR (Book 1: Giant, Blademan & Knifer)
 // ============================================================================
+/**
+ * Generates a seeded, pathability-validated Book 001 procedural room across six
+ * multi-story architectural archetypes, populated with enemies, score crowns, and
+ * every-10th-room healing chickens (falling back to a guaranteed layout if needed).
+ */
 function generateProceduralScreen(runSeed, stageIndex = 1) {
   const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
   const worldW = W;        // 984
@@ -664,6 +721,10 @@ function generateProceduralScreen(runSeed, stageIndex = 1) {
     [archOrder[i], archOrder[j]] = [archOrder[j], archOrder[i]];
   }
 
+  /**
+   * Builds a single candidate room layout for retry index `attempt`, choosing an archetype
+   * and populating its geometry, enemies, and pickups.
+   */
   function buildCandidate(attempt) {
     const attemptSeed = (baseSeed + Math.imul(attempt + 1, 0x85EBCA6B)) >>> 0;
     const rng = createSeededRng(attemptSeed);
@@ -995,6 +1056,10 @@ function generateProceduralScreen(runSeed, stageIndex = 1) {
   };
 }
 
+/**
+ * Generates the Book 001 Boss Arena (`"boss_chamber"`) with four elevated one-way platforms,
+ * two healing chickens, a locked right exit, and "THE VAULT WARDEN" boss scaled by `transitions`.
+ */
 function generateBossScreen(transitions) {
   const floorBaseY = H - 34; // 587
   const outerPlatY = floorBaseY - 66; // 521
@@ -1040,6 +1105,10 @@ function generateBossScreen(transitions) {
   };
 }
 
+/**
+ * Generates the final victory chamber (`"treasure_vault"`) populated with three treasure
+ * chests, a bonus crown, zero enemies, and the unlocked `VAULT` exit portal.
+ */
 function generateTreasureScreen(transitions) {
   const floorBaseY = H - 34;
   return {
