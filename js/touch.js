@@ -6,7 +6,11 @@ const touchUI = {
   listening: false,
   activeTouches: new Map(),
   dpadCenter: { x: 108, y: H - 112 },
-  buttons: []
+  dpadRingR: 94,
+  buttons: [],
+  lastW: 0,
+  lastH: 0,
+  lastPortrait: false
 };
 
 const TOUCH_DPAD_FLAGS = {
@@ -25,15 +29,76 @@ function clearGameTouches() {
 }
 
 /**
- * Computes and stores the logical canvas coordinates and hit radii for the on-screen
- * virtual D-pad and action buttons (`FIRE`, `JUMP`, `BONE`, `HAT`).
+ * Computes and stores the canvas coordinates and hit radii for the on-screen virtual
+ * D-pad and action buttons (`FIRE`, `JUMP`, `BONE`, `HAT`), adapting automatically between
+ * landscape overlay mode and the portrait bottom control deck.
  */
 function buildTouchLayout() {
+  const isPortrait = typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait;
+  const cw = (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.canvasW) || W;
+  const ch = (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.canvasH) || H;
+
+  touchUI.lastW = cw;
+  touchUI.lastH = ch;
+  touchUI.lastPortrait = isPortrait;
+
+  if (isPortrait) {
+    const deckTop = (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.playH) || H;
+    const deckH = Math.max(180, ch - deckTop);
+    const deckCenterY = deckTop + deckH * 0.50;
+    const compactDeck = deckH < 230;
+
+    const cx = 114;
+    const cy = deckCenterY;
+    const step = compactDeck ? 48 : 56;
+    const dpadR = compactDeck ? 30 : 34;
+
+    touchUI.dpadCenter = { x: cx, y: cy };
+    touchUI.dpadRingR = step + dpadR + 4;
+    touchUI.buttons = [
+      { id: "LEFT",  label: "◀", cx: cx - step, cy, r: dpadR },
+      { id: "RIGHT", label: "▶", cx: cx + step, cy, r: dpadR },
+      { id: "UP",    label: "▲", cx, cy: cy - step, r: dpadR },
+      { id: "DOWN",  label: "▼", cx, cy: cy + step, r: dpadR },
+
+      {
+        id: "FIRE", label: "GUN",
+        cx: cw - 78,
+        cy: deckCenterY + 14,
+        r: compactDeck ? 38 : 42,
+        color: "rgba(29, 78, 216, 0.82)"
+      },
+      {
+        id: "JUMP", label: "JUMP",
+        cx: cw - 174,
+        cy: deckCenterY + 28,
+        r: compactDeck ? 33 : 36,
+        color: "rgba(22, 163, 74, 0.82)"
+      },
+      {
+        id: "BONE", label: "BONE",
+        cx: cw - 160,
+        cy: deckCenterY - (compactDeck ? 46 : 56),
+        r: compactDeck ? 27 : 30,
+        color: "rgba(217, 119, 6, 0.82)"
+      },
+      {
+        id: "HAT", label: "HAT",
+        cx: cw - 74,
+        cy: deckCenterY - (compactDeck ? 62 : 74),
+        r: compactDeck ? 27 : 30,
+        color: "rgba(220, 38, 38, 0.82)"
+      }
+    ];
+    return;
+  }
+
   const cx = 108;
   const cy = H - 112;
   const step = 56;
 
   touchUI.dpadCenter = { x: cx, y: cy };
+  touchUI.dpadRingR = 94;
   touchUI.buttons = [
     { id: "LEFT",  label: "◀", cx: cx - step, cy, r: 34 },
     { id: "RIGHT", label: "▶", cx: cx + step, cy, r: 34 },
@@ -48,10 +113,29 @@ function buildTouchLayout() {
 }
 
 /**
+ * Rebuilds the touch layout automatically if canvas dimensions or orientation changed.
+ */
+function ensureTouchLayoutCurrent() {
+  const isPortrait = typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait;
+  const cw = (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.canvasW) || W;
+  const ch = (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.canvasH) || H;
+
+  if (
+    !touchUI.buttons.length ||
+    touchUI.lastW !== cw ||
+    touchUI.lastH !== ch ||
+    touchUI.lastPortrait !== isPortrait
+  ) {
+    buildTouchLayout();
+  }
+}
+
+/**
  * Returns the virtual touch button whose circular hit zone (expanded by 12 px padding)
- * contains logical canvas coordinates `(x, y)`, or `null` if none match.
+ * contains canvas coordinates `(x, y)`, or `null` if none match.
  */
 function findTouchButtonAt(x, y) {
+  ensureTouchLayoutCurrent();
   return touchUI.buttons.find(b => Math.hypot(x - b.cx, y - b.cy) <= b.r + 12) || null;
 }
 
@@ -66,13 +150,15 @@ function currentTouchButtonId(t) {
 }
 
 /**
- * Projects a world-space aim target `(worldX, worldY)` into camera-zoomed screen coordinates
+ * Projects a world-space aim target `(worldX, worldY)` into camera-zoomed viewport coordinates
  * and updates `mouse.screenX` and `mouse.screenY`.
  */
 function setTouchWorldAim(worldX, worldY) {
   const zoom = getActiveCamZoom();
-  mouse.screenX = (worldX - game.camX) * zoom;
-  mouse.screenY = (worldY - game.camY) * zoom;
+  setMouseAimFromPoint({
+    x: (worldX - game.camX) * zoom,
+    y: (worldY - game.camY) * zoom
+  });
 }
 
 /**
@@ -131,11 +217,11 @@ function aimFromTouchFireButton(t) {
  */
 function mergeTouchHeldInput(raw) {
   if (!touchUI.enabled || game.state !== "PLAY") return;
+  ensureTouchLayoutCurrent();
 
   for (const t of touchUI.activeTouches.values()) {
     if (t.role === "AIM_FIRE") {
-      mouse.screenX = t.x;
-      mouse.screenY = t.y;
+      setMouseAimFromPoint(t);
       raw.gunHeld = true;
     } else if (t.role === "DPAD") {
       const flag = TOUCH_DPAD_FLAGS[currentTouchButtonId(t)];
@@ -149,13 +235,14 @@ function mergeTouchHeldInput(raw) {
 }
 
 /**
- * Renders the translucent virtual D-pad ring and context-sensitive action buttons
+ * Renders the virtual D-pad ring and context-sensitive action buttons
  * (`GUN`, `JUMP`, plus `BONE` and `HAT` when inventory/equipment is available) during `PLAY`.
  */
 function drawTouchControls() {
   if (!touchUI.enabled || game.state !== "PLAY") return;
-  if (!touchUI.buttons.length) buildTouchLayout();
+  ensureTouchLayoutCurrent();
 
+  const isPortraitDeck = typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait;
   const pressed = new Set();
   for (const t of touchUI.activeTouches.values()) {
     const id = currentTouchButtonId(t);
@@ -163,11 +250,11 @@ function drawTouchControls() {
   }
 
   ctx.save();
-  ctx.fillStyle = "rgba(15, 23, 42, 0.24)";
-  ctx.strokeStyle = "rgba(248, 250, 252, 0.25)";
+  ctx.fillStyle = isPortraitDeck ? "rgba(30, 41, 59, 0.14)" : "rgba(15, 23, 42, 0.24)";
+  ctx.strokeStyle = isPortraitDeck ? "rgba(30, 41, 59, 0.35)" : "rgba(248, 250, 252, 0.25)";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.arc(touchUI.dpadCenter.x, touchUI.dpadCenter.y, 94, 0, Math.PI * 2);
+  ctx.arc(touchUI.dpadCenter.x, touchUI.dpadCenter.y, touchUI.dpadRingR, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
@@ -181,9 +268,11 @@ function drawTouchControls() {
 
     const down = pressed.has(b.id);
     ctx.fillStyle = down
-      ? "rgba(250, 204, 21, 0.78)"
-      : (b.color || "rgba(15, 23, 42, 0.56)");
-    ctx.strokeStyle = down ? "#fef08a" : "rgba(248, 250, 252, 0.72)";
+      ? "rgba(250, 204, 21, 0.88)"
+      : (b.color || (isPortraitDeck ? "rgba(30, 41, 59, 0.78)" : "rgba(15, 23, 42, 0.56)"));
+    ctx.strokeStyle = down
+      ? "#0f172a"
+      : (isPortraitDeck ? "rgba(15, 23, 42, 0.65)" : "rgba(248, 250, 252, 0.72)");
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(b.cx, b.cy, b.r, 0, Math.PI * 2);
@@ -201,19 +290,21 @@ function drawTouchControls() {
  * or the respective screen click handlers (`handleBookClick` / `handleSelectClick`).
  */
 function handleMenuTouchTap(pt) {
-  if (activateInputBox(setup.bookSelectBoxes, pt)) return true;
-  if (activateInputBox(setup.uiBoxes, pt)) return true;
-  if (activateInputBox(game.bookSelectBoxes, pt)) return true;
+  const menuPt = typeof canvasToMenuCoords === "function" ? canvasToMenuCoords(pt) : pt;
+
+  if (activateInputBox(setup.bookSelectBoxes, menuPt)) return true;
+  if (activateInputBox(setup.uiBoxes, menuPt)) return true;
+  if (activateInputBox(game.bookSelectBoxes, menuPt)) return true;
 
   if (game.state === "BOOK_SELECT" && typeof handleBookClick === "function") {
-    return Boolean(handleBookClick(pt.x, pt.y));
+    return Boolean(handleBookClick(menuPt.x, menuPt.y));
   }
-  return typeof handleSelectClick === "function" && Boolean(handleSelectClick(pt.x, pt.y));
+  return typeof handleSelectClick === "function" && Boolean(handleSelectClick(menuPt.x, menuPt.y));
 }
 
 /**
  * Attaches multi-touch (`touchstart`, `touchmove`, `touchend`, `touchcancel`) and
- * `orientationchange` listeners to the canvas once to drive menus, swipes, and virtual controls.
+ * `orientationchange` / `resize` listeners to the canvas once to drive menus, swipes, and virtual controls.
  */
 function initTouchListeners() {
   if (touchUI.listening) return;
@@ -222,6 +313,10 @@ function initTouchListeners() {
 
   window.addEventListener("orientationchange", () => {
     resetGameInput();
+    buildTouchLayout();
+  });
+
+  window.addEventListener("resize", () => {
     buildTouchLayout();
   });
 
@@ -238,17 +333,31 @@ function initTouchListeners() {
       // from the previous screen while the character/book menu is showing.
       if (game.state === "BOOK_SELECT" || game.state === "SELECT") {
         if (!handleMenuTouchTap(pt) && game.state === "BOOK_SELECT") {
+          const menuPt = typeof canvasToMenuCoords === "function" ? canvasToMenuCoords(pt) : pt;
           touchUI.activeTouches.set(finger.identifier, {
-            ...pt, startX: pt.x, startY: pt.y, role: "BOOK_SWIPE", btnId: null
+            ...menuPt, startX: menuPt.x, startY: menuPt.y, role: "BOOK_SWIPE", btnId: null
           });
         }
         continue;
       }
 
-      if (activateInputBox(game.hudButtons, pt)) continue;
+      const hudPt = typeof canvasToHudCoords === "function" ? canvasToHudCoords(pt) : pt;
+      if (activateInputBox(game.hudButtons, hudPt)) continue;
       if (game.state !== "PLAY") continue;
 
       const btn = findTouchButtonAt(pt.x, pt.y);
+      const isPortraitDeckTap = !btn &&
+        typeof PORTRAIT_VIEW !== "undefined" &&
+        PORTRAIT_VIEW.isPortrait &&
+        pt.y > (PORTRAIT_VIEW.playH || H);
+
+      if (isPortraitDeckTap) {
+        touchUI.activeTouches.set(finger.identifier, {
+          ...pt, role: "NONE", btnId: null
+        });
+        continue;
+      }
+
       const role = !btn ? "AIM_FIRE" : (TOUCH_DPAD_FLAGS[btn.id] ? "DPAD" : "ACTION");
       touchUI.activeTouches.set(finger.identifier, {
         ...pt, role, btnId: btn?.id || null
@@ -262,8 +371,14 @@ function initTouchListeners() {
       const tracked = touchUI.activeTouches.get(finger.identifier);
       if (!tracked) continue;
       const pt = clientToCanvasCoords(finger.clientX, finger.clientY);
-      tracked.x = pt.x;
-      tracked.y = pt.y;
+      if (tracked.role === "BOOK_SWIPE") {
+        const menuPt = typeof canvasToMenuCoords === "function" ? canvasToMenuCoords(pt) : pt;
+        tracked.x = menuPt.x;
+        tracked.y = menuPt.y;
+      } else {
+        tracked.x = pt.x;
+        tracked.y = pt.y;
+      }
     }
   }, { passive: false });
 
@@ -276,7 +391,8 @@ function initTouchListeners() {
     for (const finger of e.changedTouches) {
       const tracked = touchUI.activeTouches.get(finger.identifier);
       if (allowSwipe && tracked?.role === "BOOK_SWIPE" && game.state === "BOOK_SELECT") {
-        const end = clientToCanvasCoords(finger.clientX, finger.clientY);
+        const rawEnd = clientToCanvasCoords(finger.clientX, finger.clientY);
+        const end = typeof canvasToMenuCoords === "function" ? canvasToMenuCoords(rawEnd) : rawEnd;
         const dx = end.x - tracked.startX;
         const dy = end.y - tracked.startY;
         if (Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy)) {
