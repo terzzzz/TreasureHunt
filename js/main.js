@@ -1,12 +1,8 @@
-// js/main.js // Updated: 2026-12-03 (Full-Size Portrait HUD + 1.45x Mobile Camera)
+// js/main.js // Updated: 2026-12-03d (No const Reassignment + Full-Size Portrait HUD + 1.45x Mobile Camera)
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
 let _introTransitionDone = false;
-
-// ============================================================================
-// PORTRAIT CAMERA & VIEWPORT CONTROLLER (Zoomed close-up FOV; rooms unchanged)
-// ============================================================================
 
 const PORTRAIT_VIEW = {
   isPortrait: false,
@@ -22,19 +18,14 @@ const PORTRAIT_VIEW = {
   hudScale: 1
 };
 
-const _baseGetActiveCamZoom = typeof getActiveCamZoom === "function" ? getActiveCamZoom : () => 1;
-getActiveCamZoom = function () {
-  const base = _baseGetActiveCamZoom();
+function getPortraitCamZoom() {
+  const base = typeof getActiveCamZoom === "function" ? getActiveCamZoom() : 1;
   if (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait) {
     return Math.min(1.85, base * (PORTRAIT_VIEW.zoom || 1.45));
   }
   return base;
-};
+}
 
-/**
- * Syncs canvas buffer dimensions and explicit CSS pixel size between Landscape (984x621)
- * and Portrait (520px wide, full phone aspect ratio, upper zoomed stage + 180px control deck).
- */
 function syncViewportMode() {
   const vv = window.visualViewport;
   const vpW = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
@@ -58,7 +49,7 @@ function syncViewportMode() {
     PORTRAIT_VIEW.menuScale = cw / W;
     PORTRAIT_VIEW.menuOffsetX = 0;
     PORTRAIT_VIEW.menuOffsetY = Math.max(0, (ch - H * PORTRAIT_VIEW.menuScale) * 0.5);
-    PORTRAIT_VIEW.hudScale = 1; // Portrait uses native 520px full-size HUD
+    PORTRAIT_VIEW.hudScale = 1;
   } else {
     PORTRAIT_VIEW.canvasW = W;
     PORTRAIT_VIEW.canvasH = H;
@@ -89,11 +80,10 @@ function syncViewportMode() {
   canvas.style.setProperty("touch-action", "none", "important");
 }
 
-/**
- * Computes effective world-to-viewport zoom and visible world dimensions `(viewW, viewH)`.
- */
 function getEffectiveCameraMetrics() {
-  const totalZoom = typeof getActiveCamZoom === "function" ? getActiveCamZoom() : 1;
+  const baseZoom = typeof getActiveCamZoom === "function" ? getActiveCamZoom() : 1;
+  const totalZoom = getPortraitCamZoom();
+  const portraitScale = baseZoom > 0 ? totalZoom / baseZoom : 1;
   const viewW = PORTRAIT_VIEW.playW / totalZoom;
   const viewH = PORTRAIT_VIEW.playH / totalZoom;
 
@@ -101,13 +91,9 @@ function getEffectiveCameraMetrics() {
     game.viewW = viewW;
     game.viewH = viewH;
   }
-  return { totalZoom, viewW, viewH };
+  return { baseZoom, totalZoom, portraitScale, viewW, viewH };
 }
 
-/**
- * Smoothly tracks the hero both horizontally (with facing look-ahead) and vertically
- * within room bounds when zoomed in on mobile portrait.
- */
 function updatePortraitAwareCamera(dt = DT, snap = false) {
   const { viewW, viewH } = getEffectiveCameraMetrics();
   const worldW = game.worldW || W;
@@ -134,16 +120,11 @@ function updatePortraitAwareCamera(dt = DT, snap = false) {
   }
 }
 
-/**
- * Draws a full-size, readable 2-row top HUD + thumb-sized interactive buttons
- * in native 520px portrait canvas coordinates.
- */
 function drawPortraitHUD() {
   const cw = PORTRAIT_VIEW.canvasW;
   game.hudButtons.length = 0;
 
   ctx.save();
-  // Top status bar background
   ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
   ctx.fillRect(0, 0, cw, 62);
   ctx.fillStyle = "rgba(250, 204, 21, 0.35)";
@@ -151,14 +132,12 @@ function drawPortraitHUD() {
 
   ctx.textBaseline = "middle";
 
-  // Row 1: Hunter Name + HP Bar + Floor + Score
   const hunterName = hero.identity?.displayName || hero.identity?.name || "HUNTER";
   ctx.fillStyle = "#facc15";
   ctx.font = 'bold 14px "Courier New", monospace';
   ctx.textAlign = "left";
   ctx.fillText(hunterName, 10, 17);
 
-  // HP Bar
   const hpX = 168;
   const hpY = 9;
   const hpW = 118;
@@ -178,7 +157,6 @@ function drawPortraitHUD() {
   ctx.textAlign = "center";
   ctx.fillText(`HP ${Math.max(0, Math.ceil(hero.hp))}/${hero.maxHp}`, hpX + hpW * 0.5, hpY + hpH * 0.5 + 0.5);
 
-  // Floor & Score (top right)
   ctx.textAlign = "right";
   ctx.font = 'bold 14px "Courier New", monospace';
   ctx.fillStyle = "#38bdf8";
@@ -187,7 +165,6 @@ function drawPortraitHUD() {
   ctx.fillStyle = "#f8fafc";
   ctx.fillText(String(Math.floor(game.score || 0)).padStart(6, "0"), cw - 10, 17);
 
-  // Row 2: Ammo / Bones / Hat / ATK + Room Timer
   ctx.textAlign = "left";
   ctx.font = 'bold 13px "Courier New", monospace';
 
@@ -208,7 +185,6 @@ function drawPortraitHUD() {
   ctx.fillStyle = "#cbd5e1";
   ctx.fillText(`ATK:x${atkVal}`, 252, 44);
 
-  // Timer or Room Type badge (right of Row 2)
   ctx.textAlign = "right";
   if (game.roomType === "BOSS") {
     ctx.fillStyle = "#f87171";
@@ -222,7 +198,6 @@ function drawPortraitHUD() {
     ctx.fillText(`TIME:${tSec.toFixed(1)}s`, cw - 10, 44);
   }
 
-  // Row 3: Thumb-sized interactive HUD pills below top bar
   const addPill = (x, y, w, h, label, bg, border, fg, onClick) => {
     ctx.fillStyle = bg;
     ctx.strokeStyle = border;
@@ -269,7 +244,6 @@ function drawPortraitHUD() {
     );
   }
 
-  // Portrait Game Over / Victory card with large tap buttons
   if (game.state === "GAMEOVER" || game.state === "VICTORY") {
     const isWin = game.state === "VICTORY";
     const cardW = cw - 56;
@@ -319,10 +293,6 @@ function drawPortraitHUD() {
   ctx.restore();
 }
 
-/**
- * Draws the ruled notebook deck below the gameplay floor in portrait mode so mobile
- * touch buttons sit in a dedicated strip without covering the stage.
- */
 function drawPortraitControlDeck() {
   if (!PORTRAIT_VIEW.isPortrait) return;
   const deckY = PORTRAIT_VIEW.playH;
@@ -347,26 +317,15 @@ function drawPortraitControlDeck() {
   ctx.restore();
 }
 
-/**
- * Returns true when the per-room countdown should actively tick down
- * (active in START and RANDOM rooms; excluded in BOSS and TREASURE rooms).
- */
 function isRoomTimerActive() {
   return game.state === "PLAY" && game.roomType !== "BOSS" && game.roomType !== "TREASURE";
 }
 
-/**
- * Resets the per-room countdown to 100 seconds and clears any prior timeout flag.
- */
 function resetRoomTimer() {
   game.roomTimer = ROOM_TIME_LIMIT;
   game.deathReason = null;
 }
 
-/**
- * Ticks down the per-room countdown during active gameplay, plays warning beeps
- * in the final 10 seconds, and triggers Game Over if the timer reaches 0.
- */
 function updateRoomTimer(dt) {
   if (!isRoomTimerActive()) return;
 
@@ -809,8 +768,11 @@ function updateTick() {
   stepProjectilesAndPickups(game.activeScreen);
   stepEnemies(game.activeScreen);
   stepParticles();
-  if (typeof updateCamera === "function") updateCamera();
-  updatePortraitAwareCamera(DT);
+  if (PORTRAIT_VIEW.isPortrait) {
+    updatePortraitAwareCamera(DT);
+  } else if (typeof updateCamera === "function") {
+    updateCamera();
+  }
 }
 
 function renderFrame() {
