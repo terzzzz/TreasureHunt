@@ -1,4 +1,4 @@
-// js/input.js
+// js/input.js // Updated: 2026-12-03
 "use strict";
 
 const keys = Object.create(null);
@@ -42,16 +42,25 @@ function getPlayableViewportBounds() {
 }
 
 /**
- * Converts browser viewport coordinates `(clientX, clientY)` into active canvas buffer
- * coordinates (`0..canvas.width`, `0..canvas.height`), accounting for CSS scaling.
+ * Converts pointer/touch coordinates into active canvas buffer coordinates (`0..canvas.width`,
+ * `0..canvas.height`), eliminating iOS Safari dynamic-toolbar vertical drift and CSS border offsets.
  */
-function clientToCanvasCoords(clientX, clientY) {
+function clientToCanvasCoords(clientX, clientY, pageX, pageY) {
   const rect = canvas.getBoundingClientRect();
   const cw = (typeof canvas !== "undefined" && canvas.width) ? canvas.width : W;
   const ch = (typeof canvas !== "undefined" && canvas.height) ? canvas.height : H;
+
+  const vx = (typeof pageX === "number") ? (pageX - window.scrollX) : clientX;
+  const vy = (typeof pageY === "number") ? (pageY - window.scrollY) : clientY;
+
+  const contentLeft = rect.left + (canvas.clientLeft || 0);
+  const contentTop = rect.top + (canvas.clientTop || 0);
+  const contentW = canvas.clientWidth || rect.width || 1;
+  const contentH = canvas.clientHeight || rect.height || 1;
+
   return {
-    x: (clientX - rect.left) * cw / (rect.width || 1),
-    y: (clientY - rect.top) * ch / (rect.height || 1)
+    x: (vx - contentLeft) * cw / contentW,
+    y: (vy - contentTop) * ch / contentH
   };
 }
 
@@ -153,14 +162,14 @@ canvas.addEventListener("contextmenu", e => e.preventDefault());
 
 window.addEventListener("mousemove", e => {
   if (inputModalIsOpen()) return;
-  setMouseAimFromPoint(clientToCanvasCoords(e.clientX, e.clientY));
+  setMouseAimFromPoint(clientToCanvasCoords(e.clientX, e.clientY, e.pageX, e.pageY));
 });
 
 window.addEventListener("mousedown", e => {
   if (typeof game === "undefined" || inputModalIsOpen()) return;
   SFX.unlock();
 
-  const pt = clientToCanvasCoords(e.clientX, e.clientY);
+  const pt = clientToCanvasCoords(e.clientX, e.clientY, e.pageX, e.pageY);
   if (game.state === "BOOK_SELECT" || game.state === "SELECT") {
     activateInputBox(setup.uiBoxes, canvasToMenuCoords(pt));
     return;
