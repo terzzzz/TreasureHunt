@@ -1,15 +1,16 @@
-// js/main.js // Updated: 2026-12-03
+// js/main.js // Updated: 2026-12-03 (1.45x Portrait Camera Zoom + Full-Screen 520px Mobile Canvas)
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
 let _introTransitionDone = false;
 
 // ============================================================================
-// PORTRAIT CAMERA & VIEWPORT CONTROLLER (4:3 playable FOV; rooms unchanged)
+// PORTRAIT CAMERA & VIEWPORT CONTROLLER (Zoomed close-up FOV; rooms unchanged)
 // ============================================================================
 
 const PORTRAIT_VIEW = {
   isPortrait: false,
+  zoom: 1.45,
   canvasW: 984,
   canvasH: 621,
   playW: 984,
@@ -21,9 +22,20 @@ const PORTRAIT_VIEW = {
   hudScale: 1
 };
 
+// Wrap getActiveCamZoom so hero aiming, reticle projection, and world rendering all
+// share the exact same portrait zoom multiplier automatically.
+const _baseGetActiveCamZoom = typeof getActiveCamZoom === "function" ? getActiveCamZoom : () => 1;
+getActiveCamZoom = function () {
+  const base = _baseGetActiveCamZoom();
+  if (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait) {
+    return Math.min(1.85, base * (PORTRAIT_VIEW.zoom || 1.45));
+  }
+  return base;
+};
+
 /**
  * Syncs canvas buffer dimensions and explicit CSS pixel size between Landscape (984x621)
- * and Portrait (4:3 playable viewport at 828x621 + narrow 190px lower notebook deck).
+ * and Portrait (520px wide, full phone aspect ratio, upper zoomed stage + 180px control deck).
  */
 function syncViewportMode() {
   const vv = window.visualViewport;
@@ -37,15 +49,16 @@ function syncViewportMode() {
       window.scrollTo(0, 0);
     }
 
-    const playW = Math.round(H * 4 / 3); // 828px (exact 4:3 with 621px height)
-    const deckH = 190;                   // Narrow control deck below the floor
-    const cw = playW;
-    const ch = H + deckH;                // 811px total canvas height
+    const cw = 520;
+    const deckH = 180;
+    const screenRatio = vpH / vpW;
+    const ch = Math.max(740, Math.min(1080, Math.round(cw * screenRatio)));
+    const playH = ch - deckH;
 
     PORTRAIT_VIEW.canvasW = cw;
     PORTRAIT_VIEW.canvasH = ch;
-    PORTRAIT_VIEW.playW = playW;
-    PORTRAIT_VIEW.playH = H;
+    PORTRAIT_VIEW.playW = cw;
+    PORTRAIT_VIEW.playH = playH;
     PORTRAIT_VIEW.deckH = deckH;
 
     PORTRAIT_VIEW.menuScale = cw / W;
@@ -86,9 +99,7 @@ function syncViewportMode() {
  * Computes effective world-to-viewport zoom and visible world dimensions `(viewW, viewH)`.
  */
 function getEffectiveCameraMetrics() {
-  const traitZoom = typeof getActiveCamZoom === "function" ? getActiveCamZoom() : 1;
-  const baseScale = PORTRAIT_VIEW.playH / H;
-  const totalZoom = baseScale * traitZoom;
+  const totalZoom = typeof getActiveCamZoom === "function" ? getActiveCamZoom() : 1;
   const viewW = PORTRAIT_VIEW.playW / totalZoom;
   const viewH = PORTRAIT_VIEW.playH / totalZoom;
 
@@ -100,16 +111,17 @@ function getEffectiveCameraMetrics() {
 }
 
 /**
- * Smoothly tracks the hero horizontally (and vertically when trait-zoomed) within room bounds.
+ * Smoothly tracks the hero both horizontally (with facing look-ahead) and vertically
+ * within room bounds when zoomed in on mobile portrait.
  */
 function updatePortraitAwareCamera(dt = DT, snap = false) {
   const { viewW, viewH } = getEffectiveCameraMetrics();
   const worldW = game.worldW || W;
   const worldH = game.worldH || H;
 
-  const lookAhead = PORTRAIT_VIEW.isPortrait ? (hero.facing || 1) * 42 : 0;
+  const lookAhead = PORTRAIT_VIEW.isPortrait ? (hero.facing || 1) * 48 : 0;
   const focusX = hero.x + hero.w * 0.5 + lookAhead;
-  const focusY = hero.y + hero.h * 0.5;
+  const focusY = hero.y + hero.h * 0.5 - (PORTRAIT_VIEW.isPortrait ? 18 : 0);
 
   const targetX = viewW >= worldW
     ? 0
@@ -146,8 +158,8 @@ function drawPortraitControlDeck() {
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let y = deckY + 22; y < PORTRAIT_VIEW.canvasH; y += 22) {
-    ctx.moveTo(16, y + 0.5);
-    ctx.lineTo(PORTRAIT_VIEW.canvasW - 16, y + 0.5);
+    ctx.moveTo(14, y + 0.5);
+    ctx.lineTo(PORTRAIT_VIEW.canvasW - 14, y + 0.5);
   }
   ctx.stroke();
 
@@ -518,7 +530,7 @@ canvas.addEventListener("mousedown", (e) => {
   if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
   if (e.button !== 0 || game.state === "SELECT" || game.state === "BOOK_SELECT") return;
   const rawPt = typeof clientToCanvasCoords === "function"
-    ? clientToCanvasCoords(e.clientX, e.clientY, e.pageX, e.pageY)
+    ? clientToCanvasCoords(e.clientX, e.clientY)
     : { x: e.clientX, y: e.clientY };
   const hudPt = typeof canvasToHudCoords === "function"
     ? canvasToHudCoords(rawPt)
@@ -672,6 +684,10 @@ function renderFrame() {
   ctx.beginPath();
   ctx.rect(0, 0, PORTRAIT_VIEW.playW, PORTRAIT_VIEW.playH);
   ctx.clip();
+
+  // Fill upper backdrop if zoomed-out edge ever exposes margin
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(0, 0, PORTRAIT_VIEW.playW, PORTRAIT_VIEW.playH);
 
   if (game.shakeTimer > 0) {
     ctx.translate((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
