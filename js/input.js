@@ -20,10 +20,17 @@ const NEUTRAL_HELD_INPUT = Object.freeze({
 const inputDelayBuffer = [];
 let prevEffectiveInput = NEUTRAL_HELD_INPUT;
 
+/**
+ * Returns `true` when the global scoreboard modal is open and should capture user input.
+ */
 function inputModalIsOpen() {
   return typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen();
 }
 
+/**
+ * Converts browser viewport coordinates `(clientX, clientY)` into logical canvas coordinates
+ * (`0..W`, `0..H`), accounting for CSS scaling and letterboxing.
+ */
 function clientToCanvasCoords(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
   return {
@@ -32,11 +39,19 @@ function clientToCanvasCoords(clientX, clientY) {
   };
 }
 
+/**
+ * Updates the tracked screen-space aim position (`mouse.screenX`, `mouse.screenY`),
+ * clamped within the logical canvas bounds.
+ */
 function setMouseAimFromPoint(pt) {
   mouse.screenX = Math.max(0, Math.min(W, pt.x));
   mouse.screenY = Math.max(0, Math.min(H, pt.y));
 }
 
+/**
+ * Hit-tests a logical canvas point `pt` against an array of UI hit boxes (`{ x, y, w, h, onClick }`)
+ * and triggers the first matching `onClick` callback. Returns `true` if a box was activated.
+ */
 function activateInputBox(boxes, pt) {
   if (!Array.isArray(boxes)) return false;
   for (const box of boxes) {
@@ -52,6 +67,10 @@ function activateInputBox(boxes, pt) {
   return false;
 }
 
+/**
+ * Rotates the active book-carousel index by `delta` steps (wrapping around `STAGE_BOOKS.length`),
+ * sets the slide animation offset, and plays a UI navigation tone.
+ */
 function shiftBookRing(delta) {
   if (typeof STAGE_BOOKS === "undefined" || !STAGE_BOOKS.length) return;
 
@@ -61,6 +80,10 @@ function shiftBookRing(delta) {
   SFX.beep(480, 0.06, "triangle", 0.06, delta > 0 ? 560 : 400);
 }
 
+/**
+ * Finalizes the selected stage book (`targetIdx` or the current `game.bookRingIndex`),
+ * sets `game.stageId`, transitions `game.state` to `"SELECT"`, and plays a confirmation sound.
+ */
 function confirmBookSelection(targetIdx) {
   if (typeof STAGE_BOOKS === "undefined" || !STAGE_BOOKS.length) {
     game.stageId = "001";
@@ -176,6 +199,10 @@ window.addEventListener("keyup", e => {
 
 // One fresh snapshot per simulation tick. Device readers contribute HELD
 // actions only. No device independently decides that a new press occurred.
+/**
+ * Captures a single-tick snapshot of all currently held keyboard, mouse, and merged
+ * touch controls without computing edge-triggered button presses.
+ */
 function sampleRawState() {
   const keyboardUp = !!(keys.KeyW || keys.ArrowUp);
   const raw = {
@@ -195,6 +222,11 @@ function sampleRawState() {
   return raw;
 }
 
+/**
+ * Produces the effective input state for the current simulation tick by routing `sampleRawState()`
+ * through the Deaf trait's FIFO delay queue (`inputDelaySec`) and computing single-tick edge
+ * triggers (`jumpPressed`, `bonePressed`, `hatPressed`).
+ */
 function getEffectiveInput() {
   const raw = sampleRawState();
   const seconds = hero.traits.deaf ? Number(hero.stats?.inputDelaySec ?? 0.40) : 0;
@@ -231,6 +263,10 @@ function getEffectiveInput() {
 
 // A lost keyup/touchend must not leave the hunter walking or firing when
 // the player returns from another tab or app.
+/**
+ * Clears all held keyboard keys, mouse buttons, touch contacts, and input-delay buffers
+ * so controls do not remain stuck when the window loses focus or visibility.
+ */
 function resetGameInput() {
   for (const code of Object.keys(keys)) delete keys[code];
   mouse.leftDown = false;
