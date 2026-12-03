@@ -7,6 +7,9 @@ const BOWMAN_SPRITE_NATIVE_FACING = 1;
 // true = show a magenta dot where the bottom anchor meets the snow.
 const STAGE002_DEBUG_HAND_ANCHOR = false;
 
+/**
+ * Draws `drawable` at `(x, y, w, h)`, mirroring horizontally across its bounding box when `flipX` is true.
+ */
 function drawFlippedOrNormal(ctx, drawable, x, y, w, h, flipX) {
   if (!drawable) return;
   ctx.save();
@@ -20,10 +23,16 @@ function drawFlippedOrNormal(ctx, drawable, x, y, w, h, flipX) {
   ctx.restore();
 }
 
+/**
+ * Safely returns the global `EXTRA_SPRITES` registry or an empty object.
+ */
 function stage002Sprites() {
   return typeof EXTRA_SPRITES !== "undefined" ? EXTRA_SPRITES : {};
 }
 
+/**
+ * Returns `{ w, h }` world dimensions for Book 002 screen `scr`.
+ */
 function stage002WorldSize(scr) {
   return {
     w: scr.worldW || (typeof W === "number" ? W : 984),
@@ -31,6 +40,9 @@ function stage002WorldSize(scr) {
   };
 }
 
+/**
+ * Renders a layer of circular snow particles from `pool`.
+ */
 function drawSnowParticles(ctx, pool) {
   if (!Array.isArray(pool)) return;
   ctx.save();
@@ -44,6 +56,9 @@ function drawSnowParticles(ctx, pool) {
   ctx.restore();
 }
 
+/**
+ * Renders the alpine sky/mountain backdrop image (or gradient fallback) for Book 002.
+ */
 function drawStage002Background(ctx, scr, worldW, worldH) {
   const key = scr.bgTemplate || "bg001";
   const img = typeof STAGE_002_BG_TEMPLATES !== "undefined"
@@ -62,6 +77,9 @@ function drawStage002Background(ctx, scr, worldW, worldH) {
   ctx.fillRect(0, 0, worldW, worldH);
 }
 
+/**
+ * Draws the dark abyss gradient and translucent icicle teeth beneath bottomless chasm gaps.
+ */
 function drawBottomlessChasmAbyss(ctx, scr, worldW, worldH) {
   const grad = ctx.createLinearGradient(0, worldH - 46, 0, worldH);
   grad.addColorStop(0, "rgba(15, 23, 42, 0)");
@@ -89,6 +107,10 @@ function drawBottomlessChasmAbyss(ctx, scr, worldW, worldH) {
   ctx.restore();
 }
 
+/**
+ * Strips top white margin pixels from the Snow Peak ground tile sprite and caches a
+ * top-aligned offscreen canvas so rendered snow caps match collision tops.
+ */
 function getAlignedSnowPathSprite() {
   const holder =
     typeof STAGE_002_PATH_SPRITE !== "undefined" && STAGE_002_PATH_SPRITE.loaded
@@ -157,6 +179,10 @@ function getAlignedSnowPathSprite() {
   return src;
 }
 
+/**
+ * Draws all Book 002 terrain geometry: sheared snow slopes, snow-capped floors/walls/icicle
+ * ceilings, one-way ice bridges, red chasm warning flags, and frost ladders.
+ */
 function drawStage002Terrain(ctx, scr, worldW, worldH) {
   const path = getAlignedSnowPathSprite();
 
@@ -311,6 +337,9 @@ function drawStage002Terrain(ctx, scr, worldW, worldH) {
   }
 }
 
+/**
+ * Draws a centered health bar at `(cx, y)` for Book 002 enemies and bosses.
+ */
 function stage002HpBar(ctx, cx, y, w, hp, maxHp, color, h = 4) {
   const x = Math.round(cx - w / 2);
   y = Math.round(y);
@@ -321,6 +350,10 @@ function stage002HpBar(ctx, cx, y, w, hp, maxHp, color, h = 4) {
   ctx.fillRect(x, y, Math.round(w * ratio), h);
 }
 
+/**
+ * Renders a Frost Wolf or Silver Alpha Wolf with walk/leap/howl frames, sonic howl ring,
+ * lunge slash arc, and health bar.
+ */
 function drawWolfEnemy(ctx, e) {
   const sheet = stage002Sprites()[e.kind];
   const f = sheet && sheet.loaded ? sheet.frames : null;
@@ -380,6 +413,9 @@ function drawWolfEnemy(ctx, e) {
   }
 }
 
+/**
+ * Renders a Snow Bowman using its multi-stage draw/aim/fire/stun sprite frames.
+ */
 function drawBowmanEnemy(ctx, e) {
   const sheet = stage002Sprites().bowman;
   const f = sheet && sheet.loaded ? sheet.frames : null;
@@ -411,6 +447,10 @@ function drawBowmanEnemy(ctx, e) {
 
 const STAGE002_HAND_SURFACES = new WeakMap();
 
+/**
+ * Finds the nearest supporting slope, solid, or one-way surface `{ y, angle }` beneath a
+ * `yeti_hand` ambush entity.
+ */
 function resolveYetiHandSurface(e, scr) {
   const cx = e.x + e.w / 2;
   const bottom = e.y + e.h;
@@ -450,6 +490,10 @@ function resolveYetiHandSurface(e, scr) {
   };
 }
 
+/**
+ * Returns and caches the ground anchor `{ scr, x, y, angle }` for a `yeti_hand` so its base
+ * stays locked to the snow surface while emerging.
+ */
 function stage002HandSurface(e, scr, state) {
   const cx = e.x + e.w / 2;
   let saved = STAGE002_HAND_SURFACES.get(e);
@@ -462,6 +506,9 @@ function stage002HandSurface(e, scr, state) {
   return saved;
 }
 
+/**
+ * Fallback procedural snow-crack drawing used when `yeti_hand` sprite sheets are unavailable.
+ */
 function stage002DrawHandCrack(ctx, width) {
   // Local origin is inside the snow cap, not in the air above its outline.
   ctx.save();
@@ -509,6 +556,10 @@ function stage002DrawHandCrack(ctx, width) {
   ctx.restore();
 }
 
+/**
+ * Renders a `yeti_hand` ambush anchored to the snow surface across its idle crack, emerge,
+ * reach, and strike frames.
+ */
 function drawYetiHandEnemy(ctx, e, scr) {
   const state = e.aiState || "IDLE";
   const idle = state === "IDLE";
@@ -596,6 +647,9 @@ function drawYetiHandEnemy(ctx, e, scr) {
   }
 }
 
+/**
+ * Draws all living `yeti_hand` ambushes during the landscape pass so they sit embedded in the snow.
+ */
 // Hands belong to the landscape pass. This is deliberately called AFTER
 // all terrain and BEFORE ordinary enemies/player, not in the snow overlay.
 function stage002DrawGroundHands(ctx, scr) {
@@ -616,6 +670,10 @@ const YETI_SPRITE_BANK = {
   summon: { src: "Stages/002/monsters/yeti003.jpeg", img: null, frames: null }
 };
 
+/**
+ * Lazily loads the Yeti boss sprite sheets (`walk`, `attack`, `summon`) and slices/keys
+ * their frames once loaded.
+ */
 function initYetiSpriteBank() {
   for (const entry of Object.values(YETI_SPRITE_BANK)) {
     if (!entry.img) {
@@ -632,6 +690,9 @@ function initYetiSpriteBank() {
   }
 }
 
+/**
+ * Groups contiguous truthy runs of length `>= minimum` in `flags` into `[start, end]` index pairs.
+ */
 function stage002InkBands(flags, minimum) {
   const runs = [];
   let start = -1;
@@ -646,6 +707,10 @@ function stage002InkBands(flags, minimum) {
   return runs;
 }
 
+/**
+ * Flood-fills away the light background of a Yeti sprite sheet, feathers edge alpha, and splits
+ * the sheet into cropped individual animation frames.
+ */
 function sliceAndKeyYetiSheet(img) {
   const w = img.naturalWidth, h = img.naturalHeight;
   const work = document.createElement("canvas");
@@ -720,6 +785,10 @@ function sliceAndKeyYetiSheet(img) {
   return frames;
 }
 
+/**
+ * Extracts a tightly cropped Yeti frame canvas from `[x0..x1, y0..y1]` and computes its
+ * horizontal foot-center anchor (`footCenterX`) from the bottom 18% of opaque pixels.
+ */
 function extractCroppedYetiFrame(source, d, sheetW, x0, y0, x1, y1) {
   let left = x1 + 1, right = -1, top = y1 + 1, bottom = -1;
   for (let y = y0; y <= y1; y++) {
@@ -749,6 +818,10 @@ function extractCroppedYetiFrame(source, d, sheetW, x0, y0, x1, y1) {
   return { canvas, w, h, footCenterX: n ? sx / n : w / 2 };
 }
 
+/**
+ * Renders the Snow Peak Abominable Yeti boss using its walk, 6-frame melee, or 4-frame summon
+ * sprites anchored at `footCenterX`, plus its ground shadow and boss health bar.
+ */
 function drawYetiBoss(ctx, e) {
   initYetiSpriteBank();
   const walk = YETI_SPRITE_BANK.walk.frames;
@@ -794,6 +867,9 @@ function drawYetiBoss(ctx, e) {
     e.stunTimer > 0 ? "#fde047" : "#38bdf8", 6);
 }
 
+/**
+ * Renders the Yeti boss or the Start-Screen Hat Alien in standalone Stage 002 rendering mode.
+ */
 function drawStage002BossOrSpecialEnemy(ctx, e) {
   if (e.kind !== "alien") {
     drawYetiBoss(ctx, e);
@@ -812,6 +888,9 @@ function drawStage002BossOrSpecialEnemy(ctx, e) {
   }
 }
 
+/**
+ * Draws pickups for standalone Stage 002 rendering mode.
+ */
 function drawStage002Pickups(ctx, scr) {
   const t = typeof game !== "undefined" ? game.elapsedTime : Date.now() * 0.001;
   const bob = Math.sin(t * 5) * 3;
@@ -851,6 +930,9 @@ function drawStage002Pickups(ctx, scr) {
   }
 }
 
+/**
+ * Draws active enemy arrows for standalone Stage 002 rendering mode.
+ */
 function drawStage002EnemyArrows(ctx) {
   for (const p of game.enemyProjectiles || []) {
     if (typeof drawFallbackEnemyArrow === "function") {
@@ -883,6 +965,9 @@ function drawStage002EnemyArrows(ctx) {
   }
 }
 
+/**
+ * Draws the exit mark, pickups, and non-hand enemies for standalone Stage 002 rendering mode.
+ */
 function drawStage002EnemiesAndPickups(ctx, scr) {
   if (scr.exit && typeof drawSubtleExitMark === "function") {
     drawSubtleExitMark(scr);
@@ -896,6 +981,9 @@ function drawStage002EnemiesAndPickups(ctx, scr) {
   }
 }
 
+/**
+ * Executes the Book 002 background pass: mountain sky, distant snow layer, and bottomless chasm abyss.
+ */
 function stage002BackPass(ctx, scr) {
   const { w, h } = stage002WorldSize(scr);
   drawStage002Background(ctx, scr, w, h);
@@ -903,6 +991,9 @@ function stage002BackPass(ctx, scr) {
   drawBottomlessChasmAbyss(ctx, scr, w, h);
 }
 
+/**
+ * Executes the Book 002 landscape pass: snow terrain followed by ground-embedded Yeti hands.
+ */
 function stage002LandscapePass(ctx, scr) {
   const { w, h } = stage002WorldSize(scr);
   drawStage002Terrain(ctx, scr, w, h);
@@ -910,12 +1001,19 @@ function stage002LandscapePass(ctx, scr) {
 }
 
 // Legacy main.js entry points.
+
+/**
+ * Legacy combined back/landscape/entity render pass for Book 002.
+ */
 function renderStage002WorldBack(ctx, scr) {
   stage002BackPass(ctx, scr);
   stage002LandscapePass(ctx, scr);
   drawStage002EnemiesAndPickups(ctx, scr);
 }
 
+/**
+ * Legacy foreground pass drawing enemy arrows and close-up snowfall for Book 002.
+ */
 function renderStage002WorldFront(ctx, scr) {
   drawStage002EnemyArrows(ctx);
   if (typeof SNOW_SYSTEM !== "undefined") drawSnowParticles(ctx, SNOW_SYSTEM.layer2);
@@ -924,14 +1022,23 @@ function renderStage002WorldFront(ctx, scr) {
 // Registered render.js entry points.
 window.STAGE_RENDERERS = window.STAGE_RENDERERS || {};
 window.STAGE_RENDERERS["002"] = {
+  /**
+   * Always returns `true` so UI overlays and exit markers use dark-background contrast on Snow Peak.
+   */
   isDarkDungeon() {
     return true;
   },
 
+  /**
+   * Renders the Snow Peak sky, distant snow, and chasm abyss.
+   */
   drawBack(scr) {
     stage002BackPass(ctx, scr);
   },
 
+  /**
+   * Renders Snow Peak slopes, platforms, ground-embedded Yeti hands, and the header overlay.
+   */
   drawLandscape(scr) {
     stage002LandscapePass(ctx, scr);
     if (typeof drawNotebookHeaderOverlay === "function") {
@@ -939,14 +1046,24 @@ window.STAGE_RENDERERS["002"] = {
     }
   },
 
+  /**
+   * Renders the foreground blowing snow layer (`SNOW_SYSTEM.layer2`).
+   */
   drawFront(scr) {
     if (typeof SNOW_SYSTEM !== "undefined") drawSnowParticles(ctx, SNOW_SYSTEM.layer2);
   },
 
+  /**
+   * Defers pickup rendering to shared `render.js` handlers.
+   */
   drawPickup(p, bob, isDarkDungeon) {
     return false;
   },
 
+  /**
+   * Draws Book 002 exclusive enemies (`yeti`, `wolf`, `alpha_wolf`, `bowman`) and suppresses
+   * duplicate rendering of `yeti_hand` (already drawn in `drawLandscape`).
+   */
   drawEnemy(e, isDarkDungeon) {
     // Already drawn on top of the snow in stage002LandscapePass.
     // Return true so render.js does not draw a second, floating hand.
@@ -971,6 +1088,9 @@ window.STAGE_RENDERERS["002"] = {
     return false;
   },
 
+  /**
+   * Defers enemy projectile rendering to shared `drawFallbackEnemyArrow`.
+   */
   drawProjectile(proj) {
     return false;
   }
