@@ -89,10 +89,16 @@ const hero = {
   identity: { code: "1", ...FALLBACK_TRAITS_DATA.roster["1"] }
 };
 
+/**
+ * Axis-aligned bounding box (AABB) intersection test returning `true` when rectangles `a` and `b` overlap.
+ */
 function rectsOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
+/**
+ * Emits `count` radial velocity particles at `(x, y)` with randomized angles, speeds, and lifetimes.
+ */
 function spawnParticles(x, y, color, count = 8, speed = 160) {
   for (let i = 0; i < count; i++) {
     const ang = Math.random() * Math.PI * 2;
@@ -109,6 +115,10 @@ function spawnParticles(x, y, color, count = 8, speed = 160) {
   }
 }
 
+/**
+ * Randomly distributes the three distinct treasure chests (`TREASURE_RELIC_DEFS`) across valid
+ * floor, one-way, and slope surfaces inside a `TREASURE` room once per room entry.
+ */
 function scatterTreasureRoomItems(scr) {
   if (!scr || scr._treasureScattered) return;
   const isTreasureVault = game.roomType === "TREASURE" || Boolean(scr.isFinal || scr.exit?.label === "VAULT");
@@ -187,6 +197,10 @@ function scatterTreasureRoomItems(scr) {
   });
 }
 
+/**
+ * Applies damage to the hunter if not currently invulnerable, triggering knockback velocity,
+ * control lock, invulnerability frames, screen shake, and `GAMEOVER` state when HP reaches 0.
+ */
 function damageHero(amount, knockDir, knockScale = 1.0, stunDuration = 0.25) {
   if (hero.invulnTimer > 0 || game.state !== "PLAY") return false;
   hero.hp = Math.max(0, hero.hp - amount);
@@ -207,11 +221,17 @@ function damageHero(amount, knockDir, knockScale = 1.0, stunDuration = 0.25) {
   return true;
 }
 
+/**
+ * Returns the active viewport zoom factor (`1.0` in menus or debug mode, otherwise `game.camZoom`).
+ */
 function getActiveCamZoom() {
   if (game.state !== "PLAY" && game.state !== "VICTORY_WALK") return 1.0;
   return game.debug ? 1.0 : (game.camZoom || 2.0);
 }
 
+/**
+ * Smoothly interpolates `game.camX` and `game.camY` toward the hero's center clamped within world bounds.
+ */
 function updateCamera() {
   const zoom = getActiveCamZoom();
   const viewW = W / zoom;
@@ -222,6 +242,10 @@ function updateCamera() {
   game.camY += (targetY - game.camY) * 0.16;
 }
 
+/**
+ * Checks whether enemy `e` is inside the active camera view and within `NORMAL_PLAYER_VISION_RANGE`,
+ * latching `e.seenByPlayer = true` so off-screen enemies remain dormant until spotted.
+ */
 function hasPlayerSeenEnemy(e) {
   if (!e || !e.alive) return false;
   if (e.seenByPlayer) return true;
@@ -255,6 +279,10 @@ function hasPlayerSeenEnemy(e) {
   return false;
 }
 
+/**
+ * Returns `true` when the hero is standing exclusively on a passable `oneWay` platform
+ * (and not supported by a solid block or slope).
+ */
 function canDropThroughOneWay(scr) {
   if (!hero.grounded || hero.onLadder) return false;
   const footY = hero.y + hero.h;
@@ -277,6 +305,11 @@ function canDropThroughOneWay(scr) {
   );
 }
 
+/**
+ * Advances one simulation step (`DT`) for the hunter: handles room-entry refills, aiming with
+ * tremor jitter, asthma fatigue/stun, ladder climbing, jumping/drop-through, collisions,
+ * room exit transitions, and weapon firing (burst machine gun, bone throw, and Missile Hat cannon).
+ */
 function stepHero(input, scr) {
   const GRAVITY = 1380;
   const WALK_SPEED = hero.stats.walkSpeed;
@@ -518,6 +551,10 @@ function stepHero(input, scr) {
   }
 }
 
+/**
+ * Integrates the hero's X and Y displacement against solid blocks, ladder floor hatches,
+ * sloped snow terrain, and one-way platforms, updating `hero.grounded`.
+ */
 function resolveCollisions(scr, stunned, jumpedThisTick = false) {
   const onActiveLadder = hero.onLadder && hero.activeLadder;
   const wasGrounded = hero.grounded && !jumpedThisTick && !hero.onLadder;
@@ -587,6 +624,10 @@ function resolveCollisions(scr, stunned, jumpedThisTick = false) {
   }
 }
 
+/**
+ * Triggers the Super Cannon explosion at `(m.x, m.y)`, spawning particles and a shockwave
+ * and dealing splash damage either to the hero (if `m.fromEnemy`) or to all enemies in radius.
+ */
 function detonateCannonBall(m, scr) {
   game.shakeTimer = 0.30;
   spawnParticles(m.x, m.y, "#ef4444", 24, 260);
@@ -631,6 +672,10 @@ function detonateCannonBall(m, scr) {
   }
 }
 
+/**
+ * Liang-Barsky ray/segment vs. AABB intersection test returning `{ x, y, t }` at the earliest
+ * entry point along `(x1, y1) -> (x2, y2)`, or `null` if no intersection occurs.
+ */
 function segmentHitsBox(x1, y1, x2, y2, box) {
   const minX = box.x, maxX = box.x + box.w;
   const minY = box.y, maxY = box.y + box.h;
@@ -666,6 +711,10 @@ function segmentHitsBox(x1, y1, x2, y2, box) {
   return { x: x1 + dx * t0, y: y1 + dy * t0, t: t0 };
 }
 
+/**
+ * Computes the 2D line-segment intersection between `(x1, y1) -> (x2, y2)` and slope segment
+ * `sl`, returning `{ x, y, t }` if they intersect within `[0, 1]`, or `null` otherwise.
+ */
 function segmentHitsSlope(x1, y1, x2, y2, sl) {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -684,6 +733,10 @@ function segmentHitsSlope(x1, y1, x2, y2, sl) {
   return null;
 }
 
+/**
+ * Finds the earliest solid block or terrain slope hit along the segment `(x1, y1) -> (x2, y2)`
+ * in `scr`, returning `{ x, y, t }` or `null`.
+ */
 function findSurfaceHit(scr, x1, y1, x2, y2) {
   if (!scr) return null;
   let best = null;
@@ -704,6 +757,10 @@ function findSurfaceHit(scr, x1, y1, x2, y2) {
   return best;
 }
 
+/**
+ * Updates item pickups (chicken, Missile Hat, crown, treasure relics) and steps all active
+ * player bullets, thrown bones, enemy projectiles, and bouncing timed cannonballs.
+ */
 function stepProjectilesAndPickups(scr) {
   scatterTreasureRoomItems(scr);
   const snowMode = typeof isSnowStageActive === "function" && isSnowStageActive(scr);
@@ -968,6 +1025,10 @@ function stepProjectilesAndPickups(scr) {
   }
 }
 
+/**
+ * Transitions a `giant` axeman into an alerted pursuit state facing the hero and refreshes
+ * its aggro timer.
+ */
 function alertGiantAxeman(enemy) {
   if (!enemy || enemy.kind !== "giant") return;
   const heroCenterX = hero.x + hero.w * 0.5;
@@ -987,6 +1048,10 @@ function alertGiantAxeman(enemy) {
   }
 }
 
+/**
+ * Checks whether enemy `g` has unobstructed horizontal line-of-sight to the hero on the same
+ * tier, accounting for facing cone, close rear proximity (`<= 110` px), and vertical walls.
+ */
 function hasGiantLineOfSight(scr, g) {
   const gx = g.x + g.w * 0.5;
   const hx = hero.x + hero.w * 0.5;
@@ -1013,6 +1078,10 @@ function hasGiantLineOfSight(scr, g) {
   return true;
 }
 
+/**
+ * Finds the highest supporting surface Y coordinate (slope, solid block, or one-way platform)
+ * under `(footX, footY)` within `tolerance` pixels, or returns `null` if over a gap.
+ */
 function getSupportingFloorYAt(scr, footX, footY, tolerance = 28) {
   let bestY = null;
 
@@ -1043,6 +1112,10 @@ function getSupportingFloorYAt(scr, footX, footY, tolerance = 28) {
   return bestY;
 }
 
+/**
+ * Aligns enemy `e` vertically to the supporting surface beneath its center foot, or marks it
+ * as `fallingIntoChasm` on Snow Peak stages when no ground exists below.
+ */
 function snapEnemyToGround(scr, e) {
   if (e.fallingIntoChasm) return;
   const footX = e.x + e.w * 0.5;
@@ -1060,6 +1133,10 @@ function snapEnemyToGround(scr, e) {
   }
 }
 
+/**
+ * Applies `dmg` to `enemy`, handles death rewards (score, Hat drop on Alien kill, boss clear
+ * flag), triggers the one-time `< 30%` HP stun lock, and dispatches stage-specific hit hooks.
+ */
 function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
   if (!enemy || !enemy.alive) return;
   if (enemy.kind === "yeti_hand" && (enemy.aiState || "IDLE") === "IDLE") return;
@@ -1135,6 +1212,11 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
   }
 }
 
+/**
+ * Steps AI, physics, knockback, stun states, and attacks for all active enemies in `scr`,
+ * delegating stage-exclusive enemies to `stepStage001Enemy` / `stepStage002Enemy` and
+ * updating shared Start-Screen Alien and Giant/Boss behavior.
+ */
 function stepEnemies(scr) {
   if (game.roomType === "START" && game.transitions === 0 && !hero.hasMissileHat && !scr._alienSpawned) {
     if (typeof ensureStartScreenAlien === "function") ensureStartScreenAlien(scr);
@@ -1474,6 +1556,9 @@ function stepEnemies(scr) {
   }
 }
 
+/**
+ * Advances active visual particles, expanding cannon shockwaves, and Book 002 falling snow.
+ */
 function stepParticles() {
   for (let i = game.particles.length - 1; i >= 0; i--) {
     const p = game.particles[i];
