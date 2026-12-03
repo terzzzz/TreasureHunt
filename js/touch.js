@@ -17,10 +17,17 @@ const TOUCH_ACTION_FLAGS = {
   JUMP: "jumpHeld", FIRE: "gunHeld", BONE: "boneHeld", HAT: "hatHeld"
 };
 
+/**
+ * Clears all active touch pointers tracked in `touchUI.activeTouches`.
+ */
 function clearGameTouches() {
   touchUI.activeTouches.clear();
 }
 
+/**
+ * Computes and stores the logical canvas coordinates and hit radii for the on-screen
+ * virtual D-pad and action buttons (`FIRE`, `JUMP`, `BONE`, `HAT`).
+ */
 function buildTouchLayout() {
   const cx = 108;
   const cy = H - 112;
@@ -40,22 +47,38 @@ function buildTouchLayout() {
   ];
 }
 
+/**
+ * Returns the virtual touch button whose circular hit zone (expanded by 12 px padding)
+ * contains logical canvas coordinates `(x, y)`, or `null` if none match.
+ */
 function findTouchButtonAt(x, y) {
   return touchUI.buttons.find(b => Math.hypot(x - b.cx, y - b.cy) <= b.r + 12) || null;
 }
 
+/**
+ * Resolves the active button ID for a tracked touch `t`, allowing a thumb on the D-pad
+ * to slide smoothly between directional buttons without lifting.
+ */
 function currentTouchButtonId(t) {
   if (t.role !== "DPAD") return t.btnId;
   // Let a thumb slide from one D-pad direction to another.
   return findTouchButtonAt(t.x, t.y)?.id || t.btnId;
 }
 
+/**
+ * Projects a world-space aim target `(worldX, worldY)` into camera-zoomed screen coordinates
+ * and updates `mouse.screenX` and `mouse.screenY`.
+ */
 function setTouchWorldAim(worldX, worldY) {
   const zoom = getActiveCamZoom();
   mouse.screenX = (worldX - game.camX) * zoom;
   mouse.screenY = (worldY - game.camY) * zoom;
 }
 
+/**
+ * Aims the hunter's weapon at the nearest living enemy within 520 px,
+ * or defaults straight ahead along `hero.facing` if no enemies are within range.
+ */
 function aimAtNearestEnemyOrForward() {
   const hx = hero.x + hero.w * 0.5;
   const hy = hero.y + hero.h * 0.45;
@@ -80,6 +103,10 @@ function aimAtNearestEnemyOrForward() {
   setTouchWorldAim(aimX, aimY);
 }
 
+/**
+ * Updates the aim vector from a finger holding the `FIRE` button: auto-aims at the nearest
+ * enemy when tapped near the button center (<= 12 px), or aims directionally when dragged.
+ */
 function aimFromTouchFireButton(t) {
   const btn = touchUI.buttons.find(b => b.id === "FIRE");
   if (!btn) return;
@@ -98,6 +125,10 @@ function aimFromTouchFireButton(t) {
 
 // Called ONLY by input.js, before trait delay and press detection.
 // Only turn flags ON here: a released touch must not cancel a held key.
+/**
+ * Merges active touch-screen inputs (`AIM_FIRE`, `DPAD`, and `ACTION` buttons) into the
+ * raw held-input object `raw` prior to trait delay buffering and press detection.
+ */
 function mergeTouchHeldInput(raw) {
   if (!touchUI.enabled || game.state !== "PLAY") return;
 
@@ -117,6 +148,10 @@ function mergeTouchHeldInput(raw) {
   }
 }
 
+/**
+ * Renders the translucent virtual D-pad ring and context-sensitive action buttons
+ * (`GUN`, `JUMP`, plus `BONE` and `HAT` when inventory/equipment is available) during `PLAY`.
+ */
 function drawTouchControls() {
   if (!touchUI.enabled || game.state !== "PLAY") return;
   if (!touchUI.buttons.length) buildTouchLayout();
@@ -161,6 +196,10 @@ function drawTouchControls() {
   ctx.restore();
 }
 
+/**
+ * Dispatches a touch tap `pt` during `BOOK_SELECT` or `SELECT` to registered UI hit boxes
+ * or the respective screen click handlers (`handleBookClick` / `handleSelectClick`).
+ */
 function handleMenuTouchTap(pt) {
   if (activateInputBox(setup.bookSelectBoxes, pt)) return true;
   if (activateInputBox(setup.uiBoxes, pt)) return true;
@@ -172,6 +211,10 @@ function handleMenuTouchTap(pt) {
   return typeof handleSelectClick === "function" && Boolean(handleSelectClick(pt.x, pt.y));
 }
 
+/**
+ * Attaches multi-touch (`touchstart`, `touchmove`, `touchend`, `touchcancel`) and
+ * `orientationchange` listeners to the canvas once to drive menus, swipes, and virtual controls.
+ */
 function initTouchListeners() {
   if (touchUI.listening) return;
   touchUI.listening = true;
@@ -224,6 +267,10 @@ function initTouchListeners() {
     }
   }, { passive: false });
 
+  /**
+   * Finalizes ended or cancelled touches, triggers horizontal carousel swipes on `BOOK_SELECT`
+   * when `allowSwipe` is true, and removes released fingers from `touchUI.activeTouches`.
+   */
   function finishTouches(e, allowSwipe) {
     e.preventDefault();
     for (const finger of e.changedTouches) {
