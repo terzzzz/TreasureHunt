@@ -1,11 +1,11 @@
-// js/main.js //
+// js/main.js // Updated: 2026-12-03 (4:3 Portrait Viewport)
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
 let _introTransitionDone = false;
 
 // ============================================================================
-// PORTRAIT CAMERA & VIEWPORT CONTROLLER (Changes visible FOV only; rooms unchanged)
+// PORTRAIT CAMERA & VIEWPORT CONTROLLER (4:3 playable FOV; rooms unchanged)
 // ============================================================================
 
 const PORTRAIT_VIEW = {
@@ -21,22 +21,27 @@ const PORTRAIT_VIEW = {
 };
 
 /**
- * Syncs canvas dimensions and viewport metrics between Landscape (984x621) and
- * Portrait (560x820..1020, upper 621px gameplay + lower touch control deck).
+ * Syncs canvas buffer dimensions and explicit CSS pixel size between Landscape (984x621)
+ * and Portrait (4:3 playable viewport at 828x621 + lower notebook touch control deck).
  */
 function syncViewportMode() {
-  const isPortrait = window.innerHeight > window.innerWidth;
+  const vv = window.visualViewport;
+  const vpW = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
+  const vpH = Math.max(1, Math.round(vv ? vv.height : window.innerHeight));
+  const isPortrait = vpH > vpW;
   PORTRAIT_VIEW.isPortrait = isPortrait;
 
   if (isPortrait) {
-    const cw = 560;
-    const screenRatio = window.innerHeight / Math.max(1, window.innerWidth);
-    const ch = Math.max(820, Math.min(1020, Math.round(cw * screenRatio)));
+    // 4:3 playable stage keeping full 621px room height (621 * 4 / 3 = 828)
+    const playW = Math.round(H * 4 / 3);
+    const cw = playW;
+    const screenRatio = vpH / vpW;
+    const ch = Math.max(940, Math.min(1160, Math.round(cw * screenRatio)));
 
     PORTRAIT_VIEW.canvasW = cw;
     PORTRAIT_VIEW.canvasH = ch;
-    PORTRAIT_VIEW.playW = cw;
-    PORTRAIT_VIEW.playH = H; // Keep full 621px room height visible
+    PORTRAIT_VIEW.playW = playW;
+    PORTRAIT_VIEW.playH = H;
 
     PORTRAIT_VIEW.menuScale = cw / W;
     PORTRAIT_VIEW.menuOffsetX = 0;
@@ -57,8 +62,18 @@ function syncViewportMode() {
   if (canvas.width !== PORTRAIT_VIEW.canvasW || canvas.height !== PORTRAIT_VIEW.canvasH) {
     canvas.width = PORTRAIT_VIEW.canvasW;
     canvas.height = PORTRAIT_VIEW.canvasH;
-    canvas.style.aspectRatio = `${PORTRAIT_VIEW.canvasW} / ${PORTRAIT_VIEW.canvasH}`;
   }
+
+  // Fit canvas to the browser viewport with an exact 1:1 pixel ratio (prevents Safari squashing)
+  const fitScale = Math.min(vpW / PORTRAIT_VIEW.canvasW, vpH / PORTRAIT_VIEW.canvasH);
+  const cssW = Math.floor(PORTRAIT_VIEW.canvasW * fitScale);
+  const cssH = Math.floor(PORTRAIT_VIEW.canvasH * fitScale);
+
+  canvas.style.setProperty("width", `${cssW}px`, "important");
+  canvas.style.setProperty("height", `${cssH}px`, "important");
+  canvas.style.setProperty("max-width", "none", "important");
+  canvas.style.setProperty("max-height", "none", "important");
+  canvas.style.setProperty("aspect-ratio", "auto", "important");
 }
 
 /**
@@ -66,7 +81,7 @@ function syncViewportMode() {
  */
 function getEffectiveCameraMetrics() {
   const traitZoom = typeof getActiveCamZoom === "function" ? getActiveCamZoom() : 1;
-  const baseScale = PORTRAIT_VIEW.playH / H; // 1.0 in both modes (full room height visible)
+  const baseScale = PORTRAIT_VIEW.playH / H;
   const totalZoom = baseScale * traitZoom;
   const viewW = PORTRAIT_VIEW.playW / totalZoom;
   const viewH = PORTRAIT_VIEW.playH / totalZoom;
@@ -646,7 +661,7 @@ function renderFrame() {
   const snowStage = typeof isSnowStageActive === "function" && isSnowStageActive(scr);
 
   ctx.save();
-  // Clip playable world to the upper portrait stage (above the touch control deck)
+  // Clip playable world to the upper 4:3 portrait stage (above the touch control deck)
   ctx.beginPath();
   ctx.rect(0, 0, PORTRAIT_VIEW.playW, PORTRAIT_VIEW.playH);
   ctx.clip();
@@ -684,7 +699,7 @@ function renderFrame() {
     ctx.fillRect(0, 0, PORTRAIT_VIEW.canvasW, PORTRAIT_VIEW.canvasH);
   }
 
-  // Fit 984px-wide HUD cleanly across portrait width
+  // Fit 984px-wide HUD cleanly across the 828px portrait width
   ctx.save();
   if (PORTRAIT_VIEW.hudScale !== 1) {
     ctx.scale(PORTRAIT_VIEW.hudScale, PORTRAIT_VIEW.hudScale);
