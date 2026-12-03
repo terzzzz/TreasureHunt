@@ -28,24 +28,71 @@ function inputModalIsOpen() {
 }
 
 /**
- * Converts browser viewport coordinates `(clientX, clientY)` into logical canvas coordinates
- * (`0..W`, `0..H`), accounting for CSS scaling and letterboxing.
+ * Returns the active playable viewport dimensions (`playW`, `playH`), accounting for
+ * portrait mode where the bottom deck is reserved for touch controls.
+ */
+function getPlayableViewportBounds() {
+  if (typeof PORTRAIT_VIEW !== "undefined") {
+    return {
+      w: PORTRAIT_VIEW.playW || W,
+      h: PORTRAIT_VIEW.playH || H
+    };
+  }
+  return { w: W, h: H };
+}
+
+/**
+ * Converts browser viewport coordinates `(clientX, clientY)` into active canvas buffer
+ * coordinates (`0..canvas.width`, `0..canvas.height`), accounting for CSS scaling.
  */
 function clientToCanvasCoords(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
+  const cw = (typeof canvas !== "undefined" && canvas.width) ? canvas.width : W;
+  const ch = (typeof canvas !== "undefined" && canvas.height) ? canvas.height : H;
   return {
-    x: (clientX - rect.left) * W / (rect.width || 1),
-    y: (clientY - rect.top) * H / (rect.height || 1)
+    x: (clientX - rect.left) * cw / (rect.width || 1),
+    y: (clientY - rect.top) * ch / (rect.height || 1)
   };
 }
 
 /**
+ * Converts active canvas coordinates into logical `984x621` menu coordinates for
+ * `BOOK_SELECT` and `SELECT` screens when scaled in portrait mode.
+ */
+function canvasToMenuCoords(pt) {
+  if (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait) {
+    const scale = PORTRAIT_VIEW.menuScale || 1;
+    return {
+      x: (pt.x - (PORTRAIT_VIEW.menuOffsetX || 0)) / scale,
+      y: (pt.y - (PORTRAIT_VIEW.menuOffsetY || 0)) / scale
+    };
+  }
+  return pt;
+}
+
+/**
+ * Converts active canvas coordinates into logical `984x621` HUD coordinates when
+ * `drawHUD()` is scaled across the portrait width.
+ */
+function canvasToHudCoords(pt) {
+  if (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait) {
+    const scale = PORTRAIT_VIEW.hudScale || 1;
+    return {
+      x: pt.x / scale,
+      y: pt.y / scale
+    };
+  }
+  return pt;
+}
+
+/**
  * Updates the tracked screen-space aim position (`mouse.screenX`, `mouse.screenY`),
- * clamped within the logical canvas bounds.
+ * clamped within the active playable viewport bounds.
  */
 function setMouseAimFromPoint(pt) {
-  mouse.screenX = Math.max(0, Math.min(W, pt.x));
-  mouse.screenY = Math.max(0, Math.min(H, pt.y));
+  const bounds = getPlayableViewportBounds();
+  mouse.screenX = Math.max(0, Math.min(bounds.w, pt.x));
+  mouse.screenY = Math.max(0, Math.min(bounds.h, pt.y));
 }
 
 /**
@@ -115,7 +162,7 @@ window.addEventListener("mousedown", e => {
 
   const pt = clientToCanvasCoords(e.clientX, e.clientY);
   if (game.state === "BOOK_SELECT" || game.state === "SELECT") {
-    activateInputBox(setup.uiBoxes, pt);
+    activateInputBox(setup.uiBoxes, canvasToMenuCoords(pt));
     return;
   }
 
