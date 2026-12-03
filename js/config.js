@@ -107,12 +107,20 @@ const setup = {
   uiBoxes: []
 };
 
+/**
+ * Returns the number of character traits required for the current `setup.difficulty`
+ * (`1` for NORMAL, `3` for HARD, `5` for ULTIMATE).
+ */
 function requiredTraitCount() {
   if (setup.difficulty === "ULTIMATE") return 5;
   if (setup.difficulty === "HARD") return 3;
   return 1;
 }
 
+/**
+ * Resolves the hunter's roster identity (`code`, `enName`, `zhName`, `anchors`) from an array
+ * of selected `traitIds`, or builds a partial in-progress label while picking traits.
+ */
 function buildHunterIdentity(traitIds) {
   if (!traitIds || traitIds.length === 0) {
     return { code: "---", enName: "---", zhName: "---", anchors: "" };
@@ -138,6 +146,10 @@ function buildHunterIdentity(traitIds) {
   };
 }
 
+/**
+ * Computes the hunter's effective movement, combat, sensory, and fatigue stats by applying
+ * the selected `traitIds` modifiers onto `traitsConfig.baseHunter`.
+ */
 function computeHunterStats(traitIds) {
   const base = traitsConfig.baseHunter || FALLBACK_TRAITS_DATA.baseHunter;
   const active = {
@@ -178,6 +190,10 @@ function computeHunterStats(traitIds) {
   };
 }
 
+/**
+ * Sets `setup.difficulty` (`"NORMAL"`, `"HARD"`, or `"ULTIMATE"`) and trims or fills
+ * `setup.selected` to match the required trait count for that mode.
+ */
 function setDifficulty(diff) {
   setup.difficulty = diff;
   if (diff === "NORMAL") {
@@ -189,6 +205,10 @@ function setDifficulty(diff) {
   }
 }
 
+/**
+ * Toggles `traitId` in `setup.selected` (no-op in `"ULTIMATE"` mode), evicting the oldest
+ * selection if adding the trait would exceed `requiredTraitCount()`.
+ */
 function toggleTraitSelection(traitId) {
   if (setup.difficulty === "ULTIMATE") return;
   const maxPicks = requiredTraitCount();
@@ -302,6 +322,10 @@ const stageManager = {
   bgmAudio: null
 };
 
+/**
+ * Fetches `./char/traits.json` and merges any external base stats, trait definitions,
+ * roster entries, and trait display order into `traitsConfig` and `TRAIT_ORDER`.
+ */
 async function initTraitsJson() {
   try {
     const res = await fetch("./char/traits.json", { cache: "no-store" });
