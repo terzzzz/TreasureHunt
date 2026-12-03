@@ -5,6 +5,9 @@
 const BLADE_POST_HIT_IDLE_SEC = 4.0;
 const KNIFER_POST_HIT_IDLE_SEC = 4.0;
 
+/**
+ * Alerts a Book 001 `blade` or `knifer` enemy upon taking damage and turns it toward the hero.
+ */
 function onStage001EnemyDamaged(enemy) {
   if (!enemy) return;
   if (enemy.kind === "blade" || enemy.kind === "knifer") {
@@ -15,6 +18,10 @@ function onStage001EnemyDamaged(enemy) {
   }
 }
 
+/**
+ * Steps Book 001 (Ink Ruins) exclusive enemies (`blade` swordsmen and `knifer` dash-stabbers),
+ * returning `true` if `e` was handled by this stage module.
+ */
 function stepStage001Enemy(e, scr, atkMult, playerSawEnemy) {
   if (e.kind === "blade") {
     if (e.slashCooldown > 0) e.slashCooldown = Math.max(0, e.slashCooldown - DT);
