@@ -9,6 +9,10 @@ const SFX_MASTER_GAIN = 3.6;
 // Paths and image loading
 // -----------------------------------------------------------------------------
 
+/**
+ * Initializes the internal asset I/O and path-resolution module (`UBAssetIO`),
+ * pairing registered books with `UBStagePaths` and providing fallback image loaders.
+ */
 const UBAssetIO = (() => {
   const paths = globalThis.UBStagePaths;
   if (!paths || typeof paths.forBook !== "function") {
@@ -47,10 +51,18 @@ if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "funct
   const jpgFirst = Object.freeze([".jpg", ".jpeg", ".png"]);
   const pngFirst = Object.freeze([".png", ".jpg", ".jpeg"]);
 
+  /**
+   * Expands a filename `stem` across an ordered list of file `extensions`
+   * using the supplied `resolveName` path resolver.
+   */
   function variants(resolveName, stem, extensions) {
     return extensions.map(ext => resolveName(stem + ext));
   }
 
+  /**
+   * Normalizes a stage folder string and resolves it to an absolute directory URL
+   * ending with `/` relative to the project `root`.
+   */
   function folderURL(folder) {
     const s = String(folder || folder001)
       .trim()
@@ -61,6 +73,10 @@ if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "funct
 
   // Try each candidate once, in order. An absolute resolver URL passes through
   // unchanged. A sheet processor can reject an unusable image by returning false.
+  /**
+   * Sequentially attempts to load `img` from deduplicated candidate URLs in `sources`,
+   * invoking `accept(img)` on load and `exhausted()` if all candidates fail or are rejected.
+   */
   function start(img, sources, accept, exhausted) {
     const list = Array.isArray(sources) ? sources : [sources];
     const urls = [...new Set(
@@ -71,6 +87,9 @@ if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "funct
     let index = 0;
     let lastError = null;
 
+    /**
+     * Advances `img.src` to the next candidate URL, or triggers `exhausted()` if none remain.
+     */
     function next() {
       if (index < urls.length) {
         img.src = urls[index++];
@@ -95,6 +114,10 @@ if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "funct
     next();
   }
 
+  /**
+   * Creates an `HTMLImageElement` with a `.loaded` boolean flag and loads the first
+   * valid URL from `sources`.
+   */
   function image(sources) {
     const img = new Image();
     img.loaded = false;
@@ -108,6 +131,10 @@ if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "funct
 
   // Preserve the original entry shapes:
   //   { img, canvas, loaded }, { img, frames, loaded }, { img, items, loaded }.
+  /**
+   * Loads an image from `sources`, transforms it via `prepare(img)`, and stores the
+   * processed result under `entry[field]` with `entry.loaded = true`.
+   */
   function processed(sources, field, initialValue, prepare, extras) {
     const entry = {
       img: new Image(),
@@ -127,6 +154,10 @@ if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "funct
     return entry;
   }
 
+  /**
+   * Returns a frozen object whose properties lazily instantiate and cache `Image`
+   * elements from `urls` only when first accessed.
+   */
   function lazyImages(urls) {
     const group = {};
     for (const [key, url] of Object.entries(urls)) {
@@ -145,12 +176,20 @@ if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "funct
   // A JSON screen may use "bg001", "bg001.png", "bg/bg001.png",
   // "Stages/001/bg/bg001.png", or an already-resolved background URL.
   // Never pass a folder or a whole URL to book.bg(), which takes a filename.
+  /**
+   * Creates a screen background resolver for a specific `book` and preloaded `templates` map,
+   * caching loaded background `Image` instances by resolved URL.
+   */
   function roomBackgroundReader(book, templates) {
     const bgDir = new URL(".", book.bg("bg001.jpg")).href;
     const cache = new Map();
     const hasTemplate = key =>
       Object.prototype.hasOwnProperty.call(templates, key);
 
+    /**
+     * Parses a background reference string (template key, filename, relative path, or URL)
+     * and returns its matching template or cached `Image` object.
+     */
     function read(value, requireScopedPath = false) {
       if (typeof value !== "string" || !value.trim()) return null;
 
@@ -212,7 +251,14 @@ if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "funct
 // Shared pixel operations
 // -----------------------------------------------------------------------------
 
+/**
+ * Provides offscreen canvas creation, flood-fill background removal, bounding-box
+ * trimming, and sprite-sheet slicing utilities (`UBAssetPixels`).
+ */
 const UBAssetPixels = (() => {
+  /**
+   * Creates and returns an offscreen `<canvas>` element of size `w` x `h`.
+   */
   function canvas(w, h) {
     const c = document.createElement("canvas");
     c.width = w;
@@ -220,6 +266,10 @@ const UBAssetPixels = (() => {
     return c;
   }
 
+  /**
+   * Copies a rectangular region `(x, y, w, h)` from `img` onto an offscreen canvas
+   * configured for frequent `getImageData` pixel reads.
+   */
   function source(img, x = 0, y = 0, w = img.naturalWidth, h = img.naturalHeight) {
     const c = canvas(w, h);
     const ctx = c.getContext("2d", { willReadFrequently: true });
@@ -227,16 +277,27 @@ const UBAssetPixels = (() => {
     return { c, ctx, w, h };
   }
 
+  /**
+   * Copies region `(x, y, w, h)` from `src` onto a new canvas of height `outputH`
+   * positioned at vertical offset `destY`.
+   */
   function copy(src, x, y, w, h, outputH = h, destY = 0) {
     const c = canvas(w, outputH);
     c.getContext("2d").drawImage(src, x, y, w, h, 0, destY, w, h);
     return c;
   }
 
+  /**
+   * Returns `true` if the RGB channels at byte offset `p` in pixel array `d` all exceed `threshold`.
+   */
   function white(d, p, threshold) {
     return d[p] > threshold && d[p + 1] > threshold && d[p + 2] > threshold;
   }
 
+  /**
+   * Builds a pixel predicate matching background pixels within Euclidean RGB `distance`
+   * of the top-left corner pixel `(0, 0)` or brighter than `whiteAt`.
+   */
   function cornerKey(d, distance, whiteAt) {
     const r = d[0], g = d[1], b = d[2];
     const limit = distance * distance;
@@ -248,12 +309,19 @@ const UBAssetPixels = (() => {
 
   // Four-connected fill. The snow-path loader deliberately seeds only the
   // top and bottom edges; all other callers also seed the sides.
+  /**
+   * Performs a 4-connected BFS flood-fill starting from the image perimeter, setting
+   * matched background pixels' alpha to `0` and returning a `Uint8Array` mask of cleared pixels.
+   */
   function flood(d, w, h, isBackground, seedSides = true) {
     const count = w * h;
     const seen = new Uint8Array(count);
     const queue = new Int32Array(count);
     let head = 0, tail = 0;
 
+    /**
+     * Marks pixel index `i` as visited and enqueues it if transparent or matched by `isBackground`.
+     */
     function add(i) {
       if (seen[i]) return;
       const p = i * 4;
@@ -285,6 +353,10 @@ const UBAssetPixels = (() => {
     return seen;
   }
 
+  /**
+   * Computes the tight bounding box `{ l, r, t, b }` of pixels with alpha `> alpha`
+   * within columns `left..right`, or returns `null` if no opaque pixels exist.
+   */
   function bounds(d, w, h, alpha = 0, left = 0, right = w - 1) {
     let l = right + 1, r = left - 1, t = h, b = -1;
     for (let y = 0; y < h; y++) {
@@ -300,6 +372,10 @@ const UBAssetPixels = (() => {
     return b < t ? null : { l, r, t, b };
   }
 
+  /**
+   * Crops source surface `s` tightly to its non-transparent pixel bounds (or vertically
+   * only when `verticalOnly` is true).
+   */
   function trimmed(s, d, verticalOnly = false) {
     const box = bounds(d, s.w, s.h);
     if (!box || box.b <= box.t) return s.c;
@@ -311,6 +387,10 @@ const UBAssetPixels = (() => {
     return copy(s.c, box.l, box.t, box.r - box.l + 1, box.b - box.t + 1);
   }
 
+  /**
+   * Loads an image from `sources`, flood-fills its background using `makeKey(data)`,
+   * trims transparent margins, and returns a processed sprite entry.
+   */
   function floodSprite(sources, makeKey, verticalOnly = false, extras) {
     return UBAssetIO.processed(sources, "canvas", null, img => {
       const s = source(img);
@@ -325,6 +405,10 @@ const UBAssetPixels = (() => {
     }, extras);
   }
 
+  /**
+   * Scans image columns and returns contiguous `[startX, endX]` intervals containing
+   * at least one pixel with alpha `> alpha`.
+   */
   function columnRuns(d, w, h, alpha) {
     const runs = [];
     let start = -1;
@@ -345,6 +429,10 @@ const UBAssetPixels = (() => {
     return runs;
   }
 
+  /**
+   * Splits width `w` into `count` equal-width `[startX, endX]` column intervals
+   * as a fallback when automatic sprite segmentation fails.
+   */
   function equalRanges(w, count) {
     const step = Math.floor(w / count);
     return Array.from({ length: count }, (_, i) => [
@@ -355,6 +443,10 @@ const UBAssetPixels = (() => {
 
   // Bowman and wolf sheets share the same eight-connected component search.
   // Keep their different thresholds, minimum blob sizes, and row tolerances.
+  /**
+   * Extracts individual animation frames from multi-row enemy sprite sheets (Bowman or Wolf)
+   * via 8-connected component labeling, vertical row clustering, and white-background keying.
+   */
   function mobSheet(sources, wolf, hasRoar = false) {
     return UBAssetIO.processed(sources, "frames", null, img => {
       const s = source(img);
@@ -424,6 +516,9 @@ const UBAssetPixels = (() => {
       }
       for (const row of rows) row.items.sort((a, b) => a.x - b.x);
 
+      /**
+       * Copies a detected `blob` region onto its own canvas with soft-edge white alpha keying.
+       */
       function slice(blob) {
         if (!blob) return null;
         const sub = ctx.getImageData(blob.x, blob.y, blob.w, blob.h);
@@ -475,6 +570,10 @@ const UBAssetPixels = (() => {
 // Public sprite loaders — names and return types retained
 // -----------------------------------------------------------------------------
 
+/**
+ * Loads a character layer sprite, optionally erasing the baked-in handgun region and
+ * flood-filling the background with anti-aliased edge feathering without trimming dimensions.
+ */
 function loadKeyedSprite(src, keyBg = true, eraseOriginalGun = false) {
   const P = UBAssetPixels;
   return UBAssetIO.processed(src, "canvas", null, img => {
@@ -517,11 +616,19 @@ function loadKeyedSprite(src, keyBg = true, eraseOriginalGun = false) {
   });
 }
 
+/**
+ * Loads a sprite using `primarySrc` (with `fallbackSrc` backup), removing its outer
+ * background via perimeter flood-fill and trimming transparent borders.
+ */
 function loadSpriteFloodFill(primarySrc, fallbackSrc) {
   const P = UBAssetPixels;
   return P.floodSprite([primarySrc, fallbackSrc], d => P.cornerKey(d, 28, 235));
 }
 
+/**
+ * Loads a stage-book cover illustration, keying out neutral white outer margins while
+ * preserving light interior highlights and storing `fallbackTheme`.
+ */
 function loadBookCoverSprite(sources, fallbackTheme = "pink") {
   const P = UBAssetPixels;
   return P.floodSprite(
@@ -532,11 +639,19 @@ function loadBookCoverSprite(sources, fallbackTheme = "pink") {
   );
 }
 
+/**
+ * Loads the full-width Snow Peak ground strip (`path`), flood-filling white space from
+ * the top and bottom edges only and trimming vertical padding.
+ */
 function loadSnowPathSprite(sources) {
   const P = UBAssetPixels;
   return P.floodSprite(sources, d => p => P.white(d, p, 236), true);
 }
 
+/**
+ * Extracts and trims the upper-right elevated snow platform graphic (`path2`) from its
+ * composite source sheet with white-background transparency keying.
+ */
 function loadSnowPath2Sprite(sources) {
   const P = UBAssetPixels;
   return UBAssetIO.processed(sources, "canvas", null, img => {
@@ -560,14 +675,25 @@ function loadSnowPath2Sprite(sources) {
   });
 }
 
+/**
+ * Loads and slices the Snow Crossbowman sprite sheet into `{ idle, draw1, draw2, aim, fire, arrow, stun }`.
+ */
 function loadBowmanSpriteSheet(sources) {
   return UBAssetPixels.mobSheet(sources, false);
 }
 
+/**
+ * Loads and slices a Frost Wolf or Silver Alpha Wolf sprite sheet into
+ * `{ idle, roar, walk1, walk2, jump1, jump2 }`.
+ */
 function loadWolfSpriteSheet(sources, hasRoar = false) {
   return UBAssetPixels.mobSheet(sources, true, hasRoar);
 }
 
+/**
+ * Loads the 5-frame Yeti Hand ambush sprite strip, keys white pixels, darkens the first
+ * frame's snow-crack telegraph, and bottom-aligns all frames to `{ idle, emerge1, emerge2, reach, strike }`.
+ */
 function loadYetiHandSpriteSheet(sources) {
   const P = UBAssetPixels;
   return UBAssetIO.processed(sources, "frames", null, img => {
@@ -639,6 +765,10 @@ function loadYetiHandSpriteSheet(sources) {
   });
 }
 
+/**
+ * Loads a 3-item treasure strip, flood-fills its background, and slices the individual
+ * treasure relics into an `items` array of cropped canvases.
+ */
 function loadTreasureSheetSprite(sources) {
   const P = UBAssetPixels;
   return UBAssetIO.processed(sources, "items", [], img => {
@@ -674,10 +804,17 @@ function loadTreasureSheetSprite(sources) {
   });
 }
 
+/**
+ * Loads a single raw `Image` from `src` without pixel processing.
+ */
 function loadOptionalImage(src) {
   return UBAssetIO.image(src);
 }
 
+/**
+ * Loads a ground enemy or item sprite, crops the bottom floor strip at vertical `ratio`,
+ * removes matching background pixels with soft edge feathering, and trims tight bounds.
+ */
 function loadGroundEnemySprite(sources, fallbackOrRatio = 0.785, maybeRatio = 0.785) {
   const P = UBAssetPixels;
   const list = Array.isArray(sources) ? sources : [sources, fallbackOrRatio];
@@ -725,6 +862,9 @@ function loadGroundEnemySprite(sources, fallbackOrRatio = 0.785, maybeRatio = 0.
   });
 }
 
+/**
+ * Loads an image by trying `basePathNoExt` with each extension in `exts` in order.
+ */
 function loadImageWithExtFallback(
   basePathNoExt,
   exts = UBAssetIO.jpgFirst,
@@ -754,6 +894,10 @@ const TRAIT_BODY_ZONES = {
   prosthesis: [0.160, 0.64, 0.720, 0.36]
 };
 
+/**
+ * Builds the `EXTRA_SPRITES` registry containing shared monster/pickup sprites,
+ * book-specific runtime sprites, and unloaded placeholder entries for optional mobs.
+ */
 const EXTRA_SPRITES = (() => {
   const { monsters: m, pickups: item } = globalThis.UBStagePaths.common;
   const emptyImage = () => UBAssetIO.image([]);
@@ -787,6 +931,10 @@ const EXTRA_SPRITES = (() => {
   return sprites;
 })();
 
+/**
+ * Preloads a dictionary of background images keyed by template ID (e.g., `"bg001"`)
+ * for a given `book`, or empty placeholder `Image` objects if the book is absent.
+ */
 function ubBookBackgrounds(book, absentKeys = []) {
   const keys = book ? book.definition.backgroundKeys : absentKeys;
   return Object.fromEntries(keys.map(key => [
@@ -819,6 +967,10 @@ const STAGE_002_PATH_SPRITE = loadSnowPathSprite(
 // Keep the existing STAGE_BOOKS array contract for menu/render code.
 // The registry supplies membership and order. These entries supply only
 // the display fields confirmed in this file.
+/**
+ * Builds the `STAGE_BOOKS` metadata and cover-art array consumed by the book-selection
+ * menu, filtering out any book definition without a playable runtime.
+ */
 const STAGE_BOOKS = (() => {
   const cards = [];
   for (const [id, paths] of UBAssetIO.registeredBookPaths()) {
@@ -852,6 +1004,10 @@ const STAGE_BOOKS = (() => {
 
 // Shared: BOTH start rooms use the Hat Alien and floor-height helpers.
 
+/**
+ * Returns the supporting ground Y coordinate at `sampleX` by evaluating room slopes first,
+ * then wide solid floor segments, or falling back to `fallbackY`.
+ */
 function getFloorYAtX(scr, sampleX, fallbackY) {
   let bestY = null;
   if (Array.isArray(scr.slopes)) {
@@ -874,6 +1030,10 @@ function getFloorYAtX(scr, sampleX, fallbackY) {
   return fallbackY;
 }
 
+/**
+ * Prepares a stage's starting room by removing conflicting enemies/pickups and spawning
+ * the Hat Alien (`頂帽大炮`) on the floor at `x = 560` so players can acquire the Missile Hat.
+ */
 function ensureStartScreenAlien(scr) {
   if (!scr) return;
   if (!scr.bgTemplate) scr.bgTemplate = "bg001";
@@ -902,6 +1062,10 @@ function ensureStartScreenAlien(scr) {
   scr._alienSpawned = true;
 }
 
+/**
+ * Resolves a stage BGM path or filename (`bgmField`) relative to `stageFolder` or
+ * the project root into a full playable URL.
+ */
 function resolveStageBgmPath(stageFolder, bgmField) {
   const clean = String(bgmField || "").trim()
     .replace(/\\/g, "/")
@@ -922,6 +1086,9 @@ function resolveStageBgmPath(stageFolder, bgmField) {
   return new URL(relative, UBAssetIO.folderURL(stageFolder)).href;
 }
 
+/**
+ * Creates a looping `HTMLAudioElement` for Book 001 gameplay BGM at `BGM_MASTER_VOLUME`.
+ */
 function createStage001BgmAudio(
   src = resolveStageBgmPath(UBAssetIO.folder001, UBAssetIO.book1.bgm)
 ) {
@@ -931,6 +1098,9 @@ function createStage001BgmAudio(
   return audio;
 }
 
+/**
+ * Creates a looping `HTMLAudioElement` for the title and character-select BGM (`BGM/char_select.mp3`).
+ */
 function createTitleBgmAudio() {
   const audio = new Audio(new URL("BGM/char_select.mp3", UBAssetIO.root).href);
   audio.loop = true;
@@ -949,6 +1119,10 @@ const SFX = {
   muted: false,
   selectBgm: createTitleBgmAudio(),
 
+  /**
+   * Lazily initializes and resumes the Web Audio `AudioContext` on user gesture,
+   * then synchronizes background music playback.
+   */
   unlock() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -960,6 +1134,10 @@ const SFX = {
     this.syncBgm();
   },
 
+  /**
+   * Starts, pauses, switches, and scales volume between title BGM and active stage BGM
+   * based on `game.state`, mute status, and the hunter's Deaf trait volume scale.
+   */
   syncBgm() {
     const stageBgm = typeof stageManager !== "undefined" && stageManager
       ? stageManager.bgmAudio : null;
@@ -998,11 +1176,18 @@ const SFX = {
     }
   },
 
+  /**
+   * Toggles global audio mute state (`SFX.muted`) and immediately updates BGM playback.
+   */
   toggleMute() {
     this.muted = !this.muted;
     this.syncBgm();
   },
 
+  /**
+   * Synthesizes a procedural oscillator sound effect with optional exponential frequency
+   * sweep (`slideTo`), applying Deaf-trait pitch and gain attenuation when active.
+   */
   beep(freq, dur, type = "square", gainVal = 0.08, slideTo = null) {
     if (this.muted || !this.ctx) return;
     const deaf = typeof hero !== "undefined" && !!hero?.traits?.deaf;
@@ -1023,6 +1208,9 @@ const SFX = {
     osc.stop(t + dur);
   },
 
+  /**
+   * Plays a synthesized sawtooth pitch-bend howl when a Silver Alpha Wolf summons its pack.
+   */
   playWolfHowl() {
     if (this.muted || !this.ctx) return;
     const deaf = typeof hero !== "undefined" && !!hero?.traits?.deaf;
@@ -1048,6 +1236,9 @@ const SFX = {
     osc.stop(t + 0.76);
   },
 
+  /**
+   * Plays a 6-note triangle-wave victory fanfare upon clearing a stage book.
+   */
   playVictoryFanfare() {
     if (this.muted || !this.ctx) return;
     const deaf = typeof hero !== "undefined" && !!hero?.traits?.deaf;
