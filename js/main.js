@@ -4,6 +4,137 @@
 const ROOM_TIME_LIMIT = 100;
 let _introTransitionDone = false;
 
+// ============================================================================
+// PORTRAIT CAMERA & VIEWPORT CONTROLLER (Changes visible FOV only; rooms unchanged)
+// ============================================================================
+
+const PORTRAIT_VIEW = {
+  isPortrait: false,
+  canvasW: 984,
+  canvasH: 621,
+  playW: 984,
+  playH: 621,
+  menuScale: 1,
+  menuOffsetX: 0,
+  menuOffsetY: 0,
+  hudScale: 1
+};
+
+/**
+ * Syncs canvas dimensions and viewport metrics between Landscape (984x621) and
+ * Portrait (560x820..1020, upper 621px gameplay + lower touch control deck).
+ */
+function syncViewportMode() {
+  const isPortrait = window.innerHeight > window.innerWidth;
+  PORTRAIT_VIEW.isPortrait = isPortrait;
+
+  if (isPortrait) {
+    const cw = 560;
+    const screenRatio = window.innerHeight / Math.max(1, window.innerWidth);
+    const ch = Math.max(820, Math.min(1020, Math.round(cw * screenRatio)));
+
+    PORTRAIT_VIEW.canvasW = cw;
+    PORTRAIT_VIEW.canvasH = ch;
+    PORTRAIT_VIEW.playW = cw;
+    PORTRAIT_VIEW.playH = H; // Keep full 621px room height visible
+
+    PORTRAIT_VIEW.menuScale = cw / W;
+    PORTRAIT_VIEW.menuOffsetX = 0;
+    PORTRAIT_VIEW.menuOffsetY = Math.max(0, (ch - H * PORTRAIT_VIEW.menuScale) * 0.45);
+    PORTRAIT_VIEW.hudScale = cw / W;
+  } else {
+    PORTRAIT_VIEW.canvasW = W;
+    PORTRAIT_VIEW.canvasH = H;
+    PORTRAIT_VIEW.playW = W;
+    PORTRAIT_VIEW.playH = H;
+
+    PORTRAIT_VIEW.menuScale = 1;
+    PORTRAIT_VIEW.menuOffsetX = 0;
+    PORTRAIT_VIEW.menuOffsetY = 0;
+    PORTRAIT_VIEW.hudScale = 1;
+  }
+
+  if (canvas.width !== PORTRAIT_VIEW.canvasW || canvas.height !== PORTRAIT_VIEW.canvasH) {
+    canvas.width = PORTRAIT_VIEW.canvasW;
+    canvas.height = PORTRAIT_VIEW.canvasH;
+    canvas.style.aspectRatio = `${PORTRAIT_VIEW.canvasW} / ${PORTRAIT_VIEW.canvasH}`;
+  }
+}
+
+/**
+ * Computes effective world-to-viewport zoom and visible world dimensions `(viewW, viewH)`.
+ */
+function getEffectiveCameraMetrics() {
+  const traitZoom = typeof getActiveCamZoom === "function" ? getActiveCamZoom() : 1;
+  const baseScale = PORTRAIT_VIEW.playH / H; // 1.0 in both modes (full room height visible)
+  const totalZoom = baseScale * traitZoom;
+  const viewW = PORTRAIT_VIEW.playW / totalZoom;
+  const viewH = PORTRAIT_VIEW.playH / totalZoom;
+
+  if (typeof game !== "undefined") {
+    game.viewW = viewW;
+    game.viewH = viewH;
+  }
+  return { totalZoom, viewW, viewH };
+}
+
+/**
+ * Smoothly tracks the hero horizontally (and vertically when trait-zoomed) within room bounds.
+ */
+function updatePortraitAwareCamera(dt = DT, snap = false) {
+  const { viewW, viewH } = getEffectiveCameraMetrics();
+  const worldW = game.worldW || W;
+  const worldH = game.worldH || H;
+
+  const lookAhead = PORTRAIT_VIEW.isPortrait ? (hero.facing || 1) * 42 : 0;
+  const focusX = hero.x + hero.w * 0.5 + lookAhead;
+  const focusY = hero.y + hero.h * 0.5;
+
+  const targetX = viewW >= worldW
+    ? 0
+    : Math.max(0, Math.min(worldW - viewW, focusX - viewW * 0.5));
+  const targetY = viewH >= worldH
+    ? 0
+    : Math.max(0, Math.min(worldH - viewH, focusY - viewH * 0.5));
+
+  if (snap || !Number.isFinite(game.camX)) {
+    game.camX = targetX;
+    game.camY = targetY;
+  } else {
+    const alpha = 1 - Math.pow(0.001, Math.max(0.001, dt));
+    game.camX += (targetX - game.camX) * alpha;
+    game.camY += (targetY - game.camY) * alpha;
+  }
+}
+
+/**
+ * Draws the ruled notebook deck below the gameplay floor in portrait mode so mobile
+ * touch buttons sit in a dedicated area without covering the stage.
+ */
+function drawPortraitControlDeck() {
+  if (!PORTRAIT_VIEW.isPortrait) return;
+  const deckY = PORTRAIT_VIEW.playH;
+  const deckH = PORTRAIT_VIEW.canvasH - deckY;
+  if (deckH <= 4) return;
+
+  ctx.save();
+  ctx.fillStyle = "#f4efe2";
+  ctx.fillRect(0, deckY, PORTRAIT_VIEW.canvasW, deckH);
+
+  ctx.strokeStyle = "rgba(130, 145, 165, 0.34)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let y = deckY + 24; y < PORTRAIT_VIEW.canvasH; y += 24) {
+    ctx.moveTo(16, y + 0.5);
+    ctx.lineTo(PORTRAIT_VIEW.canvasW - 16, y + 0.5);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(0, deckY, PORTRAIT_VIEW.canvasW, 3);
+  ctx.restore();
+}
+
 /**
  * Returns true when the per-room countdown should actively tick down
  * (active in START and RANDOM rooms; excluded in BOSS and TREASURE rooms).
@@ -80,11 +211,8 @@ function loadScreenObject(scr) {
     }
   }
 
-  const zoom = getActiveCamZoom();
-  const viewW = W / zoom;
-  const viewH = H / zoom;
-  game.camX = Math.max(0, Math.min(game.worldW - viewW, hero.x + hero.w / 2 - viewW / 2));
-  game.camY = Math.max(0, Math.min(game.worldH - viewH, hero.y + hero.h / 2 - viewH / 2));
+  syncViewportMode();
+  updatePortraitAwareCamera(0, true);
 }
 
 function buildStartingScreen() {
@@ -369,8 +497,9 @@ canvas.addEventListener("mousedown", (e) => {
   if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
   if (e.button !== 0 || game.state === "SELECT" || game.state === "BOOK_SELECT") return;
   const rect = canvas.getBoundingClientRect();
-  const cx = ((e.clientX - rect.left) / rect.width) * W;
-  const cy = ((e.clientY - rect.top) / rect.height) * H;
+  const hudScale = PORTRAIT_VIEW.hudScale || 1;
+  const cx = (((e.clientX - rect.left) / rect.width) * canvas.width) / hudScale;
+  const cy = (((e.clientY - rect.top) / rect.height) * canvas.height) / hudScale;
 
   for (const btn of game.hudButtons) {
     if (cx >= btn.x && cx <= btn.x + btn.w && cy >= btn.y && cy <= btn.y + btn.h) {
@@ -404,6 +533,8 @@ let lastTime = performance.now();
 let accumulator = 0;
 
 function updateTick() {
+  syncViewportMode();
+
   if (game.state === "SELECT" && typeof setup !== "undefined" && setup.showIntroScreen === false && !_introTransitionDone) {
     _introTransitionDone = true;
     game.state = "BOOK_SELECT";
@@ -436,6 +567,7 @@ function updateTick() {
     hero.animTimer += DT * 11;
     hero.x += Math.max(130, hero.stats.walkSpeed) * DT;
     stepParticles();
+    updatePortraitAwareCamera(DT);
 
     if (game.victoryWalkTimer <= 0 || hero.x > game.worldW + 40) {
       game.state = "VICTORY";
@@ -462,20 +594,47 @@ function updateTick() {
   stepProjectilesAndPickups(game.activeScreen);
   stepEnemies(game.activeScreen);
   stepParticles();
-  updateCamera();
+  if (typeof updateCamera === "function") updateCamera();
+  updatePortraitAwareCamera(DT);
 }
 
 function renderFrame() {
+  syncViewportMode();
+
   if (game.state === "BOOK_SELECT") {
-    drawBookSelectScreen();
-    drawScoreboardShortcutButton(setup.uiBoxes, W - 128, 12, 110, 26);
+    if (PORTRAIT_VIEW.isPortrait) {
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(0, 0, PORTRAIT_VIEW.canvasW, PORTRAIT_VIEW.canvasH);
+      ctx.save();
+      ctx.translate(PORTRAIT_VIEW.menuOffsetX, PORTRAIT_VIEW.menuOffsetY);
+      ctx.scale(PORTRAIT_VIEW.menuScale, PORTRAIT_VIEW.menuScale);
+      drawBookSelectScreen();
+      drawScoreboardShortcutButton(setup.uiBoxes, W - 128, 12, 110, 26);
+      ctx.restore();
+    } else {
+      drawBookSelectScreen();
+      drawScoreboardShortcutButton(setup.uiBoxes, W - 128, 12, 110, 26);
+    }
     return;
   }
 
   if (game.state === "SELECT") {
-    drawSelectScreen();
-    if (typeof setup !== "undefined" && setup.showIntroScreen === false) {
-      drawScoreboardShortcutButton(setup.uiBoxes, W - 128, 12, 110, 26);
+    if (PORTRAIT_VIEW.isPortrait) {
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(0, 0, PORTRAIT_VIEW.canvasW, PORTRAIT_VIEW.canvasH);
+      ctx.save();
+      ctx.translate(PORTRAIT_VIEW.menuOffsetX, PORTRAIT_VIEW.menuOffsetY);
+      ctx.scale(PORTRAIT_VIEW.menuScale, PORTRAIT_VIEW.menuScale);
+      drawSelectScreen();
+      if (typeof setup !== "undefined" && setup.showIntroScreen === false) {
+        drawScoreboardShortcutButton(setup.uiBoxes, W - 128, 12, 110, 26);
+      }
+      ctx.restore();
+    } else {
+      drawSelectScreen();
+      if (typeof setup !== "undefined" && setup.showIntroScreen === false) {
+        drawScoreboardShortcutButton(setup.uiBoxes, W - 128, 12, 110, 26);
+      }
     }
     return;
   }
@@ -483,16 +642,21 @@ function renderFrame() {
   const scr = game.activeScreen;
   if (!scr) return;
 
-  const zoom = getActiveCamZoom();
+  const { totalZoom } = getEffectiveCameraMetrics();
   const snowStage = typeof isSnowStageActive === "function" && isSnowStageActive(scr);
 
   ctx.save();
+  // Clip playable world to the upper portrait stage (above the touch control deck)
+  ctx.beginPath();
+  ctx.rect(0, 0, PORTRAIT_VIEW.playW, PORTRAIT_VIEW.playH);
+  ctx.clip();
+
   if (game.shakeTimer > 0) {
     ctx.translate((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
   }
 
   ctx.save();
-  ctx.scale(zoom, zoom);
+  ctx.scale(totalZoom, totalZoom);
   ctx.translate(-Math.round(game.camX), -Math.round(game.camY));
 
   if (snowStage && typeof renderStage002WorldBack === "function") {
@@ -517,13 +681,22 @@ function renderFrame() {
 
   if (game.state === "SCREEN_FADE") {
     ctx.fillStyle = `rgba(15, 23, 42, ${Math.min(1, game.fadeTimer / 0.24)})`;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(0, 0, PORTRAIT_VIEW.canvasW, PORTRAIT_VIEW.canvasH);
   }
 
+  // Fit 984px-wide HUD cleanly across portrait width
+  ctx.save();
+  if (PORTRAIT_VIEW.hudScale !== 1) {
+    ctx.scale(PORTRAIT_VIEW.hudScale, PORTRAIT_VIEW.hudScale);
+  }
   drawHUD();
   if (game.state === "VICTORY" || game.state === "GAMEOVER") {
     drawScoreboardShortcutButton(game.hudButtons, W - 128, 44, 110, 26);
   }
+  ctx.restore();
+
+  // Dedicated notebook control deck at bottom of portrait screen
+  drawPortraitControlDeck();
   if (typeof drawTouchControls === "function") {
     drawTouchControls();
   }
