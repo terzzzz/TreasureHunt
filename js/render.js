@@ -269,22 +269,8 @@ function drawSubtleExitMark(scr) {
   const isDarkDungeon = renderer && typeof renderer.isDarkDungeon === "function"
     ? renderer.isDarkDungeon(scr)
     : false;
-  const isLocked = Boolean(exit.lockedUntilBossDead && !game.bossDefeated);
-
-  if (isLocked) {
-    ctx.save();
-    ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
-    ctx.fillStyle = "rgba(15, 23, 42, 0.45)";
-    ctx.lineWidth = 2;
-    ctx.fillRect(exit.x, exit.y, exit.w, exit.h);
-    ctx.strokeRect(exit.x, exit.y, exit.w, exit.h);
-    ctx.fillStyle = "#f87171";
-    ctx.font = "bold 9px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("LOCKED 鎖定 ロック", exit.x + exit.w / 2, exit.y - 6);
-    ctx.restore();
-    return;
-  }
+ const isLocked = Boolean((exit.lockedUntilBossDead || game.roomType === "BOSS") && !game.bossDefeated);
+  if (isLocked) return;
 
   const isVault = Boolean(scr.isFinal || exit.label === "VAULT");
   const pulse = 0.65 + Math.sin(game.elapsedTime * 5) * 0.30;
