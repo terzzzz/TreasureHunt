@@ -3,6 +3,121 @@
 
 window.STAGE_RENDERERS = window.STAGE_RENDERERS || {};
 
+// ============================================================================
+// PORTRAIT / MOBILE CAMERA CONTROLLER (Governs visible viewport without altering rooms)
+// ============================================================================
+
+const GAME_CAMERA = {
+  x: 0,
+  y: 0,
+  viewW: 984,
+  viewH: 621,
+  isPortrait: false
+};
+
+/**
+ * Syncs the camera viewport and canvas resolution to the current orientation and game state.
+ * Menus stay zoomed out to the full 984x621 notebook spread; active gameplay zooms into a
+ * portrait-friendly horizontal window on portrait screens.
+ */
+function syncCameraViewport() {
+  const worldW = (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
+  const worldH = (typeof game !== "undefined" && game.worldH) || (typeof H === "number" ? H : 621);
+  const state = typeof game !== "undefined" ? game.state : "TITLE";
+  const inGameplay = state === "PLAY" || state === "VICTORY_WALK";
+
+  GAME_CAMERA.isPortrait = window.innerHeight > window.innerWidth;
+
+  let targetW = worldW;
+  let targetH = worldH;
+
+  if (GAME_CAMERA.isPortrait && inGameplay && typeof canvas !== "undefined" && canvas) {
+    const rect = canvas.getBoundingClientRect();
+    const aspect = rect.width > 0 && rect.height > 0
+      ? rect.width / rect.height
+      : (window.innerWidth / Math.max(1, window.innerHeight));
+
+    // Keep full 621px room height and narrow horizontal FOV to match the portrait frame
+    const minPlayableW = 460;
+    if (aspect >= minPlayableW / worldH) {
+      targetH = worldH;
+      targetW = Math.max(minPlayableW, Math.min(worldW, Math.round(worldH * aspect)));
+    } else {
+      // Very tall full-screen portrait (e.g. 9:19.5): hold 460px width so foes stay readable
+      targetW = minPlayableW;
+      targetH = Math.min(920, Math.round(minPlayableW / Math.max(0.45, aspect)));
+    }
+  }
+
+  GAME_CAMERA.viewW = targetW;
+  GAME_CAMERA.viewH = targetH;
+
+  if (typeof canvas !== "undefined" && canvas && (canvas.width !== targetW || canvas.height !== targetH)) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+
+  if (!inGameplay || targetW >= worldW) {
+    GAME_CAMERA.x = 0;
+  } else {
+    GAME_CAMERA.x = Math.max(0, Math.min(worldW - targetW, GAME_CAMERA.x));
+  }
+  GAME_CAMERA.y = targetH > worldH ? -Math.round((targetH - worldH) * 0.5) : 0;
+}
+
+/**
+ * Smoothly tracks the hero horizontally with a slight look-ahead in their facing direction.
+ */
+function updateCameraFollow(dt = 1 / 60) {
+  const worldW = (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
+  const viewW = GAME_CAMERA.viewW;
+
+  if (viewW >= worldW || typeof hero === "undefined" || !hero) {
+    GAME_CAMERA.x = 0;
+    return;
+  }
+
+  const lookAhead = (hero.facing || 1) * 44;
+  const focusX = hero.x + (hero.w || 36) * 0.5 + lookAhead;
+  const targetX = Math.max(0, Math.min(worldW - viewW, focusX - viewW * 0.5));
+  const lerp = 1 - Math.pow(0.0012, Math.max(0.001, dt));
+  GAME_CAMERA.x += (targetX - GAME_CAMERA.x) * lerp;
+}
+
+/**
+ * Begins world-space camera translation. Call before drawing background, terrain, and entities.
+ */
+function beginWorldCamera() {
+  syncCameraViewport();
+  if (GAME_CAMERA.y < 0) {
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, 0, GAME_CAMERA.viewW, GAME_CAMERA.viewH);
+  }
+  ctx.save();
+  ctx.translate(-Math.round(GAME_CAMERA.x), -Math.round(GAME_CAMERA.y));
+}
+
+/**
+ * Ends world-space camera translation so HUD overlays draw in fixed screen coordinates.
+ */
+function endWorldCamera() {
+  ctx.restore();
+}
+
+/**
+ * Converts a mouse/touch client position on `canvas` into world-space `(x, y)` coordinates,
+ * accounting for portrait camera panning.
+ */
+function screenToWorldPoint(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / Math.max(1, rect.width);
+  const scaleY = canvas.height / Math.max(1, rect.height);
+  return {
+    x: (clientX - rect.left) * scaleX + GAME_CAMERA.x,
+    y: (clientY - rect.top) * scaleY + GAME_CAMERA.y
+  };
+}
+
 /**
  * Resolves the registered stage renderer module for `scr` (defaulting to stage `"001"`).
  */
@@ -52,7 +167,10 @@ function drawActiveScreenBackground(scr) {
  * ruled page lines, page numbers, and center spine crease.
  */
 function drawNotebookPaperBase(scr, isDarkDungeon, customBg, opts = {}) {
-  const grad = ctx.createLinearGradient(0, 0, W, 0);
+  const worldW = (typeof game !== "undefined" && game.worldW) || W;
+  const worldH = (typeof game !== "undefined" && game.worldH) || H;
+
+  const grad = ctx.createLinearGradient(0, 0, worldW, 0);
   if (Array.isArray(opts.fallbackStops)) {
     for (const [stop, color] of opts.fallbackStops) {
       grad.addColorStop(stop, color);
@@ -65,19 +183,19 @@ function drawNotebookPaperBase(scr, isDarkDungeon, customBg, opts = {}) {
     grad.addColorStop(1.00, "#ede7d8");
   }
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(0, 0, worldW, worldH);
 
   if (customBg) {
     ctx.save();
     ctx.globalAlpha = opts.alpha ?? 0.72;
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(customBg, 0, 0, game.worldW, game.worldH);
+    ctx.drawImage(customBg, 0, 0, worldW, worldH);
     ctx.imageSmoothingEnabled = true;
 
     if (opts.tintRgba) {
       ctx.globalAlpha = 1.0;
       ctx.fillStyle = opts.tintRgba;
-      ctx.fillRect(0, 0, game.worldW, game.worldH);
+      ctx.fillRect(0, 0, worldW, worldH);
     }
     ctx.restore();
   }
@@ -90,7 +208,7 @@ function drawNotebookPaperBase(scr, isDarkDungeon, customBg, opts = {}) {
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(HALF_W, 0);
-  ctx.lineTo(HALF_W, H);
+  ctx.lineTo(HALF_W, worldH);
   ctx.stroke();
   ctx.restore();
 }
@@ -132,8 +250,8 @@ function drawRuledPage(px, py, pageNum, isLeft, isDarkDungeon = false) {
 }
 
 /**
- * Renders the top notebook header banner displaying the live device date, trilingual stage/floor
- * title, and live device time.
+ * Renders the top notebook header banner pinned to the active camera viewport so DATE,
+ * stage/floor title, and TIME remain readable in both landscape and portrait views.
  */
 function drawNotebookHeaderOverlay(isDarkDungeon = false, stageTitle = "INK RUINS 遺跡洞窟", accentColor = "#facc15") {
   const { dateStr, timeStr } = getDeviceDateTimeStrings();
@@ -147,30 +265,36 @@ function drawNotebookHeaderOverlay(isDarkDungeon = false, stageTitle = "INK RUIN
         : `FLOOR ${String(game.transitions).padStart(2, "0")} 層 階`));
   const roomTag = `${stageTitle} — ${floorLabel}`;
 
+  const camX = Math.round(GAME_CAMERA.x || 0);
+  const viewW = GAME_CAMERA.viewW || W;
+  const compact = viewW < 640;
+  const boxMargin = compact ? 12 : 24;
+  const textInset = compact ? 18 : 34;
+
   ctx.save();
   if (isDarkDungeon) {
     ctx.fillStyle = isSnow ? "rgba(15, 23, 42, 0.62)" : "rgba(15, 23, 42, 0.55)";
-    ctx.fillRect(24, 30, W - 48, 22);
+    ctx.fillRect(camX + boxMargin, 30, viewW - boxMargin * 2, 22);
     ctx.strokeStyle = isSnow ? "rgba(125, 211, 252, 0.45)" : "rgba(250, 204, 21, 0.35)";
     ctx.lineWidth = 1;
-    ctx.strokeRect(24, 30, W - 48, 22);
+    ctx.strokeRect(camX + boxMargin, 30, viewW - boxMargin * 2, 22);
   }
 
   ctx.fillStyle = isDarkDungeon ? "rgba(226, 232, 240, 0.92)" : "rgba(45, 55, 72, 0.88)";
-  ctx.font = "bold 11px sans-serif";
+  ctx.font = compact ? "bold 9.5px sans-serif" : "bold 11px sans-serif";
 
   ctx.textAlign = "left";
-  ctx.fillText(`DATE 日付: ${dateStr}`, 34, 45);
+  ctx.fillText(compact ? `DATE: ${dateStr}` : `DATE 日付: ${dateStr}`, camX + textInset, 45);
 
   ctx.textAlign = "center";
   ctx.fillStyle = isDarkDungeon ? accentColor : "#1e293b";
-  ctx.font = "bold 12px sans-serif";
-  ctx.fillText(roomTag, HALF_W, 45);
+  ctx.font = compact ? "bold 10.5px sans-serif" : "bold 12px sans-serif";
+  ctx.fillText(roomTag, camX + viewW * 0.5, 45);
 
   ctx.textAlign = "right";
   ctx.fillStyle = isDarkDungeon ? "rgba(226, 232, 240, 0.92)" : "rgba(45, 55, 72, 0.88)";
-  ctx.font = "bold 11px sans-serif";
-  ctx.fillText(`TIME 時刻: ${timeStr}`, W - 34, 45);
+  ctx.font = compact ? "bold 9.5px sans-serif" : "bold 11px sans-serif";
+  ctx.fillText(compact ? `TIME: ${timeStr}` : `TIME 時刻: ${timeStr}`, camX + viewW - textInset, 45);
   ctx.restore();
 }
 
@@ -305,7 +429,7 @@ function drawSubtleExitMark(scr) {
   const isDarkDungeon = renderer && typeof renderer.isDarkDungeon === "function"
     ? renderer.isDarkDungeon(scr)
     : false;
- const isLocked = Boolean((exit.lockedUntilBossDead || game.roomType === "BOSS") && !game.bossDefeated);
+  const isLocked = Boolean((exit.lockedUntilBossDead || game.roomType === "BOSS") && !game.bossDefeated);
   if (isLocked) return;
 
   const isVault = Boolean(scr.isFinal || exit.label === "VAULT");
@@ -620,6 +744,46 @@ function drawChickenPickup(p, bob) {
 }
 
 /**
+ * Draws subtle directional edge markers in portrait mode when alerted enemies or incoming
+ * projectiles are just outside the horizontal camera bounds.
+ */
+function drawOffscreenThreatIndicators(scr) {
+  const worldW = (typeof game !== "undefined" && game.worldW) || W;
+  const viewW = GAME_CAMERA.viewW;
+  if (viewW >= worldW) return;
+
+  const leftEdge = GAME_CAMERA.x;
+  const rightEdge = GAME_CAMERA.x + viewW;
+  const pulse = 0.55 + 0.45 * Math.sin((typeof game !== "undefined" ? game.elapsedTime : 0) * 9);
+
+  ctx.save();
+  for (const e of (scr.enemies || [])) {
+    if (!e || !e.alive || e.kind === "yeti_hand") continue;
+    const ex = e.x + (e.w || 30) * 0.5;
+    if (ex < leftEdge - 8) {
+      const y = Math.max(66, Math.min(H - 24, e.y + (e.h || 40) * 0.5));
+      ctx.fillStyle = `rgba(239, 68, 68, ${pulse})`;
+      ctx.beginPath();
+      ctx.moveTo(leftEdge + 6, y);
+      ctx.lineTo(leftEdge + 15, y - 6);
+      ctx.lineTo(leftEdge + 15, y + 6);
+      ctx.closePath();
+      ctx.fill();
+    } else if (ex > rightEdge + 8) {
+      const y = Math.max(66, Math.min(H - 24, e.y + (e.h || 40) * 0.5));
+      ctx.fillStyle = `rgba(239, 68, 68, ${pulse})`;
+      ctx.beginPath();
+      ctx.moveTo(rightEdge - 6, y);
+      ctx.lineTo(rightEdge - 15, y - 6);
+      ctx.lineTo(rightEdge - 15, y + 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+/**
  * Draws the room exit marker, active pickups, and living enemies, delegating stage-exclusive
  * items and enemies to the active stage renderer first.
  */
@@ -715,7 +879,10 @@ function drawScreenEntities(scr) {
       drawEnemyStunStars(e);
     }
   }
+
+  drawOffscreenThreatIndicators(scr);
 }
+
 // ============================================================================
 // SHARED ENEMY & HERO RENDERERS
 // ============================================================================
@@ -1176,7 +1343,7 @@ function drawHero() {
   const climbBobX = hero.animState === "CLIMB" ? Math.sin(hero.animTimer) * 2.5 : 0;
   const jumpSquashY = hero.animState === "JUMP" ? -2.5 : 0;
 
-const footOffsetY = 6; // Tune between 5 and 7 until the boot soles touch the floor
+  const footOffsetY = 6; // Tune between 5 and 7 until the boot soles touch the floor
   const footX = hero.x + hero.w / 2 + climbBobX;
   const footY = hero.y + hero.h + footOffsetY + pantY + runBobY + jumpSquashY;
   const localAimAngle = hero.facing === 1
