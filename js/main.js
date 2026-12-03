@@ -1,4 +1,4 @@
-// js/main.js // Updated: 2026-12-03 (4:3 Portrait Viewport)
+// js/main.js // Updated: 2026-12-03 (4:3 Portrait Viewport + Narrow Control Deck)
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
@@ -14,6 +14,7 @@ const PORTRAIT_VIEW = {
   canvasH: 621,
   playW: 984,
   playH: 621,
+  deckH: 0,
   menuScale: 1,
   menuOffsetX: 0,
   menuOffsetY: 0,
@@ -22,7 +23,7 @@ const PORTRAIT_VIEW = {
 
 /**
  * Syncs canvas buffer dimensions and explicit CSS pixel size between Landscape (984x621)
- * and Portrait (4:3 playable viewport at 828x621 + lower notebook touch control deck).
+ * and Portrait (4:3 playable viewport at 828x621 + narrow 190px lower notebook deck).
  */
 function syncViewportMode() {
   const vv = window.visualViewport;
@@ -32,26 +33,27 @@ function syncViewportMode() {
   PORTRAIT_VIEW.isPortrait = isPortrait;
 
   if (isPortrait) {
-    // 4:3 playable stage keeping full 621px room height (621 * 4 / 3 = 828)
-    const playW = Math.round(H * 4 / 3);
+    const playW = Math.round(H * 4 / 3); // 828px (exact 4:3 with 621px height)
+    const deckH = 190;                   // Narrow control deck below the floor
     const cw = playW;
-    const screenRatio = vpH / vpW;
-    const ch = Math.max(940, Math.min(1160, Math.round(cw * screenRatio)));
+    const ch = H + deckH;                // 811px total canvas height
 
     PORTRAIT_VIEW.canvasW = cw;
     PORTRAIT_VIEW.canvasH = ch;
     PORTRAIT_VIEW.playW = playW;
     PORTRAIT_VIEW.playH = H;
+    PORTRAIT_VIEW.deckH = deckH;
 
     PORTRAIT_VIEW.menuScale = cw / W;
     PORTRAIT_VIEW.menuOffsetX = 0;
-    PORTRAIT_VIEW.menuOffsetY = Math.max(0, (ch - H * PORTRAIT_VIEW.menuScale) * 0.45);
+    PORTRAIT_VIEW.menuOffsetY = Math.max(0, (ch - H * PORTRAIT_VIEW.menuScale) * 0.5);
     PORTRAIT_VIEW.hudScale = cw / W;
   } else {
     PORTRAIT_VIEW.canvasW = W;
     PORTRAIT_VIEW.canvasH = H;
     PORTRAIT_VIEW.playW = W;
     PORTRAIT_VIEW.playH = H;
+    PORTRAIT_VIEW.deckH = 0;
 
     PORTRAIT_VIEW.menuScale = 1;
     PORTRAIT_VIEW.menuOffsetX = 0;
@@ -64,7 +66,6 @@ function syncViewportMode() {
     canvas.height = PORTRAIT_VIEW.canvasH;
   }
 
-  // Fit canvas to the browser viewport with an exact 1:1 pixel ratio (prevents Safari squashing)
   const fitScale = Math.min(vpW / PORTRAIT_VIEW.canvasW, vpH / PORTRAIT_VIEW.canvasH);
   const cssW = Math.floor(PORTRAIT_VIEW.canvasW * fitScale);
   const cssH = Math.floor(PORTRAIT_VIEW.canvasH * fitScale);
@@ -74,6 +75,7 @@ function syncViewportMode() {
   canvas.style.setProperty("max-width", "none", "important");
   canvas.style.setProperty("max-height", "none", "important");
   canvas.style.setProperty("aspect-ratio", "auto", "important");
+  canvas.style.setProperty("touch-action", "none", "important");
 }
 
 /**
@@ -124,7 +126,7 @@ function updatePortraitAwareCamera(dt = DT, snap = false) {
 
 /**
  * Draws the ruled notebook deck below the gameplay floor in portrait mode so mobile
- * touch buttons sit in a dedicated area without covering the stage.
+ * touch buttons sit in a dedicated strip without covering the stage.
  */
 function drawPortraitControlDeck() {
   if (!PORTRAIT_VIEW.isPortrait) return;
@@ -139,7 +141,7 @@ function drawPortraitControlDeck() {
   ctx.strokeStyle = "rgba(130, 145, 165, 0.34)";
   ctx.lineWidth = 1;
   ctx.beginPath();
-  for (let y = deckY + 24; y < PORTRAIT_VIEW.canvasH; y += 24) {
+  for (let y = deckY + 22; y < PORTRAIT_VIEW.canvasH; y += 22) {
     ctx.moveTo(16, y + 0.5);
     ctx.lineTo(PORTRAIT_VIEW.canvasW - 16, y + 0.5);
   }
@@ -661,7 +663,6 @@ function renderFrame() {
   const snowStage = typeof isSnowStageActive === "function" && isSnowStageActive(scr);
 
   ctx.save();
-  // Clip playable world to the upper 4:3 portrait stage (above the touch control deck)
   ctx.beginPath();
   ctx.rect(0, 0, PORTRAIT_VIEW.playW, PORTRAIT_VIEW.playH);
   ctx.clip();
@@ -699,7 +700,6 @@ function renderFrame() {
     ctx.fillRect(0, 0, PORTRAIT_VIEW.canvasW, PORTRAIT_VIEW.canvasH);
   }
 
-  // Fit 984px-wide HUD cleanly across the 828px portrait width
   ctx.save();
   if (PORTRAIT_VIEW.hudScale !== 1) {
     ctx.scale(PORTRAIT_VIEW.hudScale, PORTRAIT_VIEW.hudScale);
@@ -710,7 +710,6 @@ function renderFrame() {
   }
   ctx.restore();
 
-  // Dedicated notebook control deck at bottom of portrait screen
   drawPortraitControlDeck();
   if (typeof drawTouchControls === "function") {
     drawTouchControls();
@@ -732,3 +731,4 @@ function loop(now) {
 }
 
 requestAnimationFrame(loop);
+
