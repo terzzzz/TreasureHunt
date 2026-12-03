@@ -1098,8 +1098,9 @@ function drawHero() {
   const climbBobX = hero.animState === "CLIMB" ? Math.sin(hero.animTimer) * 2.5 : 0;
   const jumpSquashY = hero.animState === "JUMP" ? -2.5 : 0;
 
+const footOffsetY = 6; // Tune between 5 and 7 until the boot soles touch the floor
   const footX = hero.x + hero.w / 2 + climbBobX;
-  const footY = hero.y + hero.h + pantY + runBobY + jumpSquashY;
+  const footY = hero.y + hero.h + footOffsetY + pantY + runBobY + jumpSquashY;
   const localAimAngle = hero.facing === 1
     ? hero.aimAngle
     : Math.atan2(Math.sin(hero.aimAngle), -Math.cos(hero.aimAngle));
