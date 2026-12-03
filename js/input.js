@@ -336,4 +336,4 @@ function resetGameInput() {
 window.addEventListener("blur", resetGameInput);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) resetGameInput();
-});
+}); 
