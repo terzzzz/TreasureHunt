@@ -31,17 +31,26 @@ const YETI_MELEE_FRAME_DURATIONS = [0.12, 0.14, 0.11, 0.16, 0.13, 0.13];
 // 4-frame arms-raised summon timing (Stages/002/monsters/yeti003.jpeg: Frame 2 triggers 3 hands)
 const YETI_SUMMON_FRAME_DURATIONS = [0.16, 0.18, 0.42, 0.18];
 
+/**
+ * Returns `true` when the active room or selected book belongs to Book `002` (Snow Peak).
+ */
 function isSnowStageActive(scr) {
   const s = scr || game.activeScreen;
   return Boolean((s && s.stageId === "002") || game.stageId === "002");
 }
 
+/**
+ * Identifies whether enemy entity `e` is Snow Peak's Abominable Yeti boss.
+ */
 function isSnowPeakYetiBoss(e, scr) {
   if (!e) return false;
   if (e.kind === "yeti") return true;
   return Boolean(e.kind === "giant" && e.isBoss && isSnowStageActive(scr));
 }
 
+/**
+ * Evaluates the highest slope surface Y coordinate at horizontal position `x`, or `null` if none.
+ */
 function sampleSlopeFloorY(scr, x) {
   if (!scr || !Array.isArray(scr.slopes) || scr.slopes.length === 0) return null;
   let bestY = null;
@@ -55,6 +64,10 @@ function sampleSlopeFloorY(scr, x) {
   return bestY;
 }
 
+/**
+ * Probes the hero's center and foot edges against `scr.slopes`, returning `{ y, grade }`
+ * for the highest contacting slope or `null` if not on a slope.
+ */
 function getHeroFootSlopeInfo(scr) {
   if (!scr || !Array.isArray(scr.slopes) || scr.slopes.length === 0) return null;
   const cx = hero.x + hero.w * 0.5;
@@ -79,6 +92,10 @@ function getHeroFootSlopeInfo(scr) {
   return { y: highestY, grade };
 }
 
+/**
+ * Applies Book 002 snow-physics acceleration, ice-friction deceleration, and slope grade assist
+ * to `hero.vx`.
+ */
 function applyStage002HeroMovement(scr, moveDir, walkSpeed) {
   if (hero.grounded) {
     const slopeInfo = getHeroFootSlopeInfo(scr);
@@ -103,6 +120,10 @@ function applyStage002HeroMovement(scr, moveDir, walkSpeed) {
   }
 }
 
+/**
+ * Transitions a dormant `yeti_hand` hazard from `"IDLE"` into its `"EMERGE"` wind-up state
+ * facing `sourceX`.
+ */
 function wakeYetiHand(e, sourceX) {
   if (!e || !e.alive || e.kind !== "yeti_hand") return false;
   if ((e.aiState || "IDLE") !== "IDLE") return false;
@@ -117,7 +138,10 @@ function wakeYetiHand(e, sourceX) {
   return true;
 }
 
-// Finds the solid ground segment underneath targetX so summoned hands never float over gaps
+/**
+ * Finds the solid ground segment (`{ minX, maxX, y }`) underneath `targetX` near `fallbackY`
+ * so Yeti-summoned hands never spawn floating over chasm gaps.
+ */
 function findOuterFloorSegmentAt(scr, targetX, fallbackY) {
   let bestSeg = null;
   let bestDistY = Infinity;
@@ -135,6 +159,10 @@ function findOuterFloorSegmentAt(scr, targetX, fallbackY) {
   return bestSeg;
 }
 
+/**
+ * Spawns up to three staggered `yeti_hand` ambushes directly beneath the player's outer-platform
+ * position up to `YETI_MAX_ACTIVE_HANDS`.
+ */
 function summonThreeYetiHandsUnderHero(yeti, scr) {
   if (!scr || !Array.isArray(scr.enemies)) return;
 
@@ -190,6 +218,10 @@ function summonThreeYetiHandsUnderHero(yeti, scr) {
   }
 }
 
+/**
+ * Spawns up to two alerted Frost Wolf reinforcements on valid supporting ground around a
+ * howling Silver Alpha Wolf (capped at 6 total active wolves).
+ */
 function summonAlphaWolfPack(alpha, scr) {
   const existingWolves = (scr.enemies || []).filter(
     e => e.alive && (e.kind === "wolf" || e.kind === "alpha_wolf")
@@ -262,7 +294,10 @@ function summonAlphaWolfPack(alpha, scr) {
   }
 }
 
-// Fires an arrow aimed directly at the player's center mass rather than flat horizontally
+/**
+ * Fires a gravity-free crossbow bolt from bowman `e` aimed directly at the hero's center mass
+ * within a clamped pitch cone.
+ */
 function fireBowmanAimedArrow(e, atkMult) {
   const originX = e.x + e.w * 0.5;
   const originY = e.y + e.h * 0.36;
@@ -305,6 +340,10 @@ function fireBowmanAimedArrow(e, atkMult) {
   SFX.beep(520, 0.08, "triangle", 0.08, 220);
 }
 
+/**
+ * Applies Super Cannon knockback velocity to non-boss Snow Peak enemies and alerts the Yeti boss,
+ * Crossbowman, or Wolves when hit.
+ */
 function onStage002EnemyDamaged(enemy, hitX, isCannonBlast) {
   if (!enemy) return;
 
@@ -334,6 +373,11 @@ function onStage002EnemyDamaged(enemy, hitX, isCannonBlast) {
   }
 }
 
+/**
+ * Steps Book 002 (Snow Peak) exclusive enemies—the Abominable Yeti boss (6-frame melee claw and
+ * 4-frame hand-summon), Yeti Hand ambushes, Frost/Silver Alpha Wolves, and Snow Crossbowmen—
+ * returning `true` if `e` was handled.
+ */
 function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
   // 1. Snow Peak Final Boss: The Abominable Yeti
   if (isSnowPeakYetiBoss(e, scr)) {
