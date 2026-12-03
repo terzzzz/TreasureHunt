@@ -9,13 +9,13 @@
   <meta name="apple-mobile-web-app-title" content="Unbound Seekers" />
   <title>Unbound Seekers — 無界尋寶錄</title>
   <style>
-* {
-  box-sizing: border-box;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  -webkit-tap-highlight-color: transparent;
-}
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
     html, body {
       position: fixed;
       inset: 0;
@@ -41,7 +41,6 @@
       justify-content: center;
       overflow: hidden;
     }
-    /* Zero outer padding on touch devices so canvas fills 100% of available height */
     @media (pointer: coarse) {
       #stage-wrap {
         padding: 0;
@@ -54,8 +53,8 @@
       cursor: crosshair;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
+      touch-action: none;
     }
-    /* Allow iOS/Android text input, taps & touch scrolling inside the scoreboard modal */
     #ub-sb-overlay {
       touch-action: auto;
     }
@@ -97,19 +96,26 @@
         wrap.style.width = vw + "px";
         wrap.style.height = vh + "px";
 
-        const cs = getComputedStyle(wrap);
-        const availW = Math.max(120, vw - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
-        const availH = Math.max(120, vh - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
+        if (typeof syncViewportMode === "function") {
+          syncViewportMode();
+        } else if (vh > vw) {
+          canvas.style.width = vw + "px";
+          canvas.style.height = vh + "px";
+        } else {
+          const cs = getComputedStyle(wrap);
+          const availW = Math.max(120, vw - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+          const availH = Math.max(120, vh - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
 
-        let drawW = availW;
-        let drawH = drawW / targetRatio;
-        if (drawH > availH) {
-          drawH = availH;
-          drawW = drawH * targetRatio;
+          let drawW = availW;
+          let drawH = drawW / targetRatio;
+          if (drawH > availH) {
+            drawH = availH;
+            drawW = drawH * targetRatio;
+          }
+
+          canvas.style.width = Math.floor(drawW) + "px";
+          canvas.style.height = Math.floor(drawH) + "px";
         }
-
-        canvas.style.width = Math.floor(drawW) + "px";
-        canvas.style.height = Math.floor(drawH) + "px";
 
         if (window.scrollY !== 0 || window.scrollX !== 0) {
           window.scrollTo(0, 0);
@@ -128,9 +134,7 @@
           if (reqFs && !document.fullscreenElement && !document.webkitFullscreenElement) {
             await reqFs.call(root);
           }
-        } catch (_) {
-          // iOS Safari blocks JS Fullscreen API in tabs; standalone Home Screen mode bypasses it
-        }
+        } catch (_) {}
 
         try {
           if (screen.orientation && screen.orientation.lock && window.innerWidth >= window.innerHeight) {
@@ -158,28 +162,27 @@
     })();
   </script>
   <script src="./js/books.js"></script>
-<script src="./Stages/001/book.js"></script>
-<script src="./Stages/001/runtime.js"></script>
-<script src="./Stages/002/book.js"></script>
-<script src="./Stages/002/runtime.js"></script>
+  <script src="./Stages/001/book.js"></script>
+  <script src="./Stages/001/runtime.js"></script>
+  <script src="./Stages/002/book.js"></script>
+  <script src="./Stages/002/runtime.js"></script>
   <script src="js/scoreboard.js"></script>
   <script src="js/stage-paths.js"></script>
   <script src="js/assets.js"></script>
   <script src="js/procgen.js"></script>
   <script src="js/stages.js"></script>
-<script src="js/input.js?v=20261203b"></script>
-<script src="js/touch.js?v=20261203b"></script>
-  <script src="js/main.js?v=20261203b"></script>
+  <script src="js/input.js?v=20261203d"></script>
+  <script src="js/touch.js?v=20261203d"></script>
+  <script src="js/main.js?v=20261203d"></script>
   <script src="js/physics.js"></script>
-<script src="js/physics001.js"></script>
-<script src="js/physics002.js"></script>
-  <script src="js/intro.js"></script>
+  <script src="js/physics001.js"></script>
+  <script src="js/physics002.js"></script>
+  <script src="js/intro.js?v=20261203d"></script>
   <script src="js/render_utils.js"></script>
   <script src="js/render_ui.js"></script>
   <script src="js/render.js"></script>
   <script src="js/render001.js"></script>
   <script src="js/render002.js"></script>
-
-<script src="js/dev-next-room.js"></script>
+  <script src="js/dev-next-room.js"></script>
 </body>
 </html>
