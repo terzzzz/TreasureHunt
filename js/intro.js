@@ -1,6 +1,10 @@
 // js/intro.js //
 "use strict";
 
+/**
+ * Loads `./badge2.jpeg`, crops it around the central circular medallion, and
+ * flood-fills light corner pixels to transparent so it blends cleanly over dark backdrops.
+ */
 const GAME_BADGE_SPRITE = (() => {
   const entry = { img: new Image(), canvas: null, loaded: false };
   entry.img.onload = () => {
@@ -26,12 +30,18 @@ const GAME_BADGE_SPRITE = (() => {
       const visited = new Uint8Array(cropSize * cropSize);
       const stack = [];
 
+      /**
+       * Returns true if pixel `idx` is near-white/light-gray background outside the rim.
+       */
       const isOuterLight = (idx) => {
         const p = idx * 4;
         const r = data[p], g = data[p + 1], b = data[p + 2];
         return r > 210 && g > 210 && b > 210 && Math.abs(r - b) < 22;
       };
 
+      /**
+       * Marks pixel `(x, y)` as visited and pushes it onto the flood-fill stack if light.
+       */
       const pushIfLight = (x, y) => {
         if (x < 0 || x >= cropSize || y < 0 || y >= cropSize) return;
         const idx = y * cropSize + x;
@@ -72,6 +82,10 @@ const GAME_BADGE_SPRITE = (() => {
   return entry;
 })();
 
+/**
+ * Draws the game medallion badge clipped to a circle centered at `(cx, cy)`
+ * with the specified `diameter` and opacity `alpha`. Returns `false` if not loaded yet.
+ */
 function drawGameBadge(cx, cy, diameter, alpha = 1.0) {
   if (!GAME_BADGE_SPRITE.loaded) return false;
   const src = GAME_BADGE_SPRITE.canvas || GAME_BADGE_SPRITE.img;
@@ -158,6 +172,10 @@ const introCrawlState = {
   completed: false
 };
 
+/**
+ * Resets the intro crawl animation state and re-enables `setup.showIntroScreen`
+ * so the opening narrative sequence plays from the beginning.
+ */
 function resetIntroScreen() {
   introCrawlState.startTime = null;
   introCrawlState.completed = false;
@@ -166,6 +184,11 @@ function resetIntroScreen() {
   }
 }
 
+/**
+ * Advances the intro sequence on user input:
+ * - First input fast-forwards any remaining crawl animation to its completed state.
+ * - Second input dismisses the intro screen (`setup.showIntroScreen = false`).
+ */
 function advanceIntroScreen() {
   if (typeof SFX !== "undefined" && typeof SFX.unlock === "function") {
     SFX.unlock();
@@ -185,6 +208,11 @@ function advanceIntroScreen() {
   }
 }
 
+/**
+ * Renders the full-screen opening story crawl (stage backdrop, dark overlay, pulsing
+ * badge emblem, vignette, rising gold dust, eased trilingual text lines, and prompt)
+ * and registers a full-screen click/tap hit box to advance.
+ */
 function drawIntroCrawlScreen() {
   if (typeof setup !== "undefined" && Array.isArray(setup.uiBoxes)) {
     setup.uiBoxes.length = 0;
@@ -283,6 +311,10 @@ function drawIntroCrawlScreen() {
   }
 }
 
+/**
+ * Global capture-phase keydown listener that advances or dismisses the intro crawl
+ * when any non-modifier key is pressed while `setup.showIntroScreen` is active.
+ */
 window.addEventListener("keydown", (e) => {
   if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
   if (typeof game === "undefined" || game.state !== "SELECT" || typeof setup === "undefined") return;
