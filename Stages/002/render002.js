@@ -1287,6 +1287,10 @@ const stage002Renderer = {
       handled = true;
     }
 
+    if (e.kind === "alien") {
+    return false;
+    }
+
     if (handled && (e.stunTimer || 0) > 0 && typeof drawEnemyStunStars === "function") {
       drawEnemyStunStars(e);
     }
