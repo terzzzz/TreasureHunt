@@ -1,36 +1,35 @@
-// js/physics.js //
+// js/physics.js // Core Physics, Projectiles, Camera & Shared Combat Engine
 "use strict";
 
 // Machine Gun & Bullet Pace Tuning
-const GUN_BURST_COUNT = 6;           // Rounds per burst
-const GUN_SHOT_INTERVAL = 0.095;     // Seconds between shots inside a burst
-const GUN_RELOAD_TIME = 0.68;        // Seconds pause between bursts
-const BULLET_SPEED_MULT = 0.56;      // -30% bullet speed compared to previous 0.80
-const BULLET_DROP_DIST_MULT = 0.42;  // Starts falling on ground much earlier
+const GUN_BURST_COUNT = 6;
+const GUN_SHOT_INTERVAL = 0.095;
+const GUN_RELOAD_TIME = 0.68;
+const BULLET_SPEED_MULT = 0.56;
+const BULLET_DROP_DIST_MULT = 0.42;
 
 // Normal Player Sight Range (used even when hero.traits.blind is active)
 const NORMAL_PLAYER_VISION_RANGE = 275;
 
-// Shared Boss & Projectile Impact Tuning
-const GIANT_POST_HIT_IDLE_SEC = 2.0;
-const BOWMAN_ARROW_KNOCK_SCALE = 0.42; // Lighter backward knockback/drag on arrow hit
-const BOWMAN_ARROW_STUN_SEC = 0.11;    // Shorter control-lock stun on arrow hit
+// Shared Projectile Impact Tuning
+const BOWMAN_ARROW_KNOCK_SCALE = 0.42;
+const BOWMAN_ARROW_STUN_SEC = 0.11;
 
 // Universal Low-HP Stun Tuning (< 30% HP)
 const ENEMY_LOW_HP_STUN_SEC = 0.8;
 const ENEMY_LOW_HP_THRESHOLD = 0.30;
 
 // Super Cannon (頂帽大炮) Tuning
-const CANNON_ROUNDS_PER_ROOM = 2;                        // Limited to 2 rounds per room
-const CANNON_DAMAGE = 200;                               // 200 AoE damage
-const CANNON_FUSE_SEC = 1.0;                             // Explodes 1.0 sec after shot
-const CANNON_AOE_RADIUS = 115;                           // Area of effect radius
-const CANNON_SPIN_RAD_PER_SEC = (3 * Math.PI * 2) / 0.8; // 3 full rotations per 0.8 sec
+const CANNON_ROUNDS_PER_ROOM = 2;
+const CANNON_DAMAGE = 200;
+const CANNON_FUSE_SEC = 1.0;
+const CANNON_AOE_RADIUS = 115;
+const CANNON_SPIN_RAD_PER_SEC = (3 * Math.PI * 2) / 0.8;
 
-// Start-Screen Alien Tuning
-const ALIEN_SAFE_START_SEC = 10.0;    // Holds fire for the first 10 seconds of gameplay
-const ALIEN_SIGHT_RANGE = 220;        // Fits inside the 2x zoomed camera (240px half-view)
-const ALIEN_CANNON_SPEED_MULT = 0.70; // -30% cannon projectile speed
+// Start-Screen Alien Tuning (Shared Across All Books' Starting Rooms)
+const ALIEN_SAFE_START_SEC = 10.0;
+const ALIEN_SIGHT_RANGE = 220;
+const ALIEN_CANNON_SPEED_MULT = 0.70;
 
 const TREASURE_RELIC_DEFS = [
   { variant: 0, label: "GOLD COIN CHEST",     score: 1500, w: 50, h: 38 },
@@ -90,14 +89,54 @@ const hero = {
 };
 
 /**
- * Axis-aligned bounding box (AABB) intersection test returning `true` when rectangles `a` and `b` overlap.
+- Resolves the active book's registered physics hooks from `UBBookRuntimes`.
+ */
+function getActivePhysicsHooks(scr) {
+  const s = scr || game.activeScreen;
+  const id = String((s && s.stageId) || game.stageId || "001").padStart(3, "0");
+  return globalThis.UBBookRuntimes?.get(id)?.physics || null;
+}
+
+/**
+- Returns `true` when the active stage uses slope/snow mechanics (Book 002).
+ */
+function isSlopeStageActive(scr) {
+  const hooks = getActivePhysicsHooks(scr);
+  if (hooks && typeof hooks.sampleSlopeFloorY === "function") return true;
+  return typeof isSnowStageActive002 === "function" && isSnowStageActive002(scr);
+}
+
+/**
+- Samples the active book's slope floor Y at `x`, or returns `null` on flat stages.
+ */
+function sampleActiveSlopeY(scr, x) {
+  const hooks = getActivePhysicsHooks(scr);
+  if (hooks && typeof hooks.sampleSlopeFloorY === "function") {
+    return hooks.sampleSlopeFloorY(scr, x);
+  }
+  return typeof sampleSlopeFloorY002 === "function" ? sampleSlopeFloorY002(scr, x) : null;
+}
+
+/**
+- Samples the hero's foot contact `{ y, grade }` on active slopes, or returns `null`.
+ */
+function getActiveHeroFootSlopeInfo(scr) {
+  const hooks = getActivePhysicsHooks(scr);
+  if (hooks && typeof hooks.getHeroFootSlopeInfo === "function") {
+    return hooks.getHeroFootSlopeInfo(scr);
+  }
+  return typeof getHeroFootSlopeInfo002 === "function" ? getHeroFootSlopeInfo002(scr) : null;
+}
+
+/**
+- Axis-aligned bounding box (AABB) intersection test returning `true` when rectangles `a` and `b` overlap.
  */
 function rectsOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
 /**
- * Emits `count` radial velocity particles at `(x, y)` with randomized angles, speeds, and lifetimes.
+- Emits `count` radial velocity particles at `(x, y)` with randomized angles, speeds, and lifetimes.
  */
 function spawnParticles(x, y, color, count = 8, speed = 160) {
   for (let i = 0; i < count; i++) {
@@ -116,8 +155,8 @@ function spawnParticles(x, y, color, count = 8, speed = 160) {
 }
 
 /**
- * Randomly distributes the three distinct treasure chests (`TREASURE_RELIC_DEFS`) across valid
- * floor, one-way, and slope surfaces inside a `TREASURE` room once per room entry.
+- Randomly distributes the three distinct treasure chests (`TREASURE_RELIC_DEFS`) across valid
+- floor, one-way, and slope surfaces inside a `TREASURE` room once per room entry.
  */
 function scatterTreasureRoomItems(scr) {
   if (!scr || scr._treasureScattered) return;
@@ -149,10 +188,10 @@ function scatterTreasureRoomItems(scr) {
   addSurfaceSpots(scr.solids);
   addSurfaceSpots(scr.oneWay);
 
-  if (Array.isArray(scr.slopes) && typeof sampleSlopeFloorY === "function") {
+  if (Array.isArray(scr.slopes)) {
     for (const sl of scr.slopes) {
       for (let cx = sl.x1 + 48; cx <= sl.x2 - 48; cx += 64) {
-        const sy = sampleSlopeFloorY(scr, cx);
+        const sy = sampleActiveSlopeY(scr, cx);
         if (sy !== null && cx > 175 && (!scr.exit || Math.abs(cx - scr.exit.x) > 54)) {
           spots.push({ x: cx, surfaceY: Math.round(sy) });
         }
@@ -198,8 +237,8 @@ function scatterTreasureRoomItems(scr) {
 }
 
 /**
- * Applies damage to the hunter if not currently invulnerable, triggering knockback velocity,
- * control lock, invulnerability frames, screen shake, and `GAMEOVER` state when HP reaches 0.
+- Applies damage to the hunter if not currently invulnerable, triggering knockback velocity,
+- control lock, invulnerability frames, screen shake, and `GAMEOVER` state when HP reaches 0.
  */
 function damageHero(amount, knockDir, knockScale = 1.0, stunDuration = 0.25) {
   if (hero.invulnTimer > 0 || game.state !== "PLAY") return false;
@@ -222,7 +261,7 @@ function damageHero(amount, knockDir, knockScale = 1.0, stunDuration = 0.25) {
 }
 
 /**
- * Returns the active viewport zoom factor (`1.0` in menus or debug mode, otherwise `game.camZoom`).
+- Returns the active viewport zoom factor (`1.0` in menus or debug mode, otherwise `game.camZoom`).
  */
 function getActiveCamZoom() {
   if (game.state !== "PLAY" && game.state !== "VICTORY_WALK") return 1.0;
@@ -230,7 +269,7 @@ function getActiveCamZoom() {
 }
 
 /**
- * Smoothly interpolates `game.camX` and `game.camY` toward the hero's center clamped within world bounds.
+- Smoothly interpolates `game.camX` and `game.camY` toward the hero's center clamped within world bounds.
  */
 function updateCamera() {
   const zoom = getActiveCamZoom();
@@ -243,8 +282,8 @@ function updateCamera() {
 }
 
 /**
- * Checks whether enemy `e` is inside the active camera view and within `NORMAL_PLAYER_VISION_RANGE`,
- * latching `e.seenByPlayer = true` so off-screen enemies remain dormant until spotted.
+- Checks whether enemy `e` is inside the active camera view and within `NORMAL_PLAYER_VISION_RANGE`,
+- latching `e.seenByPlayer = true` so off-screen enemies remain dormant until spotted.
  */
 function hasPlayerSeenEnemy(e) {
   if (!e || !e.alive) return false;
@@ -280,8 +319,8 @@ function hasPlayerSeenEnemy(e) {
 }
 
 /**
- * Returns `true` when the hero is standing exclusively on a passable `oneWay` platform
- * (and not supported by a solid block or slope).
+- Returns `true` when the hero is standing exclusively on a passable `oneWay` platform
+- (and not supported by a solid block or slope).
  */
 function canDropThroughOneWay(scr) {
   if (!hero.grounded || hero.onLadder) return false;
@@ -293,10 +332,8 @@ function canDropThroughOneWay(scr) {
   );
   if (onSolid) return false;
 
-  if (typeof getHeroFootSlopeInfo === "function") {
-    const slopeInfo = getHeroFootSlopeInfo(scr);
-    if (slopeInfo && Math.abs(footY - slopeInfo.y) <= 5) return false;
-  }
+  const slopeInfo = getActiveHeroFootSlopeInfo(scr);
+  if (slopeInfo && Math.abs(footY - slopeInfo.y) <= 5) return false;
 
   return scr.oneWay.some(p =>
     hero.x + hero.w > p.x &&
@@ -306,16 +343,15 @@ function canDropThroughOneWay(scr) {
 }
 
 /**
- * Advances one simulation step (`DT`) for the hunter: handles room-entry refills, aiming with
- * tremor jitter, asthma fatigue/stun, ladder climbing, jumping/drop-through, collisions,
- * room exit transitions, and weapon firing (burst machine gun, bone throw, and Missile Hat cannon).
+- Advances one simulation step (`DT`) for the hunter.
  */
 function stepHero(input, scr) {
   const GRAVITY = 1380;
   const WALK_SPEED = hero.stats.walkSpeed;
   const CLIMB_SPEED = hero.stats.climbSpeed;
   const JUMP_VEL = hero.stats.jumpVel;
-  const snowMode = typeof isSnowStageActive === "function" && isSnowStageActive(scr);
+  const hooks = getActivePhysicsHooks(scr);
+  const snowMode = isSlopeStageActive(scr);
 
   if (game._cannonRoomRef !== scr) {
     game._cannonRoomRef = scr;
@@ -399,8 +435,10 @@ function stepHero(input, scr) {
   if (!hero.onLadder) {
     const moveDir = (input.dHeld ? 1 : 0) - (input.aHeld ? 1 : 0);
     if (hero.controlLockTimer <= 0) {
-      if (snowMode && typeof applyStage002HeroMovement === "function") {
-        applyStage002HeroMovement(scr, moveDir, WALK_SPEED);
+      if (hooks && typeof hooks.applyHeroMovement === "function") {
+        hooks.applyHeroMovement(scr, moveDir, WALK_SPEED);
+      } else if (snowMode && typeof applyHeroMovement002 === "function") {
+        applyHeroMovement002(scr, moveDir, WALK_SPEED);
       } else {
         hero.vx = moveDir * WALK_SPEED;
       }
@@ -492,7 +530,7 @@ function stepHero(input, scr) {
       hero.gunReloadTimer = GUN_RELOAD_TIME;
     }
 
-  SFX.beep(780, 0.065, "square", 0.09, 180);
+    SFX.beep(780, 0.065, "square", 0.09, 180);
 
     const barrelHit = findSurfaceHit(scr, shoulderX, shoulderY, muzzle.x, muzzle.y);
     if (barrelHit) {
@@ -552,8 +590,8 @@ function stepHero(input, scr) {
 }
 
 /**
- * Integrates the hero's X and Y displacement against solid blocks, ladder floor hatches,
- * sloped snow terrain, and one-way platforms, updating `hero.grounded`.
+- Integrates the hero's X and Y displacement against solid blocks, ladder floor hatches,
+- sloped terrain, and one-way platforms, updating `hero.grounded`.
  */
 function resolveCollisions(scr, stunned, jumpedThisTick = false) {
   const onActiveLadder = hero.onLadder && hero.activeLadder;
@@ -592,8 +630,8 @@ function resolveCollisions(scr, stunned, jumpedThisTick = false) {
     }
   }
 
-  if (!hero.onLadder && Array.isArray(scr.slopes) && typeof getHeroFootSlopeInfo === "function") {
-    const slopeInfo = getHeroFootSlopeInfo(scr);
+  if (!hero.onLadder && Array.isArray(scr.slopes)) {
+    const slopeInfo = getActiveHeroFootSlopeInfo(scr);
     if (slopeInfo !== null) {
       const curBottom = hero.y + hero.h;
       if (hero.vy >= 0 && prevBottom <= slopeInfo.y + 15 && curBottom >= slopeInfo.y) {
@@ -625,10 +663,11 @@ function resolveCollisions(scr, stunned, jumpedThisTick = false) {
 }
 
 /**
- * Triggers the Super Cannon explosion at `(m.x, m.y)`, spawning particles and a shockwave
- * and dealing splash damage either to the hero (if `m.fromEnemy`) or to all enemies in radius.
+- Triggers the Super Cannon explosion at `(m.x, m.y)`, spawning particles and a shockwave
+- and dealing splash damage either to the hero (if `m.fromEnemy`) or to all enemies in radius.
  */
 function detonateCannonBall(m, scr) {
+  const hooks = getActivePhysicsHooks(scr);
   game.shakeTimer = 0.30;
   spawnParticles(m.x, m.y, "#ef4444", 24, 260);
   spawnParticles(m.x, m.y, "#facc15", 16, 210);
@@ -664,8 +703,12 @@ function detonateCannonBall(m, scr) {
     const closestY = Math.max(e.y, Math.min(m.y, e.y + e.h));
     const dist = Math.hypot(m.x - closestX, m.y - closestY);
     if (dist <= m.splashRadius) {
-      if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE" && typeof wakeYetiHand === "function") {
-        wakeYetiHand(e, m.x);
+      if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE") {
+        if (hooks && typeof hooks.wakeAmbushHazard === "function") {
+          hooks.wakeAmbushHazard(e, m.x);
+        } else if (typeof wakeYetiHand002 === "function") {
+          wakeYetiHand002(e, m.x);
+        }
       }
       damageEnemy(e, m.damage, m.x, m.y, true);
     }
@@ -673,8 +716,8 @@ function detonateCannonBall(m, scr) {
 }
 
 /**
- * Liang-Barsky ray/segment vs. AABB intersection test returning `{ x, y, t }` at the earliest
- * entry point along `(x1, y1) -> (x2, y2)`, or `null` if no intersection occurs.
+- Liang-Barsky ray/segment vs. AABB intersection test returning `{ x, y, t }` at the earliest
+- entry point along `(x1, y1) -> (x2, y2)`, or `null` if no intersection occurs.
  */
 function segmentHitsBox(x1, y1, x2, y2, box) {
   const minX = box.x, maxX = box.x + box.w;
@@ -712,8 +755,8 @@ function segmentHitsBox(x1, y1, x2, y2, box) {
 }
 
 /**
- * Computes the 2D line-segment intersection between `(x1, y1) -> (x2, y2)` and slope segment
- * `sl`, returning `{ x, y, t }` if they intersect within `[0, 1]`, or `null` otherwise.
+- Computes the 2D line-segment intersection between `(x1, y1) -> (x2, y2)` and slope segment
+- `sl`, returning `{ x, y, t }` if they intersect within `[0, 1]`, or `null` otherwise.
  */
 function segmentHitsSlope(x1, y1, x2, y2, sl) {
   const dx = x2 - x1;
@@ -734,8 +777,8 @@ function segmentHitsSlope(x1, y1, x2, y2, sl) {
 }
 
 /**
- * Finds the earliest solid block or terrain slope hit along the segment `(x1, y1) -> (x2, y2)`
- * in `scr`, returning `{ x, y, t }` or `null`.
+- Finds the earliest solid block or terrain slope hit along the segment `(x1, y1) -> (x2, y2)`
+- in `scr`, returning `{ x, y, t }` or `null`.
  */
 function findSurfaceHit(scr, x1, y1, x2, y2) {
   if (!scr) return null;
@@ -758,12 +801,13 @@ function findSurfaceHit(scr, x1, y1, x2, y2) {
 }
 
 /**
- * Updates item pickups (chicken, Missile Hat, crown, treasure relics) and steps all active
- * player bullets, thrown bones, enemy projectiles, and bouncing timed cannonballs.
+- Updates item pickups (chicken, Missile Hat, crown, treasure relics) and steps all active
+- player bullets, thrown bones, enemy projectiles, and bouncing timed cannonballs.
  */
 function stepProjectilesAndPickups(scr) {
   scatterTreasureRoomItems(scr);
-  const snowMode = typeof isSnowStageActive === "function" && isSnowStageActive(scr);
+  const hooks = getActivePhysicsHooks(scr);
+  const snowMode = isSlopeStageActive(scr);
   if (!Array.isArray(game.enemyProjectiles)) game.enemyProjectiles = [];
 
   for (const p of scr.pickups) {
@@ -871,7 +915,6 @@ function stepProjectilesAndPickups(scr) {
     if (hitEnemy) game.bones.splice(i, 1);
   }
 
-  // Enemy ranged projectiles (aimed arrows follow straight diagonal vector without gravity)
   for (let i = game.enemyProjectiles.length - 1; i >= 0; i--) {
     const proj = game.enemyProjectiles[i];
     proj.life = (proj.life ?? 5.5) - DT;
@@ -963,8 +1006,8 @@ function stepProjectilesAndPickups(scr) {
       }
     }
 
-    if (m.vy >= 0 && Array.isArray(scr.slopes) && typeof sampleSlopeFloorY === "function") {
-      const slY = sampleSlopeFloorY(scr, m.x);
+    if (m.vy >= 0 && Array.isArray(scr.slopes)) {
+      const slY = sampleActiveSlopeY(scr, m.x);
       if (slY !== null && prevBottom <= slY + 14 && m.y + r >= slY) {
         if (landedSurfaceY === null || slY < landedSurfaceY) landedSurfaceY = slY;
       }
@@ -1003,8 +1046,12 @@ function stepProjectilesAndPickups(scr) {
         if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE") {
           const ex = e.x + e.w * 0.5;
           const ey = e.y + e.h * 0.5;
-          if (Math.hypot(m.x - ex, m.y - ey) <= 68 && typeof wakeYetiHand === "function") {
-            wakeYetiHand(e, m.x);
+          if (Math.hypot(m.x - ex, m.y - ey) <= 68) {
+            if (hooks && typeof hooks.wakeAmbushHazard === "function") {
+              hooks.wakeAmbushHazard(e, m.x);
+            } else if (typeof wakeYetiHand002 === "function") {
+              wakeYetiHand002(e, m.x);
+            }
           }
           continue;
         }
@@ -1026,67 +1073,14 @@ function stepProjectilesAndPickups(scr) {
 }
 
 /**
- * Transitions a `giant` axeman into an alerted pursuit state facing the hero and refreshes
- * its aggro timer.
- */
-function alertGiantAxeman(enemy) {
-  if (!enemy || enemy.kind !== "giant") return;
-  const heroCenterX = hero.x + hero.w * 0.5;
-  const enemyCenterX = enemy.x + enemy.w * 0.5;
-
-  if (!enemy.alerted) {
-    enemy.alertTimer = 0.75;
-    SFX.beep(165, 0.14, "sawtooth", 0.08, 220);
-  }
-  enemy.alerted = true;
-  enemy.aggroTimer = 8.0;
-  enemy.facing = heroCenterX < enemyCenterX ? -1 : 1;
-  enemy.vx = enemy.facing * Math.abs(enemy.vx || 54);
-
-  if (enemy.aiState === "PATROL" || enemy.aiState === "WALK") {
-    enemy.aiState = "CHASE";
-  }
-}
-
-/**
- * Checks whether enemy `g` has unobstructed horizontal line-of-sight to the hero on the same
- * tier, accounting for facing cone, close rear proximity (`<= 110` px), and vertical walls.
- */
-function hasGiantLineOfSight(scr, g) {
-  const gx = g.x + g.w * 0.5;
-  const hx = hero.x + hero.w * 0.5;
-  const dx = hx - gx;
-  const absDx = Math.abs(dx);
-
-  const dy = Math.abs((hero.y + hero.h) - (g.y + g.h));
-  if (dy > (g.isBoss ? 150 : 120)) return false;
-
-  const inFront = (dx * g.facing >= 0) && (absDx <= (g.visionRange || 420));
-  const closeBehind = absDx <= 110;
-  if (!inFront && !closeBehind) return false;
-
-  const eyeY = g.y + g.h * 0.30;
-  const minRayX = Math.min(gx, hx);
-  const maxRayX = Math.max(gx, hx);
-  for (const s of scr.solids) {
-    if (s.w <= 36 && s.h > 40 && s.y <= eyeY && s.y + s.h >= eyeY) {
-      if (s.x + s.w > minRayX && s.x < maxRayX) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
-/**
- * Finds the highest supporting surface Y coordinate (slope, solid block, or one-way platform)
- * under `(footX, footY)` within `tolerance` pixels, or returns `null` if over a gap.
+- Finds the highest supporting surface Y coordinate (slope, solid block, or one-way platform)
+- under `(footX, footY)` within `tolerance` pixels, or returns `null` if over a gap.
  */
 function getSupportingFloorYAt(scr, footX, footY, tolerance = 28) {
   let bestY = null;
 
-  if (Array.isArray(scr.slopes) && scr.slopes.length > 0 && typeof sampleSlopeFloorY === "function") {
-    const slY = sampleSlopeFloorY(scr, footX);
+  if (Array.isArray(scr.slopes) && scr.slopes.length > 0) {
+    const slY = sampleActiveSlopeY(scr, footX);
     if (slY !== null && Math.abs(slY - footY) <= tolerance + 8) {
       bestY = slY;
     }
@@ -1113,8 +1107,8 @@ function getSupportingFloorYAt(scr, footX, footY, tolerance = 28) {
 }
 
 /**
- * Aligns enemy `e` vertically to the supporting surface beneath its center foot, or marks it
- * as `fallingIntoChasm` on Snow Peak stages when no ground exists below.
+- Aligns enemy `e` vertically to the supporting surface beneath its center foot, or marks it
+- as `fallingIntoChasm` on slope stages when no ground exists below.
  */
 function snapEnemyToGround(scr, e) {
   if (e.fallingIntoChasm) return;
@@ -1127,15 +1121,15 @@ function snapEnemyToGround(scr, e) {
     return;
   }
 
-  if (typeof isSnowStageActive === "function" && isSnowStageActive(scr)) {
+  if (isSlopeStageActive(scr)) {
     e.fallingIntoChasm = true;
     e.vy = 80;
   }
 }
 
 /**
- * Applies `dmg` to `enemy`, handles death rewards (score, Hat drop on Alien kill, boss clear
- * flag), triggers the one-time `< 30%` HP stun lock, and dispatches stage-specific hit hooks.
+- Applies `dmg` to `enemy`, handles death rewards (score, Hat drop on Alien kill, boss clear
+- flag), triggers the one-time `< 30%` HP stun lock, and dispatches the active book's hit hook.
  */
 function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
   if (!enemy || !enemy.alive) return;
@@ -1186,7 +1180,6 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     return;
   }
 
-  // Trigger 0.8s stun once when HP passes below 30%
   const threshold30 = maxHp * ENEMY_LOW_HP_THRESHOLD;
   if (!enemy._below30StunDone && prevHp >= threshold30 && enemy.hp < threshold30) {
     enemy._below30StunDone = true;
@@ -1201,21 +1194,19 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     SFX.beep(310, 0.14, "triangle", 0.08, 170);
   }
 
-  if (enemy.kind === "giant") {
-    alertGiantAxeman(enemy);
-  }
-  if (typeof onStage001EnemyDamaged === "function") {
-    onStage001EnemyDamaged(enemy);
-  }
-  if (typeof onStage002EnemyDamaged === "function") {
-    onStage002EnemyDamaged(enemy, hitX, isCannonBlast);
+  const hooks = getActivePhysicsHooks(game.activeScreen);
+  if (hooks && typeof hooks.onEnemyDamaged === "function") {
+    hooks.onEnemyDamaged(enemy, hitX, isCannonBlast);
+  } else {
+    if (typeof onEnemyDamaged001 === "function") onEnemyDamaged001(enemy);
+    if (typeof onEnemyDamaged002 === "function") onEnemyDamaged002(enemy, hitX, isCannonBlast);
   }
 }
 
 /**
- * Steps AI, physics, knockback, stun states, and attacks for all active enemies in `scr`,
- * delegating stage-exclusive enemies to `stepStage001Enemy` / `stepStage002Enemy` and
- * updating shared Start-Screen Alien and Giant/Boss behavior.
+- Steps AI, physics, knockback, stun states, and attacks for all active enemies in `scr`,
+- delegating stage-specific enemies to the active book runtime (`physics001` / `physics002`)
+- and updating the shared Start-Screen Hat Alien.
  */
 function stepEnemies(scr) {
   if (game.roomType === "START" && game.transitions === 0 && !hero.hasMissileHat && !scr._alienSpawned) {
@@ -1223,12 +1214,12 @@ function stepEnemies(scr) {
   }
 
   const atkMult = getCompoundAttackMultiplier(game.transitions);
+  const hooks = getActivePhysicsHooks(scr);
 
   for (const e of scr.enemies) {
     if (!e.alive) continue;
     if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - DT);
 
-    // Handle enemy falling into bottomless chasm
     if (e.fallingIntoChasm) {
       e.vy = (e.vy || 0) + 1280 * DT;
       e.x += (e.knockVx || 0) * 0.4 * DT;
@@ -1241,7 +1232,6 @@ function stepEnemies(scr) {
       continue;
     }
 
-    // Handle Super Cannon knockback displacement
     if (e.knockTimer > 0) {
       e.knockTimer = Math.max(0, e.knockTimer - DT);
       if ((e.stunTimer || 0) > 0) e.stunTimer = Math.max(0, e.stunTimer - DT);
@@ -1250,12 +1240,11 @@ function stepEnemies(scr) {
       continue;
     }
 
-    // Stage 002 ambush hazards that ignore standard stun
-    if (e.kind === "yeti_hand" && typeof stepStage002Enemy === "function") {
-      if (stepStage002Enemy(e, scr, atkMult, false)) continue;
+    if (e.kind === "yeti_hand") {
+      if (hooks && typeof hooks.stepEnemy === "function" && hooks.stepEnemy(e, scr, atkMult, false)) continue;
+      if (typeof stepEnemy002 === "function" && stepEnemy002(e, scr, atkMult, false)) continue;
     }
 
-    // Universal < 30% HP 0.8s stun lock
     if ((e.stunTimer || 0) > 0 && e.aiState !== "LEAP") {
       e.stunTimer = Math.max(0, e.stunTimer - DT);
       const footY = e.y + e.h;
@@ -1291,11 +1280,14 @@ function stepEnemies(scr) {
 
     const playerSawEnemy = hasPlayerSeenEnemy(e);
 
-    // Delegate Stage-specific enemies
-    if (typeof stepStage001Enemy === "function" && stepStage001Enemy(e, scr, atkMult, playerSawEnemy)) {
+    // Delegate Stage-specific enemies via active book runtime (with safe fallbacks)
+    if (hooks && typeof hooks.stepEnemy === "function" && hooks.stepEnemy(e, scr, atkMult, playerSawEnemy)) {
       continue;
     }
-    if (typeof stepStage002Enemy === "function" && stepStage002Enemy(e, scr, atkMult, playerSawEnemy)) {
+    if (typeof stepEnemy001 === "function" && stepEnemy001(e, scr, atkMult, playerSawEnemy)) {
+      continue;
+    }
+    if (typeof stepEnemy002 === "function" && stepEnemy002(e, scr, atkMult, playerSawEnemy)) {
       continue;
     }
 
@@ -1350,214 +1342,12 @@ function stepEnemies(scr) {
           }
         }
       }
-      continue;
-    }
-
-    // Shared Giant / Boss Titan
-    if (e.kind === "giant") {
-      if (e.alertTimer > 0) e.alertTimer = Math.max(0, e.alertTimer - DT);
-      if (e.chargeCooldown > 0) e.chargeCooldown = Math.max(0, e.chargeCooldown - DT);
-
-      if (e.postHitIdleTimer > 0) {
-        e.postHitIdleTimer = Math.max(0, e.postHitIdleTimer - DT);
-        e.alerted = false;
-        e.aggroTimer = 0;
-        e.aiState = "IDLE";
-        e.weaponAngle = -0.25;
-        e.vx = (e.facing || -1) * Math.abs(e.vx || 54);
-        snapEnemyToGround(scr, e);
-        if (e.postHitIdleTimer === 0) {
-          e.aiState = "PATROL";
-        }
-        continue;
-      }
-
-      if (!playerSawEnemy) {
-        e.alerted = false;
-        e.aggroTimer = 0;
-        e.aiState = "PATROL";
-        e.animTimer += DT;
-        e.vx = (e.facing || -1) * Math.abs(e.vx || 54);
-        e.x += e.vx * DT;
-        e.weaponAngle = -0.35 + Math.sin(Math.floor(e.animTimer * 8)) * 0.12;
-        if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); }
-        if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); }
-        e.facing = e.vx < 0 ? -1 : 1;
-        snapEnemyToGround(scr, e);
-        continue;
-      }
-
-      const gx = e.x + e.w * 0.5;
-      const hx = hero.x + hero.w * 0.5;
-      const dx = hx - gx;
-      const distToHero = Math.abs(dx);
-      const sameFloor = Math.abs((hero.y + hero.h) - (e.y + e.h)) < (e.isBoss ? 150 : 120);
-      const canSeeHero = hasGiantLineOfSight(scr, e);
-
-      if (canSeeHero) {
-        alertGiantAxeman(e);
-      } else if (e.alerted && !e.isBoss) {
-        e.aggroTimer -= DT;
-        if (e.aggroTimer <= 0 && distToHero > 520) {
-          e.alerted = false;
-          e.aiState = "PATROL";
-        }
-      }
-
-      const meleeReach = e.isBoss ? 132 : 98;
-      const chargeMinRange = e.isBoss ? 110 : 75;
-      const chargeMaxRange = e.isBoss ? 560 : 520;
-
-      if (e.aiState === "PATROL" || e.aiState === "WALK") {
-        e.animTimer += DT;
-        e.vx = (e.facing || -1) * Math.abs(e.vx || 54);
-        e.x += e.vx * DT;
-        e.weaponAngle = -0.35 + Math.sin(Math.floor(e.animTimer * 8)) * 0.12;
-        if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); }
-        if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); }
-        e.facing = e.vx < 0 ? -1 : 1;
-      } else if (e.aiState === "CHASE") {
-        e.animTimer += DT * 1.45;
-        e.facing = dx < 0 ? -1 : 1;
-        e.vx = e.facing * Math.abs(e.vx || 54);
-        e.weaponAngle = -0.45 + Math.sin(e.animTimer * 12) * 0.18;
-
-        if (distToHero <= meleeReach && sameFloor) {
-          e.aiState = "STAND_WINDUP";
-          e.aiTimer = 0.34;
-        } else if (
-          e.chargeCooldown <= 0 &&
-          sameFloor &&
-          distToHero >= chargeMinRange &&
-          distToHero <= chargeMaxRange
-        ) {
-          e.aiState = "CHARGE_WINDUP";
-          e.aiTimer = 0.40;
-          e.chargeDir = e.facing;
-          SFX.beep(125, 0.18, "sawtooth", 0.09, 85);
-        } else {
-          const step = e.facing * (e.chaseSpeed || 96) * DT;
-          e.x = Math.max(e.minX, Math.min(e.maxX - e.w, e.x + step));
-        }
-      } else if (e.aiState === "STAND_WINDUP") {
-        e.aiTimer -= DT;
-        e.weaponAngle = -1.4;
-        if (e.aiTimer <= 0) {
-          e.aiState = "STAND_STRIKE";
-          e.aiTimer = 0.18;
-          e.struckThisSwing = false;
-          SFX.beep(130, 0.14, "sawtooth", 0.09, 70);
-        }
-      } else if (e.aiState === "STAND_STRIKE") {
-        e.aiTimer -= DT;
-        e.weaponAngle = 1.45;
-        if (!e.struckThisSwing) {
-          const wpnLen = e.weaponLength || 68;
-          const axeBox = {
-            x: e.facing === 1 ? e.x + e.w * 0.45 : e.x + e.w * 0.55 - wpnLen,
-            y: e.y + e.h * 0.18,
-            w: wpnLen,
-            h: e.h * 0.78
-          };
-          if (rectsOverlap(hero, axeBox)) {
-            e.struckThisSwing = true;
-            if (damageHero(e.cleaveAtk || Math.round(24 * atkMult), e.facing)) {
-              e.postHitIdleTimer = GIANT_POST_HIT_IDLE_SEC;
-              e.aiState = "IDLE";
-              e.alerted = false;
-              e.aggroTimer = 0;
-              e.weaponAngle = -0.25;
-              snapEnemyToGround(scr, e);
-              continue;
-            }
-          }
-        }
-        if (e.aiTimer <= 0) {
-          e.aiState = "RECOVER";
-          e.aiTimer = 0.42;
-        }
-      } else if (e.aiState === "CHARGE_WINDUP") {
-        e.aiTimer -= DT;
-        e.weaponAngle = -1.55;
-        if (e.aiTimer <= 0) {
-          e.aiState = "CHARGE_RUN";
-          e.aiTimer = 1.15;
-          e.chargeDistTraveled = 0;
-          e.struckThisSwing = false;
-          e.chargeCooldown = 2.6;
-          SFX.beep(155, 0.22, "sawtooth", 0.1, 65);
-        }
-      } else if (e.aiState === "CHARGE_RUN") {
-        e.aiTimer -= DT;
-        e.animTimer += DT * 2.4;
-        const dir = e.chargeDir || e.facing;
-        e.facing = dir;
-        e.vx = dir * Math.abs(e.vx || 54);
-        e.weaponAngle = Math.sin(e.animTimer * 22) * 1.35;
-
-        const moveStep = dir * (e.chargeSpeed || 122.5) * DT;
-        const nextX = Math.max(e.minX, Math.min(e.maxX - e.w, e.x + moveStep));
-        const actualMoved = Math.abs(nextX - e.x);
-        e.x = nextX;
-        e.chargeDistTraveled += actualMoved;
-
-        if (Math.random() < 0.45) {
-          spawnParticles(e.x + e.w * 0.5, e.y + e.h - 4, "#94a3b8", 1, 70);
-        }
-
-        if (!e.struckThisSwing) {
-          const wpnLen = e.weaponLength || 68;
-          const swingBox = {
-            x: dir === 1 ? e.x + e.w * 0.35 : e.x + e.w * 0.65 - wpnLen,
-            y: e.y + e.h * 0.16,
-            w: wpnLen,
-            h: e.h * 0.80
-          };
-          if (rectsOverlap(hero, swingBox)) {
-            e.struckThisSwing = true;
-            if (damageHero(e.chargeAtk || Math.round(24 * atkMult), dir)) {
-              e.postHitIdleTimer = GIANT_POST_HIT_IDLE_SEC;
-              e.aiState = "IDLE";
-              e.alerted = false;
-              e.aggroTimer = 0;
-              e.weaponAngle = -0.25;
-              snapEnemyToGround(scr, e);
-              continue;
-            }
-          }
-        }
-
-        const hitBoundary = actualMoved < Math.abs(moveStep) * 0.25;
-        if (e.aiTimer <= 0 || e.chargeDistTraveled >= (e.chargeMaxDist || 260) || hitBoundary) {
-          e.aiState = "RECOVER";
-          e.aiTimer = 0.55;
-        }
-      } else if (e.aiState === "RECOVER") {
-        e.aiTimer -= DT;
-        e.weaponAngle = 0.85;
-        if (e.aiTimer <= 0) {
-          e.vx = (e.facing || -1) * Math.abs(e.vx || 54);
-          e.aiState = e.alerted ? "CHASE" : "PATROL";
-        }
-      }
-
-      snapEnemyToGround(scr, e);
-
-      if (rectsOverlap(hero, e)) {
-        if (damageHero(e.atk || Math.round(24 * atkMult), hero.x < e.x ? -1 : 1)) {
-          e.postHitIdleTimer = GIANT_POST_HIT_IDLE_SEC;
-          e.aiState = "IDLE";
-          e.alerted = false;
-          e.aggroTimer = 0;
-          e.weaponAngle = -0.25;
-        }
-      }
     }
   }
 }
 
 /**
- * Advances active visual particles, expanding cannon shockwaves, and Book 002 falling snow.
+- Advances active visual particles, expanding cannon shockwaves, and active book weather.
  */
 function stepParticles() {
   for (let i = game.particles.length - 1; i >= 0; i--) {
@@ -1575,9 +1365,11 @@ function stepParticles() {
     sw.radius = 14 + (sw.maxRadius - 14) * progress;
     if (sw.life <= 0) game.shockwaves.splice(i, 1);
   }
-  if (typeof isSnowStageActive === "function" && isSnowStageActive(game.activeScreen) && typeof SNOW_SYSTEM !== "undefined") {
-    const bgName = game.activeScreen?.bgTemplate || "bg001";
-    const wind = (bgName === "bg003" || bgName === "bg004") ? -18 : -6;
-    SNOW_SYSTEM.step(DT, game.worldW, game.worldH, wind);
+
+  const hooks = getActivePhysicsHooks(game.activeScreen);
+  if (hooks && typeof hooks.stepWeather === "function") {
+    hooks.stepWeather(game.activeScreen);
+  } else if (typeof stepWeather002 === "function") {
+    stepWeather002(game.activeScreen);
   }
 }
