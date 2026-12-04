@@ -1,4 +1,4 @@
-// js/physics002.js //
+// Stages/002/physics002.js // Book 002 (Snow Peak) Slopes, Weather & Enemy AI
 "use strict";
 
 // Bowman Crossbow Tuning (Book 002 — Snow Peak)
@@ -18,6 +18,7 @@ const ALPHA_WOLF_HOWL_COOLDOWN = 7.0;
 const ALPHA_WOLF_SUMMON_COUNT = 2;
 
 // Yeti Boss Tuning (Book 002 — Snow Peak)
+const YETI_POST_HIT_IDLE_SEC_002 = 2.0;
 const YETI_WALK_SPEED = 42;
 const YETI_CHASE_SPEED = 48;
 const YETI_MELEE_REACH = 122;
@@ -25,33 +26,30 @@ const YETI_MELEE_COOLDOWN = 1.15;
 const YETI_SUMMON_COOLDOWN = 3.6;
 const YETI_MAX_ACTIVE_HANDS = 6;
 
-// 6-frame melee timing (Stages/002/monsters/yeti002.jpg: Frame 3 is the ice-claw strike)
-const YETI_MELEE_FRAME_DURATIONS = [0.12, 0.14, 0.11, 0.16, 0.13, 0.13];
-
-// 4-frame arms-raised summon timing (Stages/002/monsters/yeti003.jpeg: Frame 2 triggers 3 hands)
-const YETI_SUMMON_FRAME_DURATIONS = [0.16, 0.18, 0.42, 0.18];
+const YETI_MELEE_FRAME_DURATIONS_002 = [0.12, 0.14, 0.11, 0.16, 0.13, 0.13];
+const YETI_SUMMON_FRAME_DURATIONS_002 = [0.16, 0.18, 0.42, 0.18];
 
 /**
- * Returns `true` when the active room or selected book belongs to Book `002` (Snow Peak).
+- Returns `true` when the active room or selected book belongs to Book `002` (Snow Peak).
  */
-function isSnowStageActive(scr) {
+function isSnowStageActive002(scr) {
   const s = scr || game.activeScreen;
   return Boolean((s && s.stageId === "002") || game.stageId === "002");
 }
 
 /**
- * Identifies whether enemy entity `e` is Snow Peak's Abominable Yeti boss.
+- Identifies whether enemy entity `e` is Snow Peak's Abominable Yeti boss.
  */
-function isSnowPeakYetiBoss(e, scr) {
+function isSnowPeakYetiBoss002(e, scr) {
   if (!e) return false;
   if (e.kind === "yeti") return true;
-  return Boolean(e.kind === "giant" && e.isBoss && isSnowStageActive(scr));
+  return Boolean(e.kind === "giant" && e.isBoss && isSnowStageActive002(scr));
 }
 
 /**
- * Evaluates the highest slope surface Y coordinate at horizontal position `x`, or `null` if none.
+- Evaluates the highest slope surface Y coordinate at horizontal position `x`, or `null` if none.
  */
-function sampleSlopeFloorY(scr, x) {
+function sampleSlopeFloorY002(scr, x) {
   if (!scr || !Array.isArray(scr.slopes) || scr.slopes.length === 0) return null;
   let bestY = null;
   for (const sl of scr.slopes) {
@@ -65,10 +63,10 @@ function sampleSlopeFloorY(scr, x) {
 }
 
 /**
- * Probes the hero's center and foot edges against `scr.slopes`, returning `{ y, grade }`
- * for the highest contacting slope or `null` if not on a slope.
+- Probes the hero's center and foot edges against `scr.slopes`, returning `{ y, grade }`
+- for the highest contacting slope or `null` if not on a slope.
  */
-function getHeroFootSlopeInfo(scr) {
+function getHeroFootSlopeInfo002(scr) {
   if (!scr || !Array.isArray(scr.slopes) || scr.slopes.length === 0) return null;
   const cx = hero.x + hero.w * 0.5;
   const probes = [cx, hero.x + 8, hero.x + hero.w - 8];
@@ -93,12 +91,12 @@ function getHeroFootSlopeInfo(scr) {
 }
 
 /**
- * Applies Book 002 snow-physics acceleration, ice-friction deceleration, and slope grade assist
- * to `hero.vx`.
+- Applies Book 002 snow-physics acceleration, ice-friction deceleration, and slope grade assist
+- to `hero.vx`.
  */
-function applyStage002HeroMovement(scr, moveDir, walkSpeed) {
+function applyHeroMovement002(scr, moveDir, walkSpeed) {
   if (hero.grounded) {
-    const slopeInfo = getHeroFootSlopeInfo(scr);
+    const slopeInfo = getHeroFootSlopeInfo002(scr);
     const slopeGrade = slopeInfo ? slopeInfo.grade : 0;
     const slopeAssist = moveDir !== 0 ? (1 + Math.max(-0.08, Math.min(0.12, moveDir * slopeGrade * 0.25))) : 1;
     const targetVx = moveDir * walkSpeed * slopeAssist;
@@ -121,10 +119,20 @@ function applyStage002HeroMovement(scr, moveDir, walkSpeed) {
 }
 
 /**
- * Transitions a dormant `yeti_hand` hazard from `"IDLE"` into its `"EMERGE"` wind-up state
- * facing `sourceX`.
+- Advances Book 002 falling snow weather particles.
  */
-function wakeYetiHand(e, sourceX) {
+function stepWeather002(scr) {
+  if (!isSnowStageActive002(scr) || typeof SNOW_SYSTEM === "undefined") return;
+  const bgName = scr?.bgTemplate || "bg001";
+  const wind = (bgName === "bg003" || bgName === "bg004") ? -18 : -6;
+  SNOW_SYSTEM.step(DT, game.worldW, game.worldH, wind);
+}
+
+/**
+- Transitions a dormant `yeti_hand` hazard from `"IDLE"` into its `"EMERGE"` wind-up state
+- facing `sourceX`.
+ */
+function wakeYetiHand002(e, sourceX) {
   if (!e || !e.alive || e.kind !== "yeti_hand") return false;
   if ((e.aiState || "IDLE") !== "IDLE") return false;
   const ex = e.x + e.w * 0.5;
@@ -139,10 +147,10 @@ function wakeYetiHand(e, sourceX) {
 }
 
 /**
- * Finds the solid ground segment (`{ minX, maxX, y }`) underneath `targetX` near `fallbackY`
- * so Yeti-summoned hands never spawn floating over chasm gaps.
+- Finds the solid ground segment (`{ minX, maxX, y }`) underneath `targetX` near `fallbackY`
+- so Yeti-summoned hands never spawn floating over chasm gaps.
  */
-function findOuterFloorSegmentAt(scr, targetX, fallbackY) {
+function findOuterFloorSegmentAt002(scr, targetX, fallbackY) {
   let bestSeg = null;
   let bestDistY = Infinity;
 
@@ -160,10 +168,10 @@ function findOuterFloorSegmentAt(scr, targetX, fallbackY) {
 }
 
 /**
- * Spawns up to three staggered `yeti_hand` ambushes directly beneath the player's outer-platform
- * position up to `YETI_MAX_ACTIVE_HANDS`.
+- Spawns up to three staggered `yeti_hand` ambushes directly beneath the player's outer-platform
+- position up to `YETI_MAX_ACTIVE_HANDS`.
  */
-function summonThreeYetiHandsUnderHero(yeti, scr) {
+function summonThreeYetiHandsUnderHero002(yeti, scr) {
   if (!scr || !Array.isArray(scr.enemies)) return;
 
   const activeHands = scr.enemies.filter(en => en.alive && en.kind === "yeti_hand").length;
@@ -173,13 +181,11 @@ function summonThreeYetiHandsUnderHero(yeti, scr) {
   const heroFootY = hero.y + hero.h;
   const yetiFootY = yeti.y + yeti.h;
 
-  // Locate the outer ground platform below the player
-  const seg = findOuterFloorSegmentAt(scr, hx, Math.max(heroFootY, yetiFootY - 40));
+  const seg = findOuterFloorSegmentAt002(scr, hx, Math.max(heroFootY, yetiFootY - 40));
   const minSpawnX = seg ? (seg.minX + 18) : 42;
   const maxSpawnX = seg ? (seg.maxX - 18) : (game.worldW - 42);
   const floorY = seg ? seg.y : (getSupportingFloorYAt(scr, hx, heroFootY, 90) ?? yetiFootY);
 
-  // Cluster 3 hands directly below where the player is standing (center, left, right)
   const rawPositions = [hx, hx - 34, hx + 34];
   const windups = [1.18, 1.30, 1.42];
   const handW = 30;
@@ -219,10 +225,10 @@ function summonThreeYetiHandsUnderHero(yeti, scr) {
 }
 
 /**
- * Spawns up to two alerted Frost Wolf reinforcements on valid supporting ground around a
- * howling Silver Alpha Wolf (capped at 6 total active wolves).
+- Spawns up to two alerted Frost Wolf reinforcements on valid supporting ground around a
+- howling Silver Alpha Wolf (capped at 6 total active wolves).
  */
-function summonAlphaWolfPack(alpha, scr) {
+function summonAlphaWolfPack002(alpha, scr) {
   const existingWolves = (scr.enemies || []).filter(
     e => e.alive && (e.kind === "wolf" || e.kind === "alpha_wolf")
   ).length;
@@ -243,11 +249,13 @@ function summonAlphaWolfPack(alpha, scr) {
     if ((scr.solids || []).some(s => rectsOverlap(pupBox, s))) continue;
 
     let pup;
-    if (typeof createEnemyInstance === "function") {
+    if (typeof createEnemyInstance002 === "function") {
+      pup = createEnemyInstance002("wolf", sx, floorY, alpha.minX, alpha.maxX, game.transitions || 0, false);
+    } else if (typeof createEnemyInstance === "function") {
       pup = createEnemyInstance("wolf", sx, floorY, alpha.minX, alpha.maxX, game.transitions || 0, false);
     } else {
-      const mult = typeof getCompoundAttackMultiplier === "function"
-        ? getCompoundAttackMultiplier(game.transitions || 0)
+      const mult = typeof getCompoundAttackMultiplier002 === "function"
+        ? getCompoundAttackMultiplier002(game.transitions || 0)
         : 1;
       pup = {
         kind: "wolf",
@@ -295,10 +303,10 @@ function summonAlphaWolfPack(alpha, scr) {
 }
 
 /**
- * Fires a gravity-free crossbow bolt from bowman `e` aimed directly at the hero's center mass
- * within a clamped pitch cone.
+- Fires a gravity-free crossbow bolt from bowman `e` aimed directly at the hero's center mass
+- within a clamped pitch cone.
  */
-function fireBowmanAimedArrow(e, atkMult) {
+function fireBowmanAimedArrow002(e, atkMult) {
   const originX = e.x + e.w * 0.5;
   const originY = e.y + e.h * 0.36;
   const targetX = hero.x + hero.w * 0.5;
@@ -341,19 +349,19 @@ function fireBowmanAimedArrow(e, atkMult) {
 }
 
 /**
- * Applies Super Cannon knockback velocity to non-boss Snow Peak enemies and alerts the Yeti boss,
- * Crossbowman, or Wolves when hit.
+- Applies Super Cannon knockback velocity to non-boss Snow Peak enemies and alerts the Yeti boss,
+- Crossbowman, or Wolves when hit.
  */
-function onStage002EnemyDamaged(enemy, hitX, isCannonBlast) {
+function onEnemyDamaged002(enemy, hitX, isCannonBlast) {
   if (!enemy) return;
 
-  if (isCannonBlast && !enemy.isBoss && enemy.kind !== "yeti_hand" && isSnowStageActive()) {
+  if (isCannonBlast && !enemy.isBoss && enemy.kind !== "yeti_hand" && isSnowStageActive002()) {
     const pushDir = (enemy.x + enemy.w * 0.5) >= hitX ? 1 : -1;
     enemy.knockVx = pushDir * 255;
     enemy.knockTimer = 0.34;
   }
 
-  if (isSnowPeakYetiBoss(enemy)) {
+  if (isSnowPeakYetiBoss002(enemy)) {
     enemy.alerted = true;
     enemy.aggroTimer = 10.0;
     if (enemy.aiState === "PATROL" || enemy.aiState === "IDLE") {
@@ -374,13 +382,12 @@ function onStage002EnemyDamaged(enemy, hitX, isCannonBlast) {
 }
 
 /**
- * Steps Book 002 (Snow Peak) exclusive enemies—the Abominable Yeti boss (6-frame melee claw and
- * 4-frame hand-summon), Yeti Hand ambushes, Frost/Silver Alpha Wolves, and Snow Crossbowmen—
- * returning `true` if `e` was handled.
+- Steps Book 002 (Snow Peak) exclusive enemies—the Abominable Yeti boss, Yeti Hand ambushes,
+- Frost/Silver Alpha Wolves, and Snow Crossbowmen—returning `true` if `e` was handled.
  */
-function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
+function stepEnemy002(e, scr, atkMult, playerSawEnemy) {
   // 1. Snow Peak Final Boss: The Abominable Yeti
-  if (isSnowPeakYetiBoss(e, scr)) {
+  if (isSnowPeakYetiBoss002(e, scr)) {
     if (e.meleeCooldown > 0) e.meleeCooldown = Math.max(0, e.meleeCooldown - DT);
     if (e.summonCooldown > 0) e.summonCooldown = Math.max(0, e.summonCooldown - DT);
 
@@ -399,13 +406,11 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
     const absDx = Math.abs(dx);
     const sameLevel = Math.abs((hero.y + hero.h) - (e.y + e.h)) <= 115;
 
-    // Determine whether hero is on the center platform or across the gap on the leftmost/rightmost ground
     const onLeftOuterGround = hx < (e.minX - 16);
     const onRightOuterGround = hx > (e.maxX + 16);
     const onOuterGround = (onLeftOuterGround || onRightOuterGround) && sameLevel;
     const onCenterGround = !onLeftOuterGround && !onRightOuterGround && sameLevel;
 
-    // Patrol slowly back and forth on the center platform before spotting the player
     if (!playerSawEnemy && !e.alerted) {
       e.aiState = "PATROL";
       e.animTimer = (e.animTimer || 0) + DT;
@@ -428,19 +433,17 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
     e.alerted = true;
     const state = e.aiState || "CHASE";
 
-    // Active 6-frame Melee Slash Animation (Stages/002/monsters/yeti002.jpg)
     if (state === "MELEE") {
       e.vx = 0;
       e.attackFrameTimer -= DT;
       if (e.attackFrameTimer <= 0) {
         e.attackFrame = (e.attackFrame || 0) + 1;
-        if (e.attackFrame >= YETI_MELEE_FRAME_DURATIONS.length) {
+        if (e.attackFrame >= YETI_MELEE_FRAME_DURATIONS_002.length) {
           e.attackFrame = 0;
           e.meleeCooldown = YETI_MELEE_COOLDOWN;
           e.aiState = "CHASE";
         } else {
-          e.attackFrameTimer = YETI_MELEE_FRAME_DURATIONS[e.attackFrame];
-          // Frame 3 is the exact ice-claw impact frame
+          e.attackFrameTimer = YETI_MELEE_FRAME_DURATIONS_002[e.attackFrame];
           if (e.attackFrame === 3) {
             const dir = e.facing || 1;
             const slashX = dir === 1 ? (e.x + e.w + 18) : (e.x - 18);
@@ -451,7 +454,6 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
         }
       }
 
-      // Active damage hitbox strictly during Frame 3 (ice-claw strike)
       if (e.attackFrame === 3 && !e.struckThisMelee) {
         const dir = e.facing || 1;
         const reach = 64;
@@ -465,7 +467,7 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
           e.struckThisMelee = true;
           const meleeDmg = e.cleaveAtk || e.atk || Math.round(22 * atkMult);
           if (damageHero(meleeDmg, dir, 1.1, 0.24)) {
-            e.postHitIdleTimer = GIANT_POST_HIT_IDLE_SEC;
+            e.postHitIdleTimer = YETI_POST_HIT_IDLE_SEC_002;
             e.aiState = "IDLE";
             e.attackFrame = 0;
             snapEnemyToGround(scr, e);
@@ -478,26 +480,24 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
       return true;
     }
 
-    // Active 4-frame Both-Arms-Raised Summon Animation (Stages/002/monsters/yeti003.jpeg)
     if (state === "SUMMON") {
       e.vx = 0;
       e.facing = dx < 0 ? -1 : 1;
       e.summonFrameTimer -= DT;
       if (e.summonFrameTimer <= 0) {
         e.summonFrame = (e.summonFrame || 0) + 1;
-        if (e.summonFrame >= YETI_SUMMON_FRAME_DURATIONS.length) {
+        if (e.summonFrame >= YETI_SUMMON_FRAME_DURATIONS_002.length) {
           e.summonFrame = 0;
           e.summonCooldown = YETI_SUMMON_COOLDOWN;
           e.aiState = "CHASE";
         } else {
-          e.summonFrameTimer = YETI_SUMMON_FRAME_DURATIONS[e.summonFrame];
-          // Frame 2 is the peak both-arms-raised pose -> erupt 3 Yeti Hands under player!
+          e.summonFrameTimer = YETI_SUMMON_FRAME_DURATIONS_002[e.summonFrame];
           if (e.summonFrame === 2 && !e.summonedThisCast) {
             e.summonedThisCast = true;
             game.shakeTimer = 0.28;
             spawnParticles(yx, e.y + 12, "#bae6fd", 16, 160);
             SFX.beep(105, 0.28, "sawtooth", 0.13, 46);
-            summonThreeYetiHandsUnderHero(e, scr);
+            summonThreeYetiHandsUnderHero002(e, scr);
           }
         }
       }
@@ -506,17 +506,15 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
       return true;
     }
 
-    // Standard CHASE / IDLE decision state
     e.facing = dx < 0 ? -1 : 1;
 
-    // Trigger Attack 2: Player is standing across the gap on the leftmost or rightmost ground
     if (onOuterGround && game.state === "PLAY") {
       e.vx = 0;
       e.aiState = "IDLE";
       if ((e.summonCooldown || 0) <= 0) {
         e.aiState = "SUMMON";
         e.summonFrame = 0;
-        e.summonFrameTimer = YETI_SUMMON_FRAME_DURATIONS[0];
+        e.summonFrameTimer = YETI_SUMMON_FRAME_DURATIONS_002[0];
         e.summonedThisCast = false;
         SFX.beep(160, 0.14, "triangle", 0.09, 230);
       }
@@ -524,19 +522,17 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
       return true;
     }
 
-    // Trigger Attack 1: Player is on the center platform within melee reach
     if (onCenterGround && absDx <= YETI_MELEE_REACH && (e.meleeCooldown || 0) <= 0 && game.state === "PLAY") {
       e.vx = 0;
       e.aiState = "MELEE";
       e.attackFrame = 0;
-      e.attackFrameTimer = YETI_MELEE_FRAME_DURATIONS[0];
+      e.attackFrameTimer = YETI_MELEE_FRAME_DURATIONS_002[0];
       e.struckThisMelee = false;
       SFX.beep(150, 0.10, "sawtooth", 0.08, 95);
       snapEnemyToGround(scr, e);
       return true;
     }
 
-    // Otherwise walk slowly toward the player's horizontal position, stopping at the center ledge edges
     const targetX = Math.max(e.minX, Math.min(e.maxX - e.w, hx - e.w * 0.5));
     const moveDelta = targetX - e.x;
     if (Math.abs(moveDelta) > 6) {
@@ -552,10 +548,9 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
 
     snapEnemyToGround(scr, e);
 
-    // Body contact damage check
     if (rectsOverlap(hero, e)) {
       if (damageHero(e.atk || Math.round(18 * atkMult), hero.x < e.x ? -1 : 1)) {
-        e.postHitIdleTimer = GIANT_POST_HIT_IDLE_SEC;
+        e.postHitIdleTimer = YETI_POST_HIT_IDLE_SEC_002;
         e.aiState = "IDLE";
       }
     }
@@ -584,7 +579,7 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
         Math.abs(dx) <= (e.triggerRangeX || 58) &&
         dy <= (e.triggerRangeY || 56)
       ) {
-        wakeYetiHand(e, hx);
+        wakeYetiHand002(e, hx);
       }
     } else if (state === "EMERGE") {
       e.aiTimer -= DT;
@@ -612,7 +607,6 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
       }
     } else {
       e.vx = 0;
-      // Boss-summoned hands submerge back into the snow after their grab finishes
       if (e.summonedByYeti) {
         e.retractTimer = (e.retractTimer ?? 2.4) - DT;
         if (e.retractTimer <= 0) {
@@ -700,7 +694,7 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
         } else {
           SFX.beep(260, 0.28, "sawtooth", 0.11, 520);
         }
-        summonAlphaWolfPack(e, scr);
+        summonAlphaWolfPack002(e, scr);
       }
       snapEnemyToGround(scr, e);
       if (e.aiTimer <= 0) {
@@ -835,7 +829,7 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
     return true;
   }
 
-  // 4. Snow Bowman
+  // 4. Snow Crossbowman
   if (e.kind === "bowman") {
     if (e.shootCooldown > 0) e.shootCooldown = Math.max(0, e.shootCooldown - DT);
     snapEnemyToGround(scr, e);
@@ -884,7 +878,7 @@ function stepStage002Enemy(e, scr, atkMult, playerSawEnemy) {
       e.facing = dx < 0 ? -1 : 1;
       e.aiTimer -= DT;
       if (e.aiTimer <= 0) {
-        fireBowmanAimedArrow(e, atkMult);
+        fireBowmanAimedArrow002(e, atkMult);
         e.aiState = "FIRE";
         e.aiTimer = 0.18;
       }
