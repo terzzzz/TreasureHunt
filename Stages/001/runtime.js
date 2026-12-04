@@ -1,4 +1,4 @@
-// Stages/001/runtime.js // Updated: 2026-12-04
+// Stages/001/runtime.js // Updated: 2026-12-04 (Wired to procgen001.js)
 "use strict";
 
 function ubPrepareStage001Defaults() {
@@ -102,6 +102,13 @@ async function initStage001() {
   SFX.syncBgm();
 }
 
+const stage001Generators = {
+  generateStart: () => buildStartingScreen001(),
+  generateFloor: (seed, floor) => generateProceduralScreen001(seed, floor),
+  generateBoss: (floor) => generateBossScreen001(floor),
+  generateVault: () => generateTreasureScreen001(game.transitions)
+};
+
 (globalThis.UBBookRuntimes ||= new Map()).set("001", {
   monsterFiles: {
     "blade": "blade.jpeg",
@@ -109,7 +116,7 @@ async function initStage001() {
     "giant": "giant.jpeg"
   },
 
-  generators: {},
+  generators: stage001Generators,
 
   sprites(p) {
     return {
@@ -126,11 +133,6 @@ if (globalThis.UBBooks?.registerCartridge) {
   globalThis.UBBooks.registerCartridge("001", {
     mode: "CLASSIC_ACTION",
     initStage: () => initStage001(),
-    generators: {
-      generateStart: () => buildStartingScreen(),
-      generateFloor: (seed, floor) => generateProceduralScreen(seed, floor),
-      generateBoss: (floor) => generateBossScreen(floor),
-      generateVault: () => generateTreasureScreen(game.transitions)
-    }
+    generators: stage001Generators
   });
 }
