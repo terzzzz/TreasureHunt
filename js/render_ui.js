@@ -17,8 +17,10 @@ const UI_I18N = {
 };
 
 let _canvasFilterSupported = null;
-let _iosBlurCanvas = null;
-let _iosBlurCtx = null;
+let _iosBlurCanvasA = null;
+let _iosBlurCtxA = null;
+let _iosBlurCanvasB = null;
+let _iosBlurCtxB = null;
 
 /**
  * Returns a safe fallback screen descriptor for menu backdrops (`BOOK_SELECT`,
@@ -37,11 +39,16 @@ function getMenuBackdropScreen() {
 }
 
 /**
- * Tests and caches whether `testCtx` supports CSS `ctx.filter` blur effects (false on older iOS Safari).
+ * Tests and caches whether `testCtx` supports CSS `ctx.filter` blur effects
+ * (disabled on iOS WebKit where hardware-backed canvases ignore `ctx.filter` during `drawImage`).
  */
 function supportsCanvasFilter(testCtx) {
   if (_canvasFilterSupported !== null) return _canvasFilterSupported;
-  if (!testCtx || typeof testCtx.filter !== "string") {
+  const isIOSWebKit = typeof navigator !== "undefined" && (
+    /iP(hone|ad|od)/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+  if (isIOSWebKit || !testCtx || typeof testCtx.filter !== "string") {
     _canvasFilterSupported = false;
     return false;
   }
@@ -53,62 +60,104 @@ function supportsCanvasFilter(testCtx) {
 }
 
 /**
- * Renders a blurred, darkened copy of the main game canvas onto `blurCanvas`, using a
- * downscale/upscale fallback when `ctx.filter` is unsupported.
+ * Renders a blurred, darkened copy of the main game canvas onto `blurCanvas` at 1:1 backing
+ * pixel dimensions (`cw` x `ch`), using a 2-stage pyramid + 9-tap Gaussian-like pass on iOS Safari.
  */
-function drawBlurredBlindBackdrop() {
+function drawBlurredBlindBackdrop(cw, ch) {
+  if (blurCanvas.width !== cw || blurCanvas.height !== ch) {
+    blurCanvas.width = cw;
+    blurCanvas.height = ch;
+  }
+
   blurCtx.save();
   blurCtx.setTransform(1, 0, 0, 1, 0, 0);
-  blurCtx.clearRect(0, 0, W, H);
+  blurCtx.clearRect(0, 0, cw, ch);
 
   if (supportsCanvasFilter(blurCtx)) {
     blurCtx.filter = "blur(5.5px) brightness(0.44)";
-    blurCtx.drawImage(canvas, 0, 0, W, H);
+    blurCtx.drawImage(canvas, 0, 0, cw, ch, 0, 0, cw, ch);
     blurCtx.filter = "none";
     blurCtx.restore();
     return;
   }
 
-  // iPhone Safari fallback: bilinear downscale -> upscale + dark tint matching brightness(0.44)
-  const miniW = Math.max(16, Math.round(W / 12));
-  const miniH = Math.max(12, Math.round(H / 12));
-  if (!_iosBlurCanvas) {
-    _iosBlurCanvas = document.createElement("canvas");
-    _iosBlurCtx = _iosBlurCanvas.getContext("2d");
+  // iPhone Safari: 2-stage bilinear pyramid (1/3 -> 1/6) + 9-tap jittered blend for smooth Gaussian blur
+  const w1 = Math.max(32, Math.round(cw / 3));
+  const h1 = Math.max(32, Math.round(ch / 3));
+  const w2 = Math.max(16, Math.round(cw / 6));
+  const h2 = Math.max(16, Math.round(ch / 6));
+
+  if (!_iosBlurCanvasA) {
+    _iosBlurCanvasA = document.createElement("canvas");
+    _iosBlurCtxA = _iosBlurCanvasA.getContext("2d");
+    _iosBlurCanvasB = document.createElement("canvas");
+    _iosBlurCtxB = _iosBlurCanvasB.getContext("2d");
   }
-  if (_iosBlurCanvas.width !== miniW || _iosBlurCanvas.height !== miniH) {
-    _iosBlurCanvas.width = miniW;
-    _iosBlurCanvas.height = miniH;
+  if (_iosBlurCanvasA.width !== w1 || _iosBlurCanvasA.height !== h1) {
+    _iosBlurCanvasA.width = w1;
+    _iosBlurCanvasA.height = h1;
+  }
+  if (_iosBlurCanvasB.width !== w2 || _iosBlurCanvasB.height !== h2) {
+    _iosBlurCanvasB.width = w2;
+    _iosBlurCanvasB.height = h2;
   }
 
-  _iosBlurCtx.imageSmoothingEnabled = true;
-  _iosBlurCtx.clearRect(0, 0, miniW, miniH);
-  _iosBlurCtx.drawImage(canvas, 0, 0, miniW, miniH);
+  _iosBlurCtxA.imageSmoothingEnabled = true;
+  _iosBlurCtxA.imageSmoothingQuality = "high";
+  _iosBlurCtxA.clearRect(0, 0, w1, h1);
+  _iosBlurCtxA.drawImage(canvas, 0, 0, cw, ch, 0, 0, w1, h1);
+
+  _iosBlurCtxB.imageSmoothingEnabled = true;
+  _iosBlurCtxB.imageSmoothingQuality = "high";
+  _iosBlurCtxB.clearRect(0, 0, w2, h2);
+  _iosBlurCtxB.drawImage(_iosBlurCanvasA, 0, 0, w1, h1, 0, 0, w2, h2);
 
   blurCtx.imageSmoothingEnabled = true;
-  blurCtx.drawImage(_iosBlurCanvas, 0, 0, miniW, miniH, 0, 0, W, H);
+  blurCtx.imageSmoothingQuality = "high";
+  blurCtx.globalAlpha = 1.0;
+  blurCtx.drawImage(_iosBlurCanvasB, 0, 0, w2, h2, 0, 0, cw, ch);
+
+  const taps = [
+    [-4,  0, 0.22], [ 4,  0, 0.22], [ 0, -4, 0.22], [ 0,  4, 0.22],
+    [-3, -3, 0.16], [ 3, -3, 0.16], [-3,  3, 0.16], [ 3,  3, 0.16]
+  ];
+  for (const [ox, oy, alpha] of taps) {
+    blurCtx.globalAlpha = alpha;
+    blurCtx.drawImage(_iosBlurCanvasB, 0, 0, w2, h2, ox, oy, cw, ch);
+  }
+
+  blurCtx.globalAlpha = 1.0;
   blurCtx.fillStyle = "rgba(8, 12, 24, 0.56)";
-  blurCtx.fillRect(0, 0, W, H);
+  blurCtx.fillRect(0, 0, cw, ch);
   blurCtx.restore();
 }
 
 /**
- * Applies the `blind` trait sight-radius vignette around the hunter using radial `destination-out`
- * compositing on `blurCanvas`.
+ * Applies the `blind` trait sight-radius vignette centered on the hunter in `GAME_CAMERA`
+ * screen coordinates while keeping the top 26px HUD bar crisp.
  */
 function drawBlindSightMask() {
   if (!hero.traits.blind || game.state === "VICTORY_WALK") return;
 
-  const zoom = getActiveCamZoom();
-  const sx = (hero.x + hero.w / 2 - game.camX) * zoom;
-  const sy = (hero.y + hero.h * 0.45 - game.camY) * zoom;
-  const sightRadius = (hero.stats?.sightRadius ?? 225) * zoom;
+  const cw = canvas.width || W;
+  const ch = canvas.height || H;
+  const camX = (typeof GAME_CAMERA !== "undefined" && Number.isFinite(GAME_CAMERA.x))
+    ? Math.round(GAME_CAMERA.x)
+    : (game.camX || 0);
+  const camY = (typeof GAME_CAMERA !== "undefined" && Number.isFinite(GAME_CAMERA.y))
+    ? Math.round(GAME_CAMERA.y)
+    : (game.camY || 0);
 
-  drawBlurredBlindBackdrop();
+  const sx = hero.x + hero.w * 0.5 - camX;
+  const sy = hero.y + hero.h * 0.45 - camY;
+  const sightRadius = hero.stats?.sightRadius ?? 225;
+
+  drawBlurredBlindBackdrop(cw, ch);
 
   blurCtx.save();
+  blurCtx.setTransform(1, 0, 0, 1, 0, 0);
   blurCtx.globalCompositeOperation = "destination-out";
-  const holeGrad = blurCtx.createRadialGradient(sx, sy, sightRadius * 0.68, sx, sy, sightRadius);
+  const holeGrad = blurCtx.createRadialGradient(sx, sy, sightRadius * 0.65, sx, sy, sightRadius);
   holeGrad.addColorStop(0, "rgba(0, 0, 0, 1)");
   holeGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
   blurCtx.fillStyle = holeGrad;
@@ -117,7 +166,13 @@ function drawBlindSightMask() {
   blurCtx.fill();
   blurCtx.restore();
 
-  ctx.drawImage(blurCanvas, 0, 0, W, H);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.beginPath();
+  ctx.rect(0, 26, cw, Math.max(0, ch - 26));
+  ctx.clip();
+  ctx.drawImage(blurCanvas, 0, 0, cw, ch, 0, 0, cw, ch);
+  ctx.restore();
 }
 
 /**
