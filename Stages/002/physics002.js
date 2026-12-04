@@ -23,6 +23,8 @@ const YETI_WALK_SPEED = 42;
 const YETI_CHASE_SPEED = 48;
 const YETI_MELEE_REACH = 122;
 const YETI_MELEE_COOLDOWN = 1.15;
+const YETI_PUNCH_CHARGE_SPEED = 290;
+const YETI_PUNCH_SLIDE_DAMP = 0.008;
 const YETI_SUMMON_COOLDOWN = 3.6;
 const YETI_MAX_ACTIVE_HANDS = 6;
 
@@ -207,7 +209,7 @@ function summonThreeYetiHandsUnderHero002(yeti, scr) {
       vy: 0,
       hp: 20,
       maxHp: 20,
-      atk: 5,
+      atk: 12,
       scoreValue: 120,
       windupSec: windups[i],
       strikeReach: 44,
@@ -434,17 +436,23 @@ function stepEnemy002(e, scr, atkMult, playerSawEnemy) {
     const state = e.aiState || "CHASE";
 
     if (state === "MELEE") {
-      e.vx = 0;
       e.attackFrameTimer -= DT;
       if (e.attackFrameTimer <= 0) {
         e.attackFrame = (e.attackFrame || 0) + 1;
         if (e.attackFrame >= YETI_MELEE_FRAME_DURATIONS_002.length) {
           e.attackFrame = 0;
+          e.vx = 0;
           e.meleeCooldown = YETI_MELEE_COOLDOWN;
           e.aiState = "CHASE";
+          snapEnemyToGround(scr, e);
+          return true;
         } else {
           e.attackFrameTimer = YETI_MELEE_FRAME_DURATIONS_002[e.attackFrame];
-          if (e.attackFrame === 3) {
+          if (e.attackFrame === 2) {
+            const dir = e.facing || 1;
+            spawnParticles(e.x + e.w * 0.5 - dir * 10, e.y + e.h - 4, "#f8fafc", 8, 120);
+            SFX.beep(165, 0.09, "triangle", 0.09, 105);
+          } else if (e.attackFrame === 3) {
             const dir = e.facing || 1;
             const slashX = dir === 1 ? (e.x + e.w + 18) : (e.x - 18);
             spawnParticles(slashX, e.y + e.h * 0.55, "#bae6fd", 14, 175);
@@ -454,7 +462,39 @@ function stepEnemy002(e, scr, atkMult, playerSawEnemy) {
         }
       }
 
-      if (e.attackFrame === 3 && !e.struckThisMelee) {
+      const frame = e.attackFrame || 0;
+      if (frame <= 1) {
+        if (frame === 0) e.facing = dx < 0 ? -1 : 1;
+        e.vx = 0;
+      } else if (frame === 2 || frame === 3) {
+        e.vx = (e.facing || 1) * YETI_PUNCH_CHARGE_SPEED;
+      } else {
+        e.vx *= Math.pow(YETI_PUNCH_SLIDE_DAMP, DT);
+        if (Math.abs(e.vx) < 6) e.vx = 0;
+      }
+
+      if (e.vx !== 0) {
+        const minBound = Number.isFinite(e.minX) ? e.minX : 24;
+        const maxBound = Number.isFinite(e.maxX) ? (e.maxX - e.w) : (game.worldW - 24 - e.w);
+        const nextX = Math.max(minBound, Math.min(maxBound, e.x + e.vx * DT));
+        const dir = e.facing || 1;
+        const probeX = nextX + e.w * 0.5 + dir * (e.w * 0.35);
+        const hasFloorAhead = getSupportingFloorYAt(scr, probeX, e.y + e.h, 34) !== null;
+        const hitWall = (scr.solids || []).some(s =>
+          s.y > 32 &&
+          nextX < s.x + s.w &&
+          nextX + e.w > s.x &&
+          e.y + e.h > s.y + 6 &&
+          e.y < s.y + s.h - 6
+        );
+        if (hasFloorAhead && !hitWall) {
+          e.x = nextX;
+        } else {
+          e.vx = 0;
+        }
+      }
+
+      if ((frame === 2 || frame === 3) && !e.struckThisMelee) {
         const dir = e.facing || 1;
         const reach = 64;
         const slashBox = {
@@ -470,6 +510,7 @@ function stepEnemy002(e, scr, atkMult, playerSawEnemy) {
             e.postHitIdleTimer = YETI_POST_HIT_IDLE_SEC_002;
             e.aiState = "IDLE";
             e.attackFrame = 0;
+            e.vx = 0;
             snapEnemyToGround(scr, e);
             return true;
           }
@@ -581,37 +622,56 @@ function stepEnemy002(e, scr, atkMult, playerSawEnemy) {
       ) {
         wakeYetiHand002(e, hx);
       }
-    } else if (state === "EMERGE") {
-      e.aiTimer -= DT;
-      if (e.aiTimer <= 0) {
-        e.aiState = "STUCK";
-        if (!e.hasStruck) {
-          e.hasStruck = true;
-          e.strikeFlashTimer = 0.22;
-          SFX.beep(220, 0.11, "sawtooth", 0.08, 110);
+    } else {
+      const windup = Math.max(0.1, e.windupSec || 2.2);
+      let hitboxActive = false;
 
-          const dir = e.facing || -1;
-          const reach = e.strikeReach || 44;
-          const strikeBox = {
-            x: dir === 1 ? (ex - 6) : (ex - reach + 6),
-            y: e.y - 6,
-            w: reach,
-            h: e.h + 10
-          };
-
-          if (game.state === "PLAY" && rectsOverlap(hero, strikeBox)) {
-            const knockAwayDir = hx < ex ? -1 : 1;
-            damageHero(e.atk || 5, knockAwayDir, 0.52, 0.14);
+      if (state === "EMERGE") {
+        e.aiTimer -= DT;
+        const progress = Math.max(0, Math.min(1, 1 - (e.aiTimer || 0) / windup));
+        // Start active hitbox one frame earlier (on the rising "reach" frame at progress >= 0.70)
+        if (progress >= 0.70) {
+          hitboxActive = true;
+          if (!e._reachTelegraphed) {
+            e._reachTelegraphed = true;
+            e.strikeFlashTimer = 0.24;
+            SFX.beep(220, 0.11, "sawtooth", 0.08, 110);
+          }
+        }
+        if (e.aiTimer <= 0) {
+          e.aiState = "STUCK";
+          e.strikeActiveTimer = 0.24;
+          hitboxActive = true;
+        }
+      } else {
+        e.vx = 0;
+        if ((e.strikeActiveTimer || 0) > 0) {
+          e.strikeActiveTimer = Math.max(0, e.strikeActiveTimer - DT);
+          hitboxActive = true;
+        }
+        if (e.summonedByYeti) {
+          e.retractTimer = (e.retractTimer ?? 2.4) - DT;
+          if (e.retractTimer <= 0) {
+            e.alive = false;
+            spawnParticles(ex, e.y + e.h - 4, "#e0f2fe", 6, 80);
           }
         }
       }
-    } else {
-      e.vx = 0;
-      if (e.summonedByYeti) {
-        e.retractTimer = (e.retractTimer ?? 2.4) - DT;
-        if (e.retractTimer <= 0) {
-          e.alive = false;
-          spawnParticles(ex, e.y + e.h - 4, "#e0f2fe", 6, 80);
+
+      if (hitboxActive && !e.hasStruck && game.state === "PLAY") {
+        const dir = e.facing || -1;
+        const reach = e.strikeReach || 44;
+        const strikeBox = {
+          x: dir === 1 ? (ex - 6) : (ex - reach + 6),
+          y: e.y - 6,
+          w: reach,
+          h: e.h + 10
+        };
+
+        if (rectsOverlap(hero, strikeBox)) {
+          e.hasStruck = true;
+          const knockAwayDir = hx < ex ? -1 : 1;
+          damageHero(e.atk || 12, knockAwayDir, 0.52, 0.14);
         }
       }
     }
