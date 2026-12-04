@@ -1,4 +1,4 @@
-// Stages/001/runtime.js // Updated: 2026-12-04 (Wired to procgen001.js)
+// Stages/001/runtime.js // Updated: 2026-12-04 (Wired to procgen001.js + physics001.js)
 "use strict";
 
 function ubPrepareStage001Defaults() {
@@ -117,6 +117,12 @@ const stage001Generators = {
   },
 
   generators: stage001Generators,
+
+  physics: {
+    isActive: (scr) => String((scr && scr.stageId) || game.stageId || "001") === "001",
+    onEnemyDamaged: (enemy) => onEnemyDamaged001(enemy),
+    stepEnemy: (e, scr, atkMult, playerSawEnemy) => stepEnemy001(e, scr, atkMult, playerSawEnemy)
+  },
 
   sprites(p) {
     return {
