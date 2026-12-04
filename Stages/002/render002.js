@@ -7,6 +7,43 @@ const BOWMAN_SPRITE_NATIVE_FACING = 1;
 // true = show a magenta dot where the bottom anchor meets the snow.
 const STAGE002_DEBUG_HAND_ANCHOR = false;
 
+/**
+ * Records the active world-to-canvas `DOMMatrix` during world rendering passes so
+ * post-world overlays (such as the `blind` trait sight mask) match camera pan and zoom 1:1.
+ */
+function captureStage002WorldTransform(targetCtx) {
+  const c = targetCtx || (typeof ctx !== "undefined" ? ctx : null);
+  if (c && typeof c.getTransform === "function") {
+    window._ubLastWorldMatrix = c.getTransform();
+  }
+}
+
+/**
+ * Ensures the player entity has finite coordinates on newly transitioned floors.
+ */
+function ensureHeroSpawnValid002(scr) {
+  if (typeof hero === "undefined" || !hero) return;
+  if (!Number.isFinite(hero.x) || !Number.isFinite(hero.y)) {
+    const fallbackX = scr?.spawn?.x ?? scr?.spawnX ?? 84;
+    const fallbackY = scr?.spawn?.y ?? scr?.spawnY ?? ((typeof H === "number" ? H : 621) - 120);
+    hero.x = fallbackX;
+    hero.y = fallbackY;
+    hero.vx = 0;
+    hero.vy = 0;
+  }
+}
+
+/**
+ * Unwraps an asset entry (`{ canvas, img }` or raw `HTMLImageElement`/`HTMLCanvasElement`).
+ */
+function unwrapStage002Drawable(entry) {
+  if (!entry) return null;
+  if (entry.canvas) return entry.canvas;
+  if (entry.img) return entry.img;
+  if (entry instanceof HTMLImageElement || entry instanceof HTMLCanvasElement) return entry;
+  return null;
+}
+
 // Reuses js/assets.js's 3-item sheet slicer (`loadTreasureSheetSprite`) for Book 002's Vault relics.
 const STAGE_002_TREASURE_SHEET = typeof loadTreasureSheetSprite === "function"
   ? loadTreasureSheetSprite(
@@ -24,14 +61,15 @@ const STAGE_002_TREASURE_SHEET = typeof loadTreasureSheetSprite === "function"
  * Draws `drawable` at `(x, y, w, h)`, mirroring horizontally across its bounding box when `flipX` is true.
  */
 function drawFlippedOrNormal(ctx, drawable, x, y, w, h, flipX) {
-  if (!drawable) return;
+  const src = unwrapStage002Drawable(drawable);
+  if (!src) return;
   ctx.save();
   if (flipX) {
     ctx.translate(Math.round(x + w), Math.round(y));
     ctx.scale(-1, 1);
-    ctx.drawImage(drawable, 0, 0, Math.round(w), Math.round(h));
+    ctx.drawImage(src, 0, 0, Math.round(w), Math.round(h));
   } else {
-    ctx.drawImage(drawable, Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    ctx.drawImage(src, Math.round(x), Math.round(y), Math.round(w), Math.round(h));
   }
   ctx.restore();
 }
@@ -48,8 +86,8 @@ function stage002Sprites() {
  */
 function stage002WorldSize(scr) {
   return {
-    w: scr.worldW || (typeof W === "number" ? W : 984),
-    h: scr.worldH || (typeof H === "number" ? H : 621)
+    w: scr?.worldW || (typeof W === "number" ? W : 984),
+    h: scr?.worldH || (typeof H === "number" ? H : 621)
   };
 }
 
@@ -70,15 +108,33 @@ function drawSnowParticles(ctx, pool) {
 }
 
 /**
+ * Resolves and unwraps the loaded alpine background image for Book 002 screen `scr`.
+ */
+function resolveStage002BgDrawable(scr) {
+  if (typeof STAGE_002_BG_TEMPLATES === "undefined" || !STAGE_002_BG_TEMPLATES) return null;
+  const key = scr?.bgTemplate || "bg001";
+  const primary = STAGE_002_BG_TEMPLATES[key] || STAGE_002_BG_TEMPLATES.bg001;
+  if (primary && (primary.loaded || primary instanceof HTMLImageElement || primary instanceof HTMLCanvasElement)) {
+    const src = unwrapStage002Drawable(primary);
+    if (src) return src;
+  }
+  for (const item of Object.values(STAGE_002_BG_TEMPLATES)) {
+    if (item && (item.loaded || item instanceof HTMLImageElement || item instanceof HTMLCanvasElement)) {
+      const src = unwrapStage002Drawable(item);
+      if (src) return src;
+    }
+  }
+  return null;
+}
+
+/**
  * Renders the alpine sky/mountain backdrop image (or gradient fallback) for Book 002.
  */
 function drawStage002Background(ctx, scr, worldW, worldH) {
-  const key = scr.bgTemplate || "bg001";
-  const img = typeof STAGE_002_BG_TEMPLATES !== "undefined"
-    ? STAGE_002_BG_TEMPLATES[key] : null;
+  const bgDrawable = resolveStage002BgDrawable(scr);
 
-  if (img && img.loaded) {
-    ctx.drawImage(img, 0, 0, worldW, worldH);
+  if (bgDrawable) {
+    ctx.drawImage(bgDrawable, 0, 0, worldW, worldH);
     ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
   } else {
     const grad = ctx.createLinearGradient(0, 0, 0, worldH);
@@ -105,7 +161,7 @@ function drawBottomlessChasmAbyss(ctx, scr, worldW, worldH) {
   ctx.save();
   ctx.fillStyle = "rgba(186, 230, 253, 0.24)";
   for (let x = 32; x < worldW - 32; x += 24) {
-    const floor = (scr.solids || []).some(
+    const floor = (scr?.solids || []).some(
       s => s.y >= floorY - 8 && x >= s.x && x <= s.x + s.w
     );
     if (!floor) {
@@ -131,11 +187,12 @@ function getAlignedSnowPathSprite() {
       : typeof STAGE_002_PATH2_SPRITE !== "undefined" && STAGE_002_PATH2_SPRITE.loaded
         ? STAGE_002_PATH2_SPRITE : null;
 
-  if (!holder || !holder.canvas) return null;
+  if (!holder) return null;
   if (holder._alignedCanvas) return holder._alignedCanvas;
 
-  const src = holder.canvas;
-  const w = src.width, h = src.height;
+  const src = unwrapStage002Drawable(holder);
+  if (!src) return null;
+  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
   if (!w || !h) return null;
 
   try {
@@ -200,7 +257,7 @@ function drawStage002Terrain(ctx, scr, worldW, worldH) {
   const path = getAlignedSnowPathSprite();
 
   // 1. Snow slopes.
-  for (const sl of scr.slopes || []) {
+  for (const sl of scr?.slopes || []) {
     const span = sl.x2 - sl.x1;
     if (span <= 0) continue;
     const m = (sl.y2 - sl.y1) / span;
@@ -251,7 +308,7 @@ function drawStage002Terrain(ctx, scr, worldW, worldH) {
   }
 
   // 2. Floors, walls, and ceilings.
-  for (const s of scr.solids || []) {
+  for (const s of scr?.solids || []) {
     if (s.h > s.w && s.y < worldH - 40) {
       ctx.fillStyle = "#334155";
       ctx.fillRect(s.x, s.y, s.w, s.h);
@@ -295,7 +352,7 @@ function drawStage002Terrain(ctx, scr, worldW, worldH) {
   }
 
   // 3. One-way bridges.
-  for (const p of scr.oneWay || []) {
+  for (const p of scr?.oneWay || []) {
     ctx.fillStyle = "#64748b";
     ctx.fillRect(p.x, p.y + 3, p.w, Math.max(6, p.h - 3));
     ctx.fillStyle = "#ffffff";
@@ -305,7 +362,7 @@ function drawStage002Terrain(ctx, scr, worldW, worldH) {
   }
 
   // 4. Chasm warning flags.
-  for (const st of scr.cliffStakes || []) {
+  for (const st of scr?.cliffStakes || []) {
     const slopeY = typeof sampleSlopeFloorY002 === "function"
       ? sampleSlopeFloorY002(scr, st.x)
       : (typeof sampleSlopeFloorY === "function" ? sampleSlopeFloorY(scr, st.x) : null);
@@ -329,7 +386,7 @@ function drawStage002Terrain(ctx, scr, worldW, worldH) {
   }
 
   // 5. Ladders.
-  for (const l of scr.ladders || []) {
+  for (const l of scr?.ladders || []) {
     ctx.save();
     ctx.strokeStyle = "#cbd5e1";
     ctx.lineWidth = 3;
@@ -383,6 +440,7 @@ function drawWolfEnemy(ctx, e) {
       sprite = Math.floor(e.animTimer || 0) % 2 === 0 ? f.walk1 : f.walk2;
     } else sprite = f.idle;
   }
+  const spriteSrc = unwrapStage002Drawable(sprite);
 
   if (e.aiState === "ROAR") {
     const pulse = (Date.now() % 450) / 450;
@@ -396,12 +454,14 @@ function drawWolfEnemy(ctx, e) {
   }
 
   ctx.save();
-  if (sprite) {
+  if (spriteSrc) {
     const h = Math.round(e.h * 1.18);
-    const w = Math.max(e.w, Math.round(h * sprite.width / Math.max(1, sprite.height)));
+    const sw = spriteSrc.naturalWidth || spriteSrc.width || e.w;
+    const sh = spriteSrc.naturalHeight || spriteSrc.height || 1;
+    const w = Math.max(e.w, Math.round(h * sw / Math.max(1, sh)));
     if (e.hurtTimer > 0) ctx.filter = "brightness(1.85) saturate(1.6)";
     else if (e.stunTimer > 0) ctx.filter = "sepia(0.6) brightness(1.25)";
-    drawFlippedOrNormal(ctx, sprite, cx - w / 2, e.y + e.h - h, w, h,
+    drawFlippedOrNormal(ctx, spriteSrc, cx - w / 2, e.y + e.h - h, w, h,
       face !== WOLF_SPRITE_NATIVE_FACING);
   } else {
     ctx.fillStyle = alpha ? "#e2e8f0" : "#93c5fd";
@@ -437,14 +497,16 @@ function drawBowmanEnemy(ctx, e) {
   const name = isStunned ? "stun" : ({
     STUN: "stun", DRAW1: "draw1", DRAW2: "draw2", AIM: "aim", FIRE: "fire"
   }[e.aiState] || "idle");
-  const sprite = f && (f[name] || f.idle);
+  const spriteSrc = unwrapStage002Drawable(f && (f[name] || f.idle));
   const cx = e.x + e.w / 2;
-  if (sprite) {
+  if (spriteSrc) {
     const h = Math.round(e.h * (isStunned ? 1.04 : 1.12));
-    const w = Math.max(e.w, Math.round(h * sprite.width / Math.max(1, sprite.height)));
+    const sw = spriteSrc.naturalWidth || spriteSrc.width || e.w;
+    const sh = spriteSrc.naturalHeight || spriteSrc.height || 1;
+    const w = Math.max(e.w, Math.round(h * sw / Math.max(1, sh)));
     ctx.save();
     if (e.hurtTimer > 0) ctx.filter = "brightness(1.8)";
-    drawFlippedOrNormal(ctx, sprite, cx - w / 2, e.y + e.h - h, w, h,
+    drawFlippedOrNormal(ctx, spriteSrc, cx - w / 2, e.y + e.h - h, w, h,
       (e.facing || -1) !== BOWMAN_SPRITE_NATIVE_FACING);
     ctx.restore();
   } else {
@@ -594,24 +656,26 @@ function drawYetiHandEnemy(ctx, e, scr) {
   const bank = stage002Sprites();
   const sheet = bank.yeti_hand || bank.yetiHand;
   const f = sheet && sheet.loaded ? sheet.frames : null;
-  let sprite = null;
+  let spriteRaw = null;
 
   if (f) {
     const ordered = [f.idle, f.emerge1, f.emerge2, f.reach, f.strike];
     if (Number.isInteger(e.animFrame) && ordered[e.animFrame]) {
-      sprite = ordered[e.animFrame];
+      spriteRaw = ordered[e.animFrame];
     } else if (idle) {
-      sprite = f.idle || null;
+      spriteRaw = f.idle || null;
     } else if (state === "EMERGE") {
-      if (progress < 0.35) sprite = f.emerge1;
-      else if (progress < 0.70) sprite = f.emerge2 || f.reach;
-      else sprite = f.reach || f.strike;
+      if (progress < 0.35) spriteRaw = f.emerge1;
+      else if (progress < 0.70) spriteRaw = f.emerge2 || f.reach;
+      else spriteRaw = f.reach || f.strike;
     } else {
-      sprite = f.strike || f.reach || f.emerge2;
+      spriteRaw = f.strike || f.reach || f.emerge2;
     }
   } else if (!idle && sheet && sheet.loaded) {
-    sprite = sheet.canvas || sheet.img || sheet;
+    spriteRaw = sheet;
   }
+
+  const sprite = unwrapStage002Drawable(spriteRaw);
 
   ctx.save();
   ctx.translate(cx, surfaceY);
@@ -624,7 +688,7 @@ function drawYetiHandEnemy(ctx, e, scr) {
     const sh = sprite.naturalHeight || sprite.height || 1;
     // Keep one consistent height across all 5 bottom-aligned frames so
     // wider finger-spread frames never shrink or float above frame 1.
-    const ref = (f && (f.strike || f.reach || f.idle)) || sprite;
+    const ref = unwrapStage002Drawable(f && (f.strike || f.reach || f.idle)) || sprite;
     const refW = ref.naturalWidth || ref.width || sw;
     const refH = ref.naturalHeight || ref.height || sh;
     const targetW = Math.max(68, Math.round(e.w * 1.7));
@@ -669,7 +733,7 @@ function drawYetiHandEnemy(ctx, e, scr) {
  * Draws all living `yeti_hand` ambushes during the landscape pass so they sit embedded in the snow.
  */
 function stage002DrawGroundHands(ctx, scr) {
-  for (const e of scr.enemies || []) {
+  for (const e of scr?.enemies || []) {
     if (e && e.alive !== false && e.alive !== 0 && e.kind === "yeti_hand") {
       drawYetiHandEnemy(ctx, e, scr);
     }
@@ -901,7 +965,7 @@ function drawStage002BossOrSpecialEnemy(ctx, e) {
   }
   const a = stage002Sprites().alien;
   if (a?.loaded) {
-    drawFlippedOrNormal(ctx, a.canvas || a.img || a, e.x - 4, e.y - 4,
+    drawFlippedOrNormal(ctx, a, e.x - 4, e.y - 4,
       e.w + 8, e.h + 4, (e.facing || -1) > 0);
   } else {
     ctx.fillStyle = "#38bdf8";
@@ -921,9 +985,10 @@ function drawStage002TreasurePickup(ctx, p, bob) {
     ? STAGE_002_TREASURE_SHEET.items
     : null;
   const variant = Math.max(0, Math.min(2, Number(p.treasureVariant) || 0));
-  const sprite = items && items.length > 0
+  const spriteRaw = items && items.length > 0
     ? (items[Math.min(variant, items.length - 1)] || items[0])
     : null;
+  const sprite = unwrapStage002Drawable(spriteRaw);
 
   const cx = p.x + p.w * 0.5;
   const floorY = p.y + p.h;
@@ -945,9 +1010,11 @@ function drawStage002TreasurePickup(ctx, p, bob) {
   const targetH = variant === 1
     ? Math.max(p.h * 1.55, 62)
     : Math.max(p.h * 1.38, 54);
-  const scale = targetH / Math.max(1, sprite.height);
-  const dw = Math.round(sprite.width * scale);
-  const dh = Math.round(sprite.height * scale);
+  const sw = sprite.naturalWidth || sprite.width || 1;
+  const sh = sprite.naturalHeight || sprite.height || 1;
+  const scale = targetH / Math.max(1, sh);
+  const dw = Math.round(sw * scale);
+  const dh = Math.round(sh * scale);
   const floatY = variant === 1 ? bob * 0.75 : bob * 0.35;
   const dx = Math.round(cx - dw * 0.5);
   const dy = Math.round(floorY - dh + floatY);
@@ -1005,27 +1072,32 @@ function drawStage002Pickups(ctx, scr) {
   const t = typeof game !== "undefined" ? game.elapsedTime : Date.now() * 0.001;
   const bob = Math.sin(t * 5) * 3;
   const bank = stage002Sprites();
-  for (const p of scr.pickups || []) {
+  for (const p of scr?.pickups || []) {
     if (p.collected) continue;
     const y = Math.round(p.y + bob);
     if (p.type === "crown" || p.type === "coin") {
       if (typeof drawShinyCoinPickup === "function") drawShinyCoinPickup(p, bob);
       else if (bank.crown?.loaded) {
-        ctx.drawImage(bank.crown.canvas || bank.crown.img || bank.crown, p.x, y, p.w, p.h);
+        const crownSrc = unwrapStage002Drawable(bank.crown);
+        if (crownSrc) ctx.drawImage(crownSrc, p.x, y, p.w, p.h);
       }
     } else if (p.type === "chicken") {
       if (typeof drawChickenPickup === "function") drawChickenPickup(p, bob);
       else if (bank.chicken?.loaded) {
-        ctx.save();
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(bank.chicken.canvas || bank.chicken.img || bank.chicken, p.x, y, p.w, p.h);
-        ctx.restore();
+        const chickenSrc = unwrapStage002Drawable(bank.chicken);
+        if (chickenSrc) {
+          ctx.save();
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(chickenSrc, p.x, y, p.w, p.h);
+          ctx.restore();
+        }
       } else {
         ctx.fillStyle = "#4ade80";
         ctx.fillRect(p.x + 4, y + 4, p.w - 8, p.h - 8);
       }
     } else if (p.type === "hat" && bank.hat?.loaded) {
-      ctx.drawImage(bank.hat.canvas || bank.hat.img || bank.hat, p.x, y, p.w, p.h);
+      const hatSrc = unwrapStage002Drawable(bank.hat);
+      if (hatSrc) ctx.drawImage(hatSrc, p.x, y, p.w, p.h);
     } else if (p.type === "treasure") {
       drawStage002TreasurePickup(ctx, p, bob);
     } else {
@@ -1044,7 +1116,7 @@ function drawStage002EnemyArrows(ctx) {
       drawFallbackEnemyArrow(p);
       continue;
     }
-    const sprite = stage002Sprites().bowman?.frames?.arrow;
+    const sprite = unwrapStage002Drawable(stage002Sprites().bowman?.frames?.arrow);
     const vx = p.vx ?? -110, vy = p.vy ?? 0;
     const facing = vx < 0 ? -1 : 1;
     ctx.save();
@@ -1053,7 +1125,9 @@ function drawStage002EnemyArrows(ctx) {
     if (facing < 0) ctx.scale(-1, 1);
     ctx.rotate(Math.atan2(vy, Math.abs(vx) || 1) * facing);
     if (sprite) {
-      const w = 46, h = Math.max(8, Math.round(w * sprite.height / Math.max(1, sprite.width)));
+      const sw = sprite.naturalWidth || sprite.width || 1;
+      const sh = sprite.naturalHeight || sprite.height || 1;
+      const w = 46, h = Math.max(8, Math.round(w * sh / Math.max(1, sw)));
       ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
     } else {
       ctx.fillStyle = "#cbd5e1";
@@ -1074,12 +1148,12 @@ function drawStage002EnemyArrows(ctx) {
  * Draws the exit mark, pickups, and non-hand enemies for standalone Stage 002 rendering mode.
  */
 function drawStage002EnemiesAndPickups(ctx, scr) {
-  if (scr.exit && typeof drawSubtleExitMark === "function") {
+  if (scr?.exit && typeof drawSubtleExitMark === "function") {
     drawSubtleExitMark(scr);
   }
   drawStage002Pickups(ctx, scr);
-  for (const e of scr.enemies || []) {
-    if (!e.alive || e.kind === "yeti_hand") continue;
+  for (const e of scr?.enemies || []) {
+    if (!e || !e.alive || e.kind === "yeti_hand") continue;
     if (e.kind === "wolf" || e.kind === "alpha_wolf") drawWolfEnemy(ctx, e);
     else if (e.kind === "bowman") drawBowmanEnemy(ctx, e);
     else drawStage002BossOrSpecialEnemy(ctx, e);
@@ -1090,6 +1164,8 @@ function drawStage002EnemiesAndPickups(ctx, scr) {
  * Executes the Book 002 background pass: mountain sky, distant snow layer, and bottomless chasm abyss.
  */
 function stage002BackPass(ctx, scr) {
+  captureStage002WorldTransform(ctx);
+  ensureHeroSpawnValid002(scr);
   const { w, h } = stage002WorldSize(scr);
   drawStage002Background(ctx, scr, w, h);
   if (typeof SNOW_SYSTEM !== "undefined") drawSnowParticles(ctx, SNOW_SYSTEM.layer1);
@@ -1100,6 +1176,7 @@ function stage002BackPass(ctx, scr) {
  * Executes the Book 002 landscape pass: snow terrain followed by ground-embedded Yeti hands.
  */
 function stage002LandscapePass(ctx, scr) {
+  captureStage002WorldTransform(ctx);
   const { w, h } = stage002WorldSize(scr);
   drawStage002Terrain(ctx, scr, w, h);
   stage002DrawGroundHands(ctx, scr);
@@ -1114,6 +1191,7 @@ function renderStage002WorldBack(ctx, scr) {
 }
 
 function renderStage002WorldFront(ctx, scr) {
+  captureStage002WorldTransform(ctx);
   drawStage002EnemyArrows(ctx);
   if (typeof SNOW_SYSTEM !== "undefined") drawSnowParticles(ctx, SNOW_SYSTEM.layer2);
 }
@@ -1160,6 +1238,7 @@ const stage002Renderer = {
    * Renders the foreground blowing snow layer (`SNOW_SYSTEM.layer2`).
    */
   drawFront() {
+    captureStage002WorldTransform(ctx);
     if (typeof SNOW_SYSTEM !== "undefined") drawSnowParticles(ctx, SNOW_SYSTEM.layer2);
   },
 
@@ -1180,6 +1259,7 @@ const stage002Renderer = {
    * duplicate rendering of `yeti_hand` (already drawn in `drawLandscape`).
    */
   drawEnemy(e) {
+    if (!e) return false;
     // Already drawn on top of the snow in stage002LandscapePass.
     // Return true so render.js does not draw a second, floating hand.
     if (e.kind === "yeti_hand") return true;
