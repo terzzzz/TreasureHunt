@@ -21,6 +21,22 @@ let _iosBlurCanvas = null;
 let _iosBlurCtx = null;
 
 /**
+ * Returns a safe fallback screen descriptor for menu backdrops (`BOOK_SELECT`,
+ * `HOW_TO_PLAY`, `SELECT`) even if `STAGE_001_DEFAULT` has not been loaded yet.
+ */
+function getMenuBackdropScreen() {
+  if (
+    typeof STAGE_001_DEFAULT !== "undefined" &&
+    STAGE_001_DEFAULT &&
+    Array.isArray(STAGE_001_DEFAULT.screens) &&
+    STAGE_001_DEFAULT.screens[0]
+  ) {
+    return STAGE_001_DEFAULT.screens[0];
+  }
+  return { stageId: "001", pageLeft: 1, pageRight: 2, solids: [], oneWay: [], ladders: [] };
+}
+
+/**
  * Tests and caches whether `testCtx` supports CSS `ctx.filter` blur effects (false on older iOS Safari).
  */
 function supportsCanvasFilter(testCtx) {
@@ -343,23 +359,31 @@ function drawHUD() {
 /**
  * Draws a procedural Hong Kong exercise book cover (spine, borders, ruled label box, and titles)
  * at `(x, y, w, h)` when `book.cover` has no loaded image asset.
+ * Supports `"brown"`, `"green"`, `"blue"`, and default `"pink"` themes via `book.cover.fallbackTheme`.
  */
 function drawProceduralExerciseBookCover(book, x, y, w, h) {
-  const isBrown = book.id === "002" || book.cover?.fallbackTheme === "brown";
+  const themeKey = book.cover?.fallbackTheme || (book.id === "002" ? "brown" : "pink");
+  const palettes = {
+    brown: { bg: "#b08456", spine: "#5d4037", border: "#991b1b", text: "#7f1d1d", stripe: true },
+    green: { bg: "#6ee7b7", spine: "#065f46", border: "#047857", text: "#064e3b", stripe: false },
+    blue:  { bg: "#93c5fd", spine: "#1e3a8a", border: "#1d4ed8", text: "#1e3a8a", stripe: false },
+    pink:  { bg: "#f48fb1", spine: "#ad1457", border: "#880e4f", text: "#880e4f", stripe: false }
+  };
+  const pal = palettes[themeKey] || palettes.pink;
 
   ctx.save();
-  ctx.fillStyle = isBrown ? "#b08456" : "#f48fb1";
+  ctx.fillStyle = pal.bg;
   ctx.fillRect(x, y, w, h);
 
-  ctx.fillStyle = isBrown ? "#5d4037" : "#ad1457";
+  ctx.fillStyle = pal.spine;
   ctx.fillRect(x, y, Math.max(10, w * 0.08), h);
 
-  if (isBrown) {
+  if (pal.stripe) {
     ctx.fillStyle = "#b91c1c";
     ctx.fillRect(x + w * 0.08, y + h * 0.12, w * 0.92, Math.max(4, h * 0.025));
     ctx.fillRect(x + w * 0.08, y + h * 0.85, w * 0.92, Math.max(4, h * 0.025));
   } else {
-    ctx.strokeStyle = "#880e4f";
+    ctx.strokeStyle = pal.border;
     ctx.lineWidth = 2;
     ctx.strokeRect(x + w * 0.13, y + h * 0.07, w * 0.80, h * 0.86);
   }
@@ -370,7 +394,7 @@ function drawProceduralExerciseBookCover(book, x, y, w, h) {
   const boxH = h * 0.54;
   ctx.fillStyle = "#fffdf9";
   ctx.fillRect(boxX, boxY, boxW, boxH);
-  ctx.strokeStyle = isBrown ? "#991b1b" : "#880e4f";
+  ctx.strokeStyle = pal.border;
   ctx.lineWidth = 1.6;
   ctx.strokeRect(boxX, boxY, boxW, boxH);
 
@@ -382,7 +406,7 @@ function drawProceduralExerciseBookCover(book, x, y, w, h) {
   }
   ctx.stroke();
 
-  ctx.fillStyle = isBrown ? "#7f1d1d" : "#880e4f";
+  ctx.fillStyle = pal.text;
   ctx.font = `bold ${Math.max(11, Math.round(w * 0.09))}px sans-serif`;
   ctx.textAlign = "center";
   ctx.fillText(book.bookNo, boxX + boxW * 0.5, boxY + boxH * 0.20);
@@ -399,7 +423,7 @@ function drawProceduralExerciseBookCover(book, x, y, w, h) {
  */
 function drawBookSelectScreen() {
   setup.uiBoxes.length = 0;
-  drawActiveScreenBackground(STAGE_001_DEFAULT.screens[0]);
+  drawActiveScreenBackground(getMenuBackdropScreen());
 
   ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
   ctx.fillRect(28, 16, W - 56, H - 32);
@@ -592,7 +616,7 @@ function drawWrappedGuideLines(lines, x, startY, maxWidth, lineHeight, font, col
  */
 function drawHowToPlayScreen() {
   setup.uiBoxes.length = 0;
-  drawActiveScreenBackground(STAGE_001_DEFAULT.screens[0]);
+  drawActiveScreenBackground(getMenuBackdropScreen());
 
   const panelX = 28;
   const panelY = 16;
@@ -764,7 +788,7 @@ function drawSelectScreen() {
   }
 
   setup.uiBoxes.length = 0;
-  drawActiveScreenBackground(STAGE_001_DEFAULT.screens[0]);
+  drawActiveScreenBackground(getMenuBackdropScreen());
 
   ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
   ctx.fillRect(28, 16, W - 56, H - 32);
