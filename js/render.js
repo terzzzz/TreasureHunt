@@ -123,7 +123,8 @@ function screenToWorldPoint(clientX, clientY) {
  */
 function getActiveStageRenderer(scr) {
   const id = String((scr && scr.stageId) || (typeof game !== "undefined" && game.stageId) || "001").padStart(3, "0");
-  return window.STAGE_RENDERERS[id] || window.STAGE_RENDERERS["001"];
+  const rt = globalThis.UBBookRuntimes?.get?.(id);
+  return (rt && rt.renderer) || window.STAGE_RENDERERS[id] || window.STAGE_RENDERERS["001"];
 }
 
 /**
@@ -159,7 +160,7 @@ function drawActiveScreenBackground(scr) {
 }
 
 // ============================================================================
-// SHARED NOTEBOOK PAPER, HEADER & PLATFORM HELPERS (Used by render001 / 002)
+// SHARED NOTEBOOK PAPER, HEADER & PLATFORM HELPERS (Used by render001 / 002 / ...)
 // ============================================================================
 
 /**
@@ -253,11 +254,16 @@ function drawRuledPage(px, py, pageNum, isLeft, isDarkDungeon = false) {
  * Renders the top notebook header banner pinned to the active camera viewport so DATE,
  * stage/floor title, and TIME remain readable in both landscape and portrait views.
  */
-function drawNotebookHeaderOverlay(isDarkDungeon = false, stageTitle = "INK RUINS 遺跡洞窟", accentColor = "#facc15") {
+function drawNotebookHeaderOverlay(
+  isDarkDungeon = false,
+  stageTitle = "INK RUINS 遺跡洞窟",
+  accentColor = "#facc15",
+  opts = {}
+) {
   const { dateStr, timeStr } = getDeviceDateTimeStrings();
-  const isSnow = accentColor === "#7dd3fc";
+  const bossTitle = opts.bossLabel || "BOSS CHAMBER 首領殿堂 ボス部屋";
   const floorLabel = game.roomType === "BOSS"
-    ? (isSnow ? "SUMMIT BOSS 山頂首領 山頂ボス" : "BOSS CHAMBER 首領殿堂 ボス部屋")
+    ? bossTitle
     : (game.roomType === "TREASURE"
       ? "TREASURE VAULT 寶物庫 宝物庫"
       : (game.transitions === 0
@@ -273,9 +279,9 @@ function drawNotebookHeaderOverlay(isDarkDungeon = false, stageTitle = "INK RUIN
 
   ctx.save();
   if (isDarkDungeon) {
-    ctx.fillStyle = isSnow ? "rgba(15, 23, 42, 0.62)" : "rgba(15, 23, 42, 0.55)";
+    ctx.fillStyle = opts.boxFill || "rgba(15, 23, 42, 0.58)";
     ctx.fillRect(camX + boxMargin, 30, viewW - boxMargin * 2, 22);
-    ctx.strokeStyle = isSnow ? "rgba(125, 211, 252, 0.45)" : "rgba(250, 204, 21, 0.35)";
+    ctx.strokeStyle = opts.boxStroke || "rgba(250, 204, 21, 0.35)";
     ctx.lineWidth = 1;
     ctx.strokeRect(camX + boxMargin, 30, viewW - boxMargin * 2, 22);
   }
@@ -626,20 +632,6 @@ function drawEnemyStunStars(e) {
 }
 
 /**
- * Draws the state-colored health bar above a `bowman` enemy.
- */
-function drawBowmanHpBar(e) {
-  if (!e || !e.alive) return;
-  const isStunned = (e.stunTimer || 0) > 0;
-  ctx.fillStyle = "#1e293b";
-  ctx.fillRect(e.x, e.y - 10, e.w, 4);
-  ctx.fillStyle = isStunned
-    ? "#fde047"
-    : (e.aiState === "AIM" ? "#38bdf8" : (e.alerted ? "#dc2626" : "#64748b"));
-  ctx.fillRect(e.x, e.y - 10, e.w * Math.max(0, e.hp / Math.max(1, e.maxHp)), 4);
-}
-
-/**
  * Renders a roast chicken pickup, flood-filling and trimming any opaque white background
  * on first draw if needed.
  */
@@ -744,21 +736,26 @@ function drawChickenPickup(p, bob) {
 }
 
 /**
- * Draws subtle directional edge markers in portrait mode when alerted enemies or incoming
- * projectiles are just outside the horizontal camera bounds.
+ * Draws subtle directional edge markers in portrait mode when alerted enemies
+ * are just outside the horizontal camera bounds.
  */
 function drawOffscreenThreatIndicators(scr) {
   const worldW = (typeof game !== "undefined" && game.worldW) || W;
   const viewW = GAME_CAMERA.viewW;
   if (viewW >= worldW) return;
 
+  const renderer = getActiveStageRenderer(scr);
   const leftEdge = GAME_CAMERA.x;
   const rightEdge = GAME_CAMERA.x + viewW;
   const pulse = 0.55 + 0.45 * Math.sin((typeof game !== "undefined" ? game.elapsedTime : 0) * 9);
 
   ctx.save();
   for (const e of (scr.enemies || [])) {
-    if (!e || !e.alive || e.kind === "yeti_hand") continue;
+    if (!e || !e.alive || e.hideOffscreenIndicator) continue;
+    if (renderer && typeof renderer.hideOffscreenIndicator === "function" && renderer.hideOffscreenIndicator(e)) {
+      continue;
+    }
+
     const ex = e.x + (e.w || 30) * 0.5;
     if (ex < leftEdge - 8) {
       const y = Math.max(66, Math.min(H - 24, e.y + (e.h || 40) * 0.5));
@@ -860,22 +857,19 @@ function drawScreenEntities(scr) {
   for (const e of scr.enemies) {
     if (!e.alive) continue;
 
-    // Allow active stage renderer (e.g. render002.js) to draw stage-exclusive monsters first
+    // Allow active stage renderer (e.g. render001.js / render002.js) to draw stage-exclusive monsters first
     if (renderer && typeof renderer.drawEnemy === "function" && renderer.drawEnemy(e, isDarkDungeon)) {
-      if (e.kind === "bowman") drawBowmanHpBar(e);
       continue;
     }
 
-    if (e.kind === "alien") drawAlienEnemy(e, isDarkDungeon);
-    else if (e.kind === "blade") drawBladeEnemy(e);
-    else if (e.kind === "knifer") drawKniferEnemy(e);
-    else if (e.kind === "giant") drawAxeGiant(e);
-    else if (e.kind === "bowman") {
-      drawBowmanFallbackEnemy(e);
-      drawBowmanHpBar(e);
+    if (e.kind === "alien") {
+      drawAlienEnemy(e, isDarkDungeon);
+    } else {
+      ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#475569";
+      ctx.fillRect(e.x, e.y, e.w, e.h);
     }
 
-    if ((e.stunTimer || 0) > 0 && e.kind !== "bowman") {
+    if ((e.stunTimer || 0) > 0) {
       drawEnemyStunStars(e);
     }
   }
@@ -884,47 +878,8 @@ function drawScreenEntities(scr) {
 }
 
 // ============================================================================
-// SHARED ENEMY & HERO RENDERERS
+// SHARED ENEMY (HAT ALIEN) & HERO RENDERERS
 // ============================================================================
-
-/**
- * Fallback renderer for a `bowman` enemy when no stage-specific renderer handles it.
- */
-function drawBowmanFallbackEnemy(e) {
-  const sheet = typeof EXTRA_SPRITES !== "undefined" ? EXTRA_SPRITES.bowman : null;
-  if (sheet && sheet.loaded && sheet.frames) {
-    const f = sheet.frames;
-    const isStunned = (e.stunTimer || 0) > 0;
-    const state = e.aiState || "IDLE";
-    let sprite = f.idle;
-    if (isStunned) sprite = f.stun || f.idle;
-    else if (state === "DRAW1") sprite = f.draw1 || f.idle;
-    else if (state === "DRAW2") sprite = f.draw2 || f.draw1 || f.idle;
-    else if (state === "AIM") sprite = f.aim || f.idle;
-    else if (state === "FIRE") sprite = f.fire || f.aim || f.idle;
-
-    if (sprite) {
-      const targetH = Math.round(e.h * (isStunned ? 1.03 : 1.08));
-      const drawW = Math.max(24, Math.round(targetH * (sprite.width / Math.max(1, sprite.height))));
-      ctx.save();
-      ctx.imageSmoothingEnabled = false;
-      ctx.translate(e.x + e.w * 0.5, e.y + e.h + 2);
-      if ((e.facing ?? -1) < 0) ctx.scale(-1, 1);
-      ctx.drawImage(sprite, -drawW * 0.5, -targetH, drawW, targetH);
-      ctx.restore();
-      if (isStunned) drawEnemyStunStars(e);
-      return;
-    }
-  }
-
-  ctx.save();
-  ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#78350f";
-  ctx.strokeStyle = "#0f172a";
-  ctx.lineWidth = 2;
-  ctx.fillRect(e.x + 4, e.y + 12, e.w - 8, e.h - 12);
-  ctx.strokeRect(e.x + 4, e.y + 12, e.w - 8, e.h - 12);
-  ctx.restore();
-}
 
 /**
  * Renders the Start-Screen Hat Alien enemy, its health bar, trilingual label, and wind-up alert.
@@ -965,169 +920,6 @@ function drawAlienEnemy(e, isDarkDungeon = false) {
     ctx.fillText("FIRE! 開火! 発射!", e.x + e.w / 2, e.y - 25);
   }
   ctx.textAlign = "left";
-}
-
-/**
- * Renders a `blade` swordsman enemy with walking bob, slash arc visual, and health bar.
- */
-function drawBladeEnemy(e) {
-  ctx.save();
-  const isStunned = (e.stunTimer || 0) > 0;
-  const step = isStunned ? 0 : Math.floor(e.animTimer * (e.alerted ? 16 : 10));
-  const bobY = isStunned ? 2 : (step % 2 === 0 ? -2.5 : 0);
-  ctx.translate(e.x + e.w / 2, e.y + e.h + bobY);
-  ctx.scale(e.facing, isStunned ? 0.94 : 1);
-
-  if (EXTRA_SPRITES.blade.loaded) {
-    const src = EXTRA_SPRITES.blade.canvas || EXTRA_SPRITES.blade.img;
-    const drawW = e.w * 1.42;
-    const drawH = e.h;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(src, -drawW * 0.38, -drawH, drawW, drawH);
-    if (e.hurtTimer > 0) drawRedFlashSprite(src, -drawW * 0.38, -drawH, drawW, drawH, 0.72);
-    ctx.imageSmoothingEnabled = true;
-  } else {
-    ctx.strokeStyle = e.hurtTimer > 0 ? "#dc2626" : "#1e293b";
-    ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#f8fafc";
-    ctx.lineWidth = 2;
-    ctx.fillRect(-10, -40, 20, 24);
-    ctx.strokeRect(-10, -40, 20, 24);
-    ctx.beginPath();
-    ctx.arc(0, -47, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  if (e.slashTimer > 0 && !isStunned) {
-    ctx.strokeStyle = "rgba(220, 38, 38, 0.88)";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(10, -e.h * 0.48, 28, -1.2, 0.7);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  ctx.fillStyle = "#1e293b";
-  ctx.fillRect(e.x, e.y - 9, e.w, 4);
-  ctx.fillStyle = isStunned ? "#fde047" : (e.alerted ? "#dc2626" : "#64748b");
-  ctx.fillRect(e.x, e.y - 9, e.w * Math.max(0, e.hp / e.maxHp), 4);
-}
-
-/**
- * Renders a `knifer` enemy with dash afterimages, wind-up/lunge tilt, and health bar.
- */
-function drawKniferEnemy(e) {
-  const isStunned = (e.stunTimer || 0) > 0;
-  const isDashing = !isStunned && e.aiState === "DASH_STAB";
-  const isWindup = !isStunned && e.aiState === "DASH_WINDUP";
-  const cleanSrc = getCleanKniferCanvas();
-  const hasSprite = Boolean(cleanSrc);
-
-  let drawW = e.w * 1.15;
-  let drawH = Math.max(e.h, 54);
-  if (hasSprite) {
-    const sw = cleanSrc.naturalWidth || cleanSrc.width || 1;
-    const sh = cleanSrc.naturalHeight || cleanSrc.height || 1;
-    drawW = drawH * (sw / sh);
-  }
-
-  if (isDashing && hasSprite) {
-    for (let t = 1; t <= 2; t++) {
-      ctx.save();
-      ctx.globalAlpha = 0.28 / t;
-      ctx.translate(e.x + e.w / 2 - (e.facing || 1) * t * 11, e.y + e.h);
-      ctx.scale(e.facing || 1, 1);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(cleanSrc, -drawW * 0.48, -drawH, drawW, drawH);
-      ctx.restore();
-    }
-  }
-
-  ctx.save();
-  const step = isStunned ? 0 : Math.floor(e.animTimer * (isDashing ? 20 : 11));
-  const bobY = isStunned ? 2 : (isDashing || isWindup ? 0 : (step % 2 === 0 ? -2 : 0));
-  ctx.translate(e.x + e.w / 2, e.y + e.h + bobY);
-  ctx.scale(e.facing || 1, isStunned ? 0.92 : (isWindup ? 0.92 : 1.0));
-  ctx.rotate(isDashing ? 0.16 : (isWindup ? -0.12 : 0));
-
-  if (hasSprite) {
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(cleanSrc, -drawW * 0.48, -drawH, drawW, drawH);
-    if (e.hurtTimer > 0) drawRedFlashSprite(cleanSrc, -drawW * 0.48, -drawH, drawW, drawH, 0.72);
-    ctx.imageSmoothingEnabled = true;
-  } else {
-    ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#334155";
-    ctx.strokeStyle = "#0f172a";
-    ctx.lineWidth = 2;
-    ctx.fillRect(-9, -36, 18, 22);
-    ctx.strokeRect(-9, -36, 18, 22);
-  }
-  ctx.restore();
-
-  const barY = e.y + e.h - drawH - 7;
-  ctx.fillStyle = "#1e293b";
-  ctx.fillRect(e.x, barY, e.w, 4);
-  ctx.fillStyle = isStunned ? "#fde047" : (isDashing ? "#facc15" : (e.alerted ? "#f97316" : "#64748b"));
-  ctx.fillRect(e.x, barY, e.w * Math.max(0, e.hp / e.maxHp), 4);
-}
-
-/**
- * Renders an Axe Giant (or Book 001 Boss Titan with crown), cleave arc visual, and health bar.
- */
-function drawAxeGiant(g) {
-  ctx.save();
-  const isStunned = (g.stunTimer || 0) > 0;
-  const isCharging = !isStunned && g.aiState === "CHARGE_RUN";
-  const isWinding = !isStunned && (g.aiState === "STAND_WINDUP" || g.aiState === "CHARGE_WINDUP");
-  const isSwinging = !isStunned && (g.aiState === "STAND_STRIKE" || isCharging);
-  const step = isStunned ? 0 : Math.floor(g.animTimer * (isCharging ? 15 : 9));
-
-  const bobY = !isStunned && (g.aiState === "PATROL" || g.aiState === "WALK" || g.aiState === "CHASE" || isCharging)
-    ? (step % 2 === 0 ? -4 : 0)
-    : (isStunned ? 3 : 0);
-  const tilt = isStunned
-    ? -0.06
-    : (isCharging ? 0.16 : (isWinding ? -0.16 : (g.aiState === "STAND_STRIKE" ? 0.14 : (step % 2 === 0 ? -0.04 : 0.04))));
-
-  ctx.translate(g.x + g.w / 2, g.y + g.h + bobY);
-  ctx.scale(g.facing, isStunned ? 0.95 : 1);
-  ctx.rotate(tilt);
-
-  if (EXTRA_SPRITES.giant.loaded) {
-    const src = EXTRA_SPRITES.giant.canvas || EXTRA_SPRITES.giant.img;
-    const drawW = g.w * 1.48;
-    const drawH = g.h;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(src, -drawW * 0.40, -drawH, drawW, drawH);
-    if (g.hurtTimer > 0) drawRedFlashSprite(src, -drawW * 0.40, -drawH, drawW, drawH, 0.72);
-    ctx.imageSmoothingEnabled = true;
-
-    if (g.isBoss) {
-      ctx.fillStyle = "#facc15";
-      ctx.fillRect(-14, -drawH - 6, 28, 6);
-    }
-  } else {
-    ctx.fillStyle = g.hurtTimer > 0 ? "#ef4444" : (g.isBoss ? "#fde68a" : "#e2e8f0");
-    ctx.strokeStyle = "#1e293b";
-    ctx.lineWidth = 2.6;
-    ctx.fillRect(-24, -76, 48, 44);
-    ctx.strokeRect(-24, -76, 48, 44);
-  }
-
-  if (isSwinging) {
-    const arcRadius = g.weaponLength || 68;
-    ctx.strokeStyle = isCharging ? "rgba(245, 158, 11, 0.85)" : "rgba(220, 38, 38, 0.80)";
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(12, -g.h * 0.55, arcRadius * 0.82, -1.45, 0.55);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  ctx.fillStyle = "#1e293b";
-  ctx.fillRect(g.x, g.y - 12, g.w, 6);
-  ctx.fillStyle = isStunned ? "#fde047" : (g.isBoss ? "#f59e0b" : (g.alerted ? "#dc2626" : "#64748b"));
-  ctx.fillRect(g.x + 1, g.y - 11, (g.w - 2) * Math.max(0, g.hp / g.maxHp), 4);
 }
 
 /**
