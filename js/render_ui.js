@@ -133,14 +133,18 @@ function drawBlurredBlindBackdrop(cw, ch) {
 }
 
 /**
- * Applies the `blind` trait sight-radius vignette centered on the hunter in `GAME_CAMERA`
- * screen coordinates while keeping the top 26px HUD bar crisp.
+ * Applies the `blind` trait sight-radius vignette centered on the hunter's exact
+ * screen-space coordinates (matching both desktop and portrait camera panning)
+ * while keeping the top HUD bar crisp.
  */
 function drawBlindSightMask() {
-  if (!hero.traits.blind || game.state === "VICTORY_WALK") return;
+  if (typeof hero === "undefined" || !hero || !hero.traits?.blind || game.state === "VICTORY_WALK") return;
+  if (typeof blurCanvas === "undefined" || !blurCanvas || typeof blurCtx === "undefined" || !blurCtx) return;
 
   const cw = canvas.width || W;
   const ch = canvas.height || H;
+  if (cw <= 0 || ch <= 0) return;
+
   const camX = (typeof GAME_CAMERA !== "undefined" && Number.isFinite(GAME_CAMERA.x))
     ? Math.round(GAME_CAMERA.x)
     : (game.camX || 0);
@@ -148,9 +152,19 @@ function drawBlindSightMask() {
     ? Math.round(GAME_CAMERA.y)
     : (game.camY || 0);
 
-  const sx = hero.x + hero.w * 0.5 - camX;
-  const sy = hero.y + hero.h * 0.45 - camY;
-  const sightRadius = hero.stats?.sightRadius ?? 225;
+  let sx = hero.x + (hero.w || 36) * 0.5 - camX;
+  let sy = hero.y + (hero.h || 54) * 0.45 - camY;
+  let scale = 1;
+
+  const hs = typeof window !== "undefined" ? window._ubLastHeroScreen : null;
+  if (hs && Number.isFinite(hs.x) && Number.isFinite(hs.y)) {
+    sx = hs.x;
+    sy = hs.y;
+    if (Number.isFinite(hs.scale) && hs.scale > 0) scale = hs.scale;
+  }
+
+  const baseRadius = hero.stats?.sightRadius ?? 225;
+  const sightRadius = Math.max(48, baseRadius * scale);
 
   drawBlurredBlindBackdrop(cw, ch);
 
@@ -166,10 +180,11 @@ function drawBlindSightMask() {
   blurCtx.fill();
   blurCtx.restore();
 
+  const hudTopH = cw < 820 ? 44 : 26;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.beginPath();
-  ctx.rect(0, 26, cw, Math.max(0, ch - 26));
+  ctx.rect(0, hudTopH, cw, Math.max(0, ch - hudTopH));
   ctx.clip();
   ctx.drawImage(blurCanvas, 0, 0, cw, ch, 0, 0, cw, ch);
   ctx.restore();
@@ -185,15 +200,17 @@ function drawRoomTimerHUD() {
     : (game.state === "PLAY" && game.roomType !== "BOSS" && game.roomType !== "TREASURE");
   if (!active) return;
 
+  const hudW = (typeof canvas !== "undefined" && canvas && canvas.width) ? canvas.width : W;
+  const compact = hudW < 820;
   const limit = typeof ROOM_TIME_LIMIT === "number" ? ROOM_TIME_LIMIT : 100;
   const secLeft = Math.max(0, Number.isFinite(game.roomTimer) ? game.roomTimer : limit);
   const isCritical = secLeft <= 10;
   const isWarning = !isCritical && secLeft <= 25;
   const pulse = isCritical ? (0.65 + 0.35 * Math.sin(game.elapsedTime * 14)) : 1.0;
 
-  const bx = 24;
-  const by = 56;
-  const bw = 186;
+  const bx = compact ? 12 : 24;
+  const by = compact ? 58 : 56;
+  const bw = compact ? 168 : 186;
   const bh = 24;
 
   ctx.save();
@@ -221,74 +238,148 @@ function drawRoomTimerHUD() {
 function drawHUD() {
   game.hudButtons.length = 0;
 
-  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-  ctx.fillRect(0, 0, W, 26);
-
-  ctx.fillStyle = "#facc15";
-  ctx.font = "bold 12px sans-serif";
-  ctx.fillText(`${hero.identity.zhName} ${hero.identity.enName} (${hero.identity.anchors})`, 8, 17);
-
-  ctx.font = "bold 11.5px sans-serif";
-  ctx.fillStyle = "#ef4444";
-  ctx.fillText(`HP命:`, 220, 17);
-  ctx.fillStyle = "#334155";
-  ctx.fillRect(256, 7, 58, 12);
-  ctx.fillStyle = "#22c55e";
-  ctx.fillRect(256, 7, Math.max(0, hero.hp * 0.58), 12);
-
-  if (hero.gunReloadTimer > 0) {
-    ctx.fillStyle = "#fb923c";
-    ctx.fillText(`GUN銃:RLD裝填`, 322, 17);
-  } else {
-    ctx.fillStyle = "#38bdf8";
-    const roundsLeft = hero.gunBurstRemaining > 0 ? hero.gunBurstRemaining : GUN_BURST_COUNT;
-    ctx.fillText(`GUN銃:${roundsLeft}/${GUN_BURST_COUNT}`, 322, 17);
-  }
-
-  ctx.fillStyle = "#fef08a";
-  ctx.fillText(`BN骨:${hero.bones}`, 414, 17);
-
-  if (!hero.hasMissileHat) {
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(`HAT帽:--`, 472, 17);
-  } else if (hero.hatAmmo > 0) {
-    ctx.fillStyle = "#facc15";
-    ctx.fillText(`HAT帽:${hero.hatAmmo}/${CANNON_ROUNDS_PER_ROOM}`, 472, 17);
-  } else {
-    ctx.fillStyle = "#fb923c";
-    ctx.fillText(`HAT帽:0/${CANNON_ROUNDS_PER_ROOM}`, 472, 17);
-  }
-
+  const hudW = (typeof canvas !== "undefined" && canvas && canvas.width) ? canvas.width : W;
+  const hudH = (typeof canvas !== "undefined" && canvas && canvas.height) ? canvas.height : H;
+  const compact = hudW < 820;
   const atkMult = getCompoundAttackMultiplier(game.transitions);
-  ctx.fillStyle = "#38bdf8";
   const stageBadge = game.roomType === "BOSS"
     ? "BOSS首領"
     : (game.roomType === "TREASURE" ? "VAULT寶庫" : `RM層:${game.transitions}`);
-  ctx.fillText(stageBadge, 548, 17);
 
-  ctx.fillStyle = atkMult >= 1.5 ? "#f87171" : "#fbbf24";
-  ctx.fillText(`ATK攻:x${atkMult.toFixed(2)}`, 624, 17);
+  if (compact) {
+    // Portrait / narrow mobile 2-row top HUD bar (44px tall)
+    ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+    ctx.fillRect(0, 0, hudW, 44);
 
-  ctx.fillStyle = "#f8fafc";
-  ctx.font = "bold 12px monospace";
-  ctx.fillText(`${game.score.toString().padStart(6, "0")}`, 714, 17);
+    ctx.fillStyle = "#facc15";
+    ctx.font = "bold 11px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(`${hero.identity.zhName} (${hero.identity.anchors})`, 8, 15);
 
-  ctx.font = "bold 11px sans-serif";
-  ctx.fillStyle = "#cbd5e1";
-  ctx.fillText(`[ESC]選角/選択`, 772, 17);
-  game.hudButtons.push({ x: 768, y: 0, w: 94, h: 26, onClick: () => returnToCharSelect() });
+    ctx.fillStyle = "#ef4444";
+    ctx.fillText("HP:", 126, 15);
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(148, 6, 52, 10);
+    ctx.fillStyle = "#22c55e";
+    ctx.fillRect(148, 6, Math.max(0, hero.hp * 0.52), 10);
 
-  ctx.fillText(`[M]BGM音`, 872, 17);
-  game.hudButtons.push({ x: 868, y: 0, w: 72, h: 26, onClick: () => { if (typeof SFX.toggleMute === "function") SFX.toggleMute(); } });
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 11px monospace";
+    ctx.fillText(`${game.score.toString().padStart(6, "0")}`, 208, 15);
+
+    ctx.font = "bold 10.5px sans-serif";
+    ctx.fillStyle = "#cbd5e1";
+    ctx.textAlign = "right";
+    ctx.fillText("[M]音", hudW - 8, 15);
+    game.hudButtons.push({
+      x: hudW - 48, y: 0, w: 48, h: 22,
+      onClick: () => { if (typeof SFX.toggleMute === "function") SFX.toggleMute(); }
+    });
+
+    ctx.fillText("[ESC]選角", hudW - 54, 15);
+    game.hudButtons.push({
+      x: hudW - 116, y: 0, w: 66, h: 22,
+      onClick: () => returnToCharSelect()
+    });
+
+    // Row 2: Weapon / Ammo / Floor / ATK
+    ctx.textAlign = "left";
+    ctx.font = "bold 10.5px sans-serif";
+    if (hero.gunReloadTimer > 0) {
+      ctx.fillStyle = "#fb923c";
+      ctx.fillText("GUN:RLD", 8, 35);
+    } else {
+      ctx.fillStyle = "#38bdf8";
+      const roundsLeft = hero.gunBurstRemaining > 0 ? hero.gunBurstRemaining : GUN_BURST_COUNT;
+      ctx.fillText(`GUN:${roundsLeft}/${GUN_BURST_COUNT}`, 8, 35);
+    }
+
+    ctx.fillStyle = "#fef08a";
+    ctx.fillText(`BN:${hero.bones}`, 78, 35);
+
+    if (!hero.hasMissileHat) {
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText("HAT:--", 126, 35);
+    } else if (hero.hatAmmo > 0) {
+      ctx.fillStyle = "#facc15";
+      ctx.fillText(`HAT:${hero.hatAmmo}/${CANNON_ROUNDS_PER_ROOM}`, 126, 35);
+    } else {
+      ctx.fillStyle = "#fb923c";
+      ctx.fillText(`HAT:0/${CANNON_ROUNDS_PER_ROOM}`, 126, 35);
+    }
+
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillText(stageBadge, 194, 35);
+
+    ctx.fillStyle = atkMult >= 1.5 ? "#f87171" : "#fbbf24";
+    ctx.fillText(`ATK:x${atkMult.toFixed(2)}`, 264, 35);
+  } else {
+    // Standard landscape 984px single-row HUD bar
+    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+    ctx.fillRect(0, 0, hudW, 26);
+
+    ctx.fillStyle = "#facc15";
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText(`${hero.identity.zhName} ${hero.identity.enName} (${hero.identity.anchors})`, 8, 17);
+
+    ctx.font = "bold 11.5px sans-serif";
+    ctx.fillStyle = "#ef4444";
+    ctx.fillText(`HP命:`, 220, 17);
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(256, 7, 58, 12);
+    ctx.fillStyle = "#22c55e";
+    ctx.fillRect(256, 7, Math.max(0, hero.hp * 0.58), 12);
+
+    if (hero.gunReloadTimer > 0) {
+      ctx.fillStyle = "#fb923c";
+      ctx.fillText(`GUN銃:RLD裝填`, 322, 17);
+    } else {
+      ctx.fillStyle = "#38bdf8";
+      const roundsLeft = hero.gunBurstRemaining > 0 ? hero.gunBurstRemaining : GUN_BURST_COUNT;
+      ctx.fillText(`GUN銃:${roundsLeft}/${GUN_BURST_COUNT}`, 322, 17);
+    }
+
+    ctx.fillStyle = "#fef08a";
+    ctx.fillText(`BN骨:${hero.bones}`, 414, 17);
+
+    if (!hero.hasMissileHat) {
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText(`HAT帽:--`, 472, 17);
+    } else if (hero.hatAmmo > 0) {
+      ctx.fillStyle = "#facc15";
+      ctx.fillText(`HAT帽:${hero.hatAmmo}/${CANNON_ROUNDS_PER_ROOM}`, 472, 17);
+    } else {
+      ctx.fillStyle = "#fb923c";
+      ctx.fillText(`HAT帽:0/${CANNON_ROUNDS_PER_ROOM}`, 472, 17);
+    }
+
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillText(stageBadge, 548, 17);
+
+    ctx.fillStyle = atkMult >= 1.5 ? "#f87171" : "#fbbf24";
+    ctx.fillText(`ATK攻:x${atkMult.toFixed(2)}`, 624, 17);
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 12px monospace";
+    ctx.fillText(`${game.score.toString().padStart(6, "0")}`, 714, 17);
+
+    ctx.font = "bold 11px sans-serif";
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(`[ESC]選角/選択`, 772, 17);
+    game.hudButtons.push({ x: 768, y: 0, w: 94, h: 26, onClick: () => returnToCharSelect() });
+
+    ctx.fillText(`[M]BGM音`, 872, 17);
+    game.hudButtons.push({ x: 868, y: 0, w: 72, h: 26, onClick: () => { if (typeof SFX.toggleMute === "function") SFX.toggleMute(); } });
+  }
 
   drawRoomTimerHUD();
 
   if (game.roomType === "BOSS" && game.activeScreen) {
-    const boss = game.activeScreen.enemies.find(e => e.isBoss && e.alive);
+    const boss = (game.activeScreen.enemies || []).find(e => e.isBoss && e.alive);
     if (boss) {
-      const bw = 460;
-      const bx = HALF_W - bw / 2;
-      const by = 34;
+      const bw = Math.min(460, hudW - 24);
+      const bx = Math.round(hudW * 0.5 - bw * 0.5);
+      const by = compact ? 54 : 34;
       ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
       ctx.fillRect(bx - 6, by - 4, bw + 12, 26);
       ctx.strokeStyle = "#facc15";
@@ -298,21 +389,27 @@ function drawHUD() {
       ctx.fillStyle = "#7f1d1d";
       ctx.fillRect(bx, by + 10, bw, 8);
       ctx.fillStyle = "#ef4444";
-      ctx.fillRect(bx, by + 10, bw * Math.max(0, boss.hp / boss.maxHp), 8);
+      ctx.fillRect(bx, by + 10, bw * Math.max(0, boss.hp / Math.max(1, boss.maxHp)), 8);
 
       ctx.fillStyle = "#facc15";
-      ctx.font = "bold 11px sans-serif";
+      ctx.font = compact ? "bold 10px sans-serif" : "bold 11px sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(`BOSS 首領 ボス: ${boss.name}  (${boss.hp}/${boss.maxHp} HP | +${boss.scoreValue} PTS/分/点)`, HALF_W, by + 7);
+      ctx.fillText(
+        compact
+          ? `BOSS: ${boss.name} (${boss.hp}/${boss.maxHp})`
+          : `BOSS 首領 ボス: ${boss.name}  (${boss.hp}/${boss.maxHp} HP | +${boss.scoreValue} PTS/分/点)`,
+        hudW * 0.5,
+        by + 7
+      );
       ctx.textAlign = "left";
     }
   }
 
   if (game.state === "PLAY" && game.roomType === "RANDOM" && game.transitions >= 10) {
-    const btnW = 356;
+    const btnW = Math.min(356, hudW - 24);
     const btnH = 32;
-    const btnX = W - btnW - 14;
-    const btnY = 34;
+    const btnX = compact ? Math.round(hudW * 0.5 - btnW * 0.5) : (hudW - btnW - 14);
+    const btnY = compact ? 88 : 34;
 
     ctx.fillStyle = game.bossArmed ? "rgba(22, 163, 74, 0.95)" : "rgba(185, 28, 28, 0.94)";
     ctx.fillRect(btnX, btnY, btnW, btnH);
@@ -321,7 +418,7 @@ function drawHUD() {
     ctx.strokeRect(btnX, btnY, btnW, btnH);
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 11.5px sans-serif";
+    ctx.font = compact ? "bold 10.5px sans-serif" : "bold 11.5px sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(
       game.bossArmed
@@ -345,7 +442,7 @@ function drawHUD() {
     const isTimeUp = game.state === "GAMEOVER" && game.deathReason === "TIME_UP";
 
     ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(0, 0, hudW, hudH);
 
     ctx.textAlign = "center";
     ctx.fillStyle = game.state === "VICTORY" ? "#facc15" : "#f87171";
@@ -356,7 +453,7 @@ function drawHUD() {
         : (isTimeUp
             ? "TIME'S UP! UNABLE TO ASCEND!  |  時間到！未能及時登頂！"
             : "YOU FELL IN THE DEPTHS!  |  勇者倒於深淵之中！"),
-      W / 2, H / 2 - 84
+      hudW / 2, hudH / 2 - 84
     );
 
     ctx.font = "bold 22px sans-serif";
@@ -364,24 +461,24 @@ function drawHUD() {
       game.state === "VICTORY"
         ? "おめでとう！お宝を獲得した！"
         : (isTimeUp ? "時間切れ！制限時間内に登れなかった…" : "ダンジョンの深淵に倒れた…"),
-      W / 2, H / 2 - 48
+      hudW / 2, hudH / 2 - 48
     );
 
     const diffLabel = UI_I18N.difficulty[setup.difficulty] || setup.difficulty;
     ctx.fillStyle = "#38bdf8";
     ctx.font = "bold 18px sans-serif";
-    ctx.fillText(`${hero.identity.zhName} — ${hero.identity.enName} (${hero.identity.anchors})  [${diffLabel}]`, W / 2, H / 2 - 8);
+    ctx.fillText(`${hero.identity.zhName} — ${hero.identity.enName} (${hero.identity.anchors})  [${diffLabel}]`, hudW / 2, hudH / 2 - 8);
 
     ctx.fillStyle = "#facc15";
     ctx.font = "bold 23px sans-serif";
-    ctx.fillText(`FINAL SCORE  最終得分  最終スコア: ${game.score}`, W / 2, H / 2 + 30);
+    ctx.fillText(`FINAL SCORE  最終得分  最終スコア: ${game.score}`, hudW / 2, hudH / 2 + 30);
 
     ctx.fillStyle = "#cbd5e1";
     ctx.font = "14px sans-serif";
-    ctx.fillText(`ROOMS 關卡 階層: ${game.transitions}   |   ENEMY ATK 敵攻: x${atkMult.toFixed(2)}   |   SEED: ${game.runSeed}`, W / 2, H / 2 + 64);
+    ctx.fillText(`ROOMS 關卡 階層: ${game.transitions}   |   ENEMY ATK 敵攻: x${atkMult.toFixed(2)}   |   SEED: ${game.runSeed}`, hudW / 2, hudH / 2 + 64);
 
-    const retryX = W / 2 - 330;
-    const retryY = H / 2 + 88;
+    const retryX = hudW / 2 - 330;
+    const retryY = hudH / 2 + 88;
     const retryW = 310;
     const retryH = 42;
     ctx.fillStyle = "#16a34a";
@@ -393,8 +490,8 @@ function drawHUD() {
     ctx.font = "bold 14px sans-serif";
     ctx.fillText("[R] NEW RUN  重新開始  もう一度", retryX + retryW / 2, retryY + 26);
 
-    const charX = W / 2 + 20;
-    const charY = H / 2 + 88;
+    const charX = hudW / 2 + 20;
+    const charY = hudH / 2 + 88;
     const charW = 310;
     const charH = 42;
     ctx.fillStyle = "#1d4ed8";
