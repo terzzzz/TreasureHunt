@@ -47,8 +47,8 @@ function unwrapStage002Drawable(entry) {
 // Reuses js/assets.js's 3-item sheet slicer (`loadTreasureSheetSprite`) for Book 002's Vault relics.
 const STAGE_002_TREASURE_SHEET = typeof loadTreasureSheetSprite === "function"
   ? loadTreasureSheetSprite(
-      typeof UBAssetIO !== "undefined" && typeof UBAssetIO.variants === "function"
-        ? UBAssetIO.variants(UBAssetIO.dir002 || "Stages/002", "treasure", [".jpeg", ".jpg", ".png"])
+      typeof UBAssetIO !== "undefined" && UBAssetIO.book2 && typeof UBAssetIO.variants === "function"
+        ? UBAssetIO.variants(UBAssetIO.book2.asset, "treasure", [".jpeg", ".jpg", ".png"])
         : [
             "Stages/002/treasure.jpeg",
             "Stages/002/treasure.jpg",
