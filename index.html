@@ -184,9 +184,50 @@
       font-weight: 700;
       cursor: pointer;
     }
+
+    /* On-Screen Runtime Error Diagnostic Overlay (Hidden unless an error occurs) */
+    #ub-error-hud {
+      display: none;
+      position: fixed;
+      inset: 12px;
+      z-index: 100000;
+      background: rgba(15, 23, 42, 0.96);
+      border: 2px solid #ef4444;
+      border-radius: 6px;
+      padding: 14px;
+      color: #f8fafc;
+      font-family: monospace;
+      font-size: 12px;
+      overflow: auto;
+      user-select: text;
+      -webkit-user-select: text;
+      touch-action: auto;
+    }
+    #ub-error-hud * {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    #ub-error-log {
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin: 10px 0;
+      color: #fca5a5;
+      line-height: 1.45;
+    }
   </style>
 </head>
 <body>
+  <div id="ub-error-hud">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #475569;padding-bottom:8px;">
+      <strong style="color:#facc15;">SCRIPT DIAGNOSTIC LOG (Share this output)</strong>
+      <div style="display:flex;gap:6px;">
+        <button id="ub-err-copy" type="button" style="padding:4px 10px;background:#2563eb;color:#fff;border:1px solid #93c5fd;border-radius:4px;cursor:pointer;">COPY</button>
+        <button id="ub-err-reload" type="button" style="padding:4px 10px;background:#16a34a;color:#fff;border:1px solid #86efac;border-radius:4px;cursor:pointer;">RELOAD</button>
+      </div>
+    </div>
+    <pre id="ub-error-log"></pre>
+  </div>
+
   <div id="ub-boot-loader" role="status" aria-live="polite">
     <div class="ub-boot-card">
       <div class="ub-boot-badge">EXERCISE BOOK ENGINE • 作業簿引擎</div>
@@ -211,6 +252,52 @@
   </div>
 
   <script>
+    (function installErrorCatcher() {
+      const hud = document.getElementById("ub-error-hud");
+      const logEl = document.getElementById("ub-error-log");
+      const copyBtn = document.getElementById("ub-err-copy");
+      const reloadBtn = document.getElementById("ub-err-reload");
+      const lines = [];
+
+      function pushError(msg) {
+        if (!msg) return;
+        if (lines.length < 30 && !lines.includes(msg)) {
+          lines.push(msg);
+        }
+        if (logEl) logEl.textContent = lines.join("\n\n");
+        if (hud) hud.style.display = "block";
+      }
+
+      window.addEventListener("error", (e) => {
+        const src = e.filename ? `${e.filename}:${e.lineno}:${e.colno}` : "inline/script";
+        const detail = e.error && e.error.stack ? e.error.stack : (e.message || "Unknown error");
+        pushError(`[ERROR] ${src}\n${detail}`);
+      });
+
+      window.addEventListener("unhandledrejection", (e) => {
+        const reason = e.reason && e.reason.stack ? e.reason.stack : String(e.reason);
+        pushError(`[PROMISE REJECTION]\n${reason}`);
+      });
+
+      const origConsoleError = console.error.bind(console);
+      console.error = function(...args) {
+        origConsoleError(...args);
+        pushError("[console.error] " + args.map(a => (a && a.stack) ? a.stack : String(a)).join(" "));
+      };
+
+      if (copyBtn) {
+        copyBtn.addEventListener("click", () => {
+          if (navigator.clipboard && logEl) {
+            navigator.clipboard.writeText(logEl.textContent).catch(() => {});
+            copyBtn.textContent = "COPIED!";
+          }
+        });
+      }
+      if (reloadBtn) {
+        reloadBtn.addEventListener("click", () => window.location.reload());
+      }
+    })();
+
     (function setupViewportController() {
       const targetRatio = 984 / 621;
 
@@ -262,7 +349,7 @@
       async function tryEnterMobileFullscreen(e) {
         const isTouch = navigator.maxTouchPoints > 0 || window.matchMedia("(pointer: coarse)").matches;
         if (!isTouch) return;
-        if (e && e.target && e.target.closest("#ub-sb-overlay, #ub-boot-loader")) return;
+        if (e && e.target && e.target.closest("#ub-sb-overlay, #ub-boot-loader, #ub-error-hud")) return;
 
         const root = document.documentElement;
         const reqFs = root.requestFullscreen || root.webkitRequestFullscreen || root.msRequestFullscreen;
@@ -300,7 +387,6 @@
     })();
 
     (function runDeterministicBootloader() {
-      // Original verified load sequence (Books 001 & 002 runtimes register before assets/stages/main)
       const SCRIPT_MANIFEST = [
         { src: "js/config.js",                label: "Config / 遊戲設定" },
         { src: "./js/books.js",               label: "Book Registry / 作業簿目錄" },
@@ -355,7 +441,6 @@
         if (stepEl && label) stepEl.textContent = label;
       }
 
-      // Track all Image instances created during boot so we know when sprites/covers finish.
       const trackedImages = [];
       const NativeImage = window.Image;
       function TrackedImage(w, h) {
@@ -366,7 +451,6 @@
       TrackedImage.prototype = NativeImage.prototype;
       window.Image = TrackedImage;
 
-      // Capture late DOMContentLoaded / load listeners registered by dynamically loaded scripts.
       const lateDomListeners = [];
       const lateLoadListeners = [];
       const origWinAdd = window.addEventListener.bind(window);
@@ -455,7 +539,6 @@
           }
         }
 
-        // Restore native listeners and flush any late lifecycle callbacks in exact order.
         interceptingLifecycle = false;
         window.addEventListener = origWinAdd;
         document.addEventListener = origDocAdd;
@@ -483,7 +566,6 @@
           try { readyCallbacks.shift()(); } catch (e) { console.error(e); }
         }
 
-        // Let the game loop paint 2 frames on the sized canvas before revealing it.
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             if (loaderEl) {
