@@ -3,6 +3,27 @@
 
 window.STAGE_RENDERERS = window.STAGE_RENDERERS || {};
 
+/**
+ * Unwraps an asset entry (`{ canvas, img }` or raw `HTMLImageElement`/`HTMLCanvasElement`).
+ */
+function unwrapRenderDrawable(entry) {
+  if (!entry) return null;
+  if (entry.canvas) return entry.canvas;
+  if (entry.img) return entry.img;
+  if (entry instanceof HTMLImageElement || entry instanceof HTMLCanvasElement) return entry;
+  return null;
+}
+
+/**
+ * Records the active world-to-canvas `DOMMatrix` so post-world overlays
+ * (such as the `blind` trait sight mask) align 1:1 with camera pan and zoom.
+ */
+function captureWorldTransformMatrix() {
+  if (typeof ctx !== "undefined" && ctx && typeof ctx.getTransform === "function") {
+    window._ubLastWorldMatrix = ctx.getTransform();
+  }
+}
+
 // ============================================================================
 // PORTRAIT / MOBILE CAMERA CONTROLLER (Governs visible viewport without altering rooms)
 // ============================================================================
@@ -72,12 +93,12 @@ function updateCameraFollow(dt = 1 / 60) {
   const worldW = (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
   const viewW = GAME_CAMERA.viewW;
 
-  if (viewW >= worldW || typeof hero === "undefined" || !hero) {
+  if (viewW >= worldW || typeof hero === "undefined" || !hero || !Number.isFinite(hero.x)) {
     GAME_CAMERA.x = 0;
     return;
   }
 
-  const lookAhead = (hero.facing || 1) * 44;
+  const lookAhead = (hero.facing === -1 ? -1 : 1) * 44;
   const focusX = hero.x + (hero.w || 36) * 0.5 + lookAhead;
   const targetX = Math.max(0, Math.min(worldW - viewW, focusX - viewW * 0.5));
   const lerp = 1 - Math.pow(0.0012, Math.max(0.001, dt));
@@ -95,12 +116,14 @@ function beginWorldCamera() {
   }
   ctx.save();
   ctx.translate(-Math.round(GAME_CAMERA.x), -Math.round(GAME_CAMERA.y));
+  captureWorldTransformMatrix();
 }
 
 /**
  * Ends world-space camera translation so HUD overlays draw in fixed screen coordinates.
  */
 function endWorldCamera() {
+  captureWorldTransformMatrix();
   ctx.restore();
 }
 
@@ -131,22 +154,34 @@ function getActiveStageRenderer(scr) {
  * Invokes the active stage renderer's background pass (`drawBack`).
  */
 function drawStageBack(scr) {
+  captureWorldTransformMatrix();
   const renderer = getActiveStageRenderer(scr);
-  if (renderer && typeof renderer.drawBack === "function") renderer.drawBack(scr);
+  if (renderer && typeof renderer.drawBack === "function") {
+    renderer.drawBack(scr);
+  } else if (scr) {
+    drawNotebookPaperBase(scr, false, null);
+    drawNotebookHeaderOverlay(false);
+  }
 }
 
 /**
  * Invokes the active stage renderer's terrain and mid-ground pass (`drawLandscape`).
  */
 function drawStageLandscape(scr) {
+  captureWorldTransformMatrix();
   const renderer = getActiveStageRenderer(scr);
-  if (renderer && typeof renderer.drawLandscape === "function") renderer.drawLandscape(scr);
+  if (renderer && typeof renderer.drawLandscape === "function") {
+    renderer.drawLandscape(scr);
+  } else if (scr) {
+    drawSharedSolidsAndLadders(scr, { dark: false, snow: false });
+  }
 }
 
 /**
  * Invokes the active stage renderer's foreground weather/overlay pass (`drawFront`).
  */
 function drawStageFront(scr) {
+  captureWorldTransformMatrix();
   const renderer = getActiveStageRenderer(scr);
   if (renderer && typeof renderer.drawFront === "function") renderer.drawFront(scr);
 }
@@ -186,11 +221,12 @@ function drawNotebookPaperBase(scr, isDarkDungeon, customBg, opts = {}) {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, worldW, worldH);
 
-  if (customBg) {
+  const bgDrawable = unwrapRenderDrawable(customBg);
+  if (bgDrawable) {
     ctx.save();
     ctx.globalAlpha = opts.alpha ?? 0.72;
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(customBg, 0, 0, worldW, worldH);
+    ctx.drawImage(bgDrawable, 0, 0, worldW, worldH);
     ctx.imageSmoothingEnabled = true;
 
     if (opts.tintRgba) {
@@ -201,8 +237,8 @@ function drawNotebookPaperBase(scr, isDarkDungeon, customBg, opts = {}) {
     ctx.restore();
   }
 
-  drawRuledPage(0, 0, scr.pageLeft, true, isDarkDungeon);
-  drawRuledPage(HALF_W, 0, scr.pageRight, false, isDarkDungeon);
+  drawRuledPage(0, 0, scr?.pageLeft, true, isDarkDungeon);
+  drawRuledPage(HALF_W, 0, scr?.pageRight, false, isDarkDungeon);
 
   ctx.save();
   ctx.strokeStyle = isDarkDungeon ? "rgba(15, 23, 42, 0.48)" : "rgba(80, 75, 65, 0.45)";
@@ -312,7 +348,7 @@ function drawSharedSolidsAndLadders(scr, opts = {}) {
   const isDarkDungeon = Boolean(opts.dark);
   const isSnow = Boolean(opts.snow);
 
-  for (const s of (scr.solids || [])) {
+  for (const s of (scr?.solids || [])) {
     if (isDarkDungeon) {
       ctx.fillStyle = s.hatched ? "#1c1917" : (isSnow ? "#1e293b" : "#44403c");
       ctx.fillRect(s.x, s.y, s.w, s.h);
@@ -359,7 +395,7 @@ function drawSharedSolidsAndLadders(scr, opts = {}) {
     }
   }
 
-  for (const p of (scr.oneWay || [])) {
+  for (const p of (scr?.oneWay || [])) {
     if (isSnow) {
       ctx.fillStyle = "#e0f2fe";
       ctx.fillRect(p.x, p.y, p.w, 5);
@@ -376,7 +412,7 @@ function drawSharedSolidsAndLadders(scr, opts = {}) {
     }
   }
 
-  for (const l of (scr.ladders || [])) {
+  for (const l of (scr?.ladders || [])) {
     if (isDarkDungeon) {
       ctx.strokeStyle = "#0c0a09";
       ctx.lineWidth = 5;
@@ -428,7 +464,7 @@ function drawSharedSolidsAndLadders(scr, opts = {}) {
  * Draws the pulsing exit chevron or the trilingual `FINISH` portal box once unlocked.
  */
 function drawSubtleExitMark(scr) {
-  const exit = scr.exit;
+  const exit = scr?.exit;
   if (!exit) return;
 
   const renderer = getActiveStageRenderer(scr);
@@ -509,8 +545,11 @@ function drawShinyCoinPickup(p, bob) {
   const stageStatus = _stageCoinsCache[stageKey]?.status || "loading";
 
   if (!cleanCoins && stageStatus === "missing") {
-    if (typeof EXTRA_SPRITES !== "undefined" && EXTRA_SPRITES.crown && EXTRA_SPRITES.crown.loaded) {
-      ctx.drawImage(EXTRA_SPRITES.crown, p.x, p.y + bob, p.w, p.h);
+    const crownSrc = typeof EXTRA_SPRITES !== "undefined" && EXTRA_SPRITES.crown?.loaded
+      ? unwrapRenderDrawable(EXTRA_SPRITES.crown)
+      : null;
+    if (crownSrc) {
+      ctx.drawImage(crownSrc, p.x, p.y + bob, p.w, p.h);
     } else {
       ctx.strokeStyle = "#dc2626";
       ctx.lineWidth = 2.2;
@@ -640,14 +679,15 @@ function drawChickenPickup(p, bob) {
   if (spr && spr.loaded) {
     if (!spr.canvas && !spr._cleanFailed) {
       try {
-        const w = spr.naturalWidth || spr.width;
-        const h = spr.naturalHeight || spr.height;
-        if (w > 0 && h > 0) {
+        const rawSrc = unwrapRenderDrawable(spr);
+        const w = rawSrc ? (rawSrc.naturalWidth || rawSrc.width) : 0;
+        const h = rawSrc ? (rawSrc.naturalHeight || rawSrc.height) : 0;
+        if (rawSrc && w > 0 && h > 0) {
           const off = document.createElement("canvas");
           off.width = w;
           off.height = h;
           const octx = off.getContext("2d");
-          octx.drawImage(spr, 0, 0, w, h);
+          octx.drawImage(rawSrc, 0, 0, w, h);
 
           const imgData = octx.getImageData(0, 0, w, h);
           const d = imgData.data;
@@ -710,29 +750,32 @@ function drawChickenPickup(p, bob) {
       }
     }
 
-    const src = spr.canvas || spr;
-    const sw = src.naturalWidth || src.width || p.w;
-    const sh = src.naturalHeight || src.height || p.h;
-    const drawW = Math.max(p.w, 36);
-    const drawH = Math.round(drawW * (sh / Math.max(1, sw)));
-    const drawX = Math.round(p.x + (p.w - drawW) * 0.5);
-    const drawY = Math.round(p.y + p.h - drawH + bob);
+    const src = unwrapRenderDrawable(spr);
+    if (src) {
+      const sw = src.naturalWidth || src.width || p.w;
+      const sh = src.naturalHeight || src.height || p.h;
+      const drawW = Math.max(p.w, 36);
+      const drawH = Math.round(drawW * (sh / Math.max(1, sw)));
+      const drawX = Math.round(p.x + (p.w - drawW) * 0.5);
+      const drawY = Math.round(p.y + p.h - drawH + bob);
 
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(src, drawX, drawY, drawW, drawH);
-    ctx.imageSmoothingEnabled = true;
-  } else {
-    ctx.strokeStyle = "#1e293b";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(p.x + 17, p.y + 22 + bob, 16, 5, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = "#d97706";
-    ctx.beginPath();
-    ctx.ellipse(p.x + 15, p.y + 15 + bob, 11, 7, -0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(src, drawX, drawY, drawW, drawH);
+      ctx.imageSmoothingEnabled = true;
+      return;
+    }
   }
+
+  ctx.strokeStyle = "#1e293b";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(p.x + 17, p.y + 22 + bob, 16, 5, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = "#d97706";
+  ctx.beginPath();
+  ctx.ellipse(p.x + 15, p.y + 15 + bob, 11, 7, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
 }
 
 /**
@@ -750,7 +793,7 @@ function drawOffscreenThreatIndicators(scr) {
   const pulse = 0.55 + 0.45 * Math.sin((typeof game !== "undefined" ? game.elapsedTime : 0) * 9);
 
   ctx.save();
-  for (const e of (scr.enemies || [])) {
+  for (const e of (scr?.enemies || [])) {
     if (!e || !e.alive || e.hideOffscreenIndicator) continue;
     if (renderer && typeof renderer.hideOffscreenIndicator === "function" && renderer.hideOffscreenIndicator(e)) {
       continue;
@@ -785,6 +828,9 @@ function drawOffscreenThreatIndicators(scr) {
  * items and enemies to the active stage renderer first.
  */
 function drawScreenEntities(scr) {
+  if (!scr) return;
+  captureWorldTransformMatrix();
+
   const renderer = getActiveStageRenderer(scr);
   const isDarkDungeon = renderer && typeof renderer.isDarkDungeon === "function"
     ? renderer.isDarkDungeon(scr)
@@ -794,8 +840,8 @@ function drawScreenEntities(scr) {
     drawSubtleExitMark(scr);
   }
 
-  for (const p of scr.pickups) {
-    if (p.collected) continue;
+  for (const p of (scr.pickups || [])) {
+    if (!p || p.collected) continue;
     const bob = Math.sin(game.elapsedTime * 5) * 3;
 
     if (p.type === "crown" || p.type === "coin") {
@@ -814,10 +860,10 @@ function drawScreenEntities(scr) {
     }
 
     if (p.type === "hat") {
-      if (EXTRA_SPRITES.hat.loaded) {
-        const src = EXTRA_SPRITES.hat.canvas || EXTRA_SPRITES.hat.img;
+      const hatSrc = EXTRA_SPRITES?.hat?.loaded ? unwrapRenderDrawable(EXTRA_SPRITES.hat) : null;
+      if (hatSrc) {
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(src, p.x, p.y + bob, p.w, p.h);
+        ctx.drawImage(hatSrc, p.x, p.y + bob, p.w, p.h);
         ctx.imageSmoothingEnabled = true;
       } else {
         ctx.fillStyle = "#eab308";
@@ -830,21 +876,24 @@ function drawScreenEntities(scr) {
       ctx.fillText("頂帽大炮 / CANNON HAT / 大砲帽", p.x + p.w * 0.5, p.y - 3 + bob);
       ctx.textAlign = "left";
     } else if (p.type === "treasure") {
-      const sheetItems = EXTRA_SPRITES.treasureSheet?.items;
+      const sheetItems = EXTRA_SPRITES?.treasureSheet?.items;
       const variant = p.treasureVariant ?? 0;
-      const chestCanvas = (EXTRA_SPRITES.treasureSheet?.loaded && sheetItems && sheetItems.length > 0)
-        ? sheetItems[variant % sheetItems.length]
+      const chestCanvas = (EXTRA_SPRITES?.treasureSheet?.loaded && sheetItems && sheetItems.length > 0)
+        ? unwrapRenderDrawable(sheetItems[variant % sheetItems.length])
+        : null;
+      const singleTreasure = EXTRA_SPRITES?.treasure?.loaded
+        ? unwrapRenderDrawable(EXTRA_SPRITES.treasure)
         : null;
 
       if (chestCanvas) {
-        const aspect = chestCanvas.width / chestCanvas.height;
+        const aspect = chestCanvas.width / Math.max(1, chestCanvas.height);
         const drawH = p.h;
         const drawW = Math.round(drawH * aspect);
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(chestCanvas, Math.round(p.x + (p.w - drawW) * 0.5), Math.round(p.y), drawW, drawH);
         ctx.imageSmoothingEnabled = true;
-      } else if (EXTRA_SPRITES.treasure.loaded) {
-        ctx.drawImage(EXTRA_SPRITES.treasure, p.x, p.y, p.w, p.h);
+      } else if (singleTreasure) {
+        ctx.drawImage(singleTreasure, p.x, p.y, p.w, p.h);
       } else {
         ctx.fillStyle = "#b45309";
         ctx.fillRect(p.x, p.y + 8, p.w, p.h - 8);
@@ -854,8 +903,8 @@ function drawScreenEntities(scr) {
     }
   }
 
-  for (const e of scr.enemies) {
-    if (!e.alive) continue;
+  for (const e of (scr.enemies || [])) {
+    if (!e || !e.alive) continue;
 
     // Allow active stage renderer (e.g. render001.js / render002.js) to draw stage-exclusive monsters first
     if (renderer && typeof renderer.drawEnemy === "function" && renderer.drawEnemy(e, isDarkDungeon)) {
@@ -887,15 +936,17 @@ function drawScreenEntities(scr) {
 function drawAlienEnemy(e, isDarkDungeon = false) {
   ctx.save();
   ctx.translate(e.x + e.w / 2, e.y + e.h);
-  ctx.scale(e.facing, 1);
+  ctx.scale(e.facing === -1 ? -1 : 1, 1);
 
-  if (EXTRA_SPRITES.alien.loaded) {
-    const src = EXTRA_SPRITES.alien.canvas || EXTRA_SPRITES.alien.img;
+  const alienSrc = EXTRA_SPRITES?.alien?.loaded ? unwrapRenderDrawable(EXTRA_SPRITES.alien) : null;
+  if (alienSrc) {
     const drawW = e.w * 1.45;
     const drawH = e.h;
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(src, -drawW * 0.5, -drawH, drawW, drawH);
-    if (e.hurtTimer > 0) drawRedFlashSprite(src, -drawW * 0.5, -drawH, drawW, drawH, 0.72);
+    ctx.drawImage(alienSrc, -drawW * 0.5, -drawH, drawW, drawH);
+    if (e.hurtTimer > 0 && typeof drawRedFlashSprite === "function") {
+      drawRedFlashSprite(alienSrc, -drawW * 0.5, -drawH, drawW, drawH, 0.72);
+    }
     ctx.imageSmoothingEnabled = true;
   } else {
     ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#22c55e";
@@ -908,7 +959,7 @@ function drawAlienEnemy(e, isDarkDungeon = false) {
   ctx.fillStyle = "#1e293b";
   ctx.fillRect(e.x, e.y - 10, e.w, 4);
   ctx.fillStyle = (e.stunTimer || 0) > 0 ? "#fde047" : "#38bdf8";
-  ctx.fillRect(e.x, e.y - 10, e.w * Math.max(0, e.hp / e.maxHp), 4);
+  ctx.fillRect(e.x, e.y - 10, e.w * Math.max(0, e.hp / Math.max(1, e.maxHp)), 4);
 
   ctx.fillStyle = isDarkDungeon ? "#facc15" : "#0f172a";
   ctx.font = "bold 9px sans-serif";
@@ -928,7 +979,8 @@ function drawAlienEnemy(e, isDarkDungeon = false) {
  */
 function drawSpriteLayer(layer, dx, dy, dw, dh, clipZone = null) {
   if (!layer || !layer.loaded) return false;
-  const src = layer.canvas || layer.img;
+  const src = unwrapRenderDrawable(layer);
+  if (!src) return false;
   const prevSmooth = ctx.imageSmoothingEnabled;
   ctx.imageSmoothingEnabled = false;
   if (clipZone) {
@@ -951,7 +1003,8 @@ function drawSpriteLayer(layer, dx, dy, dw, dh, clipZone = null) {
  * and `JUMP` states.
  */
 function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer) {
-  const src = legLayer.canvas || legLayer.img;
+  const src = unwrapRenderDrawable(legLayer);
+  if (!src) return;
   const legTopRatio = 0.66;
   const legY = -spriteH * (1 - legTopRatio);
   const legH = spriteH * (1 - legTopRatio);
@@ -1029,10 +1082,10 @@ function drawAimingGunArm(localAimAngle, hasGunRecoil, isTremor) {
 function drawEquippedCannonHat(topHeadY) {
   ctx.save();
   ctx.scale(-1, 1);
-  if (EXTRA_SPRITES.hat.loaded) {
-    const src = EXTRA_SPRITES.hat.canvas || EXTRA_SPRITES.hat.img;
+  const hatSrc = EXTRA_SPRITES?.hat?.loaded ? unwrapRenderDrawable(EXTRA_SPRITES.hat) : null;
+  if (hatSrc) {
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(src, -36 * 0.56, topHeadY - 26 + 5, 36, 26);
+    ctx.drawImage(hatSrc, -36 * 0.56, topHeadY - 26 + 5, 36, 26);
     ctx.imageSmoothingEnabled = true;
   } else {
     ctx.fillStyle = hero.hatAmmo > 0 ? "#facc15" : "#854d0e";
@@ -1049,13 +1102,14 @@ function drawEquippedCannonHat(topHeadY) {
 function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, opts = {}) {
   const spriteW = 54;
   const spriteH = 66;
-  const facing = opts.facing ?? 1;
+  const facing = opts.facing === -1 ? -1 : 1;
   const runTilt = opts.runTilt ?? 0;
   const animState = opts.animState ?? "IDLE";
   const animTimer = opts.animTimer ?? 0;
+  const traits = activeTraits || {};
   const orderList = opts.selectedOrder && opts.selectedOrder.length > 0
     ? opts.selectedOrder
-    : TRAIT_ORDER.filter(id => activeTraits[id]);
+    : TRAIT_ORDER.filter(id => traits[id]);
 
   const rawHeadAngle = opts.showAimGun ? (opts.localAimAngle ?? 0) * 0.65 : 0;
   const headAngle = Math.max(-0.75, Math.min(0.75, rawHeadAngle));
@@ -1065,15 +1119,15 @@ function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, 
   ctx.scale(facing * scaleFactor, scaleFactor);
   ctx.rotate(runTilt);
 
-  if (CHAR_LAYERS.base.loaded) {
+  if (typeof CHAR_LAYERS !== "undefined" && CHAR_LAYERS.base && CHAR_LAYERS.base.loaded) {
     drawSpriteLayer(CHAR_LAYERS.base, -spriteW / 2, -spriteH, spriteW, spriteH, [0, 0.37, 1, 0.34]);
-    const legLayer = (activeTraits.prosthesis && CHAR_LAYERS.prosthesis.loaded)
+    const legLayer = (traits.prosthesis && CHAR_LAYERS.prosthesis?.loaded)
       ? CHAR_LAYERS.prosthesis
       : CHAR_LAYERS.base;
     drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer);
 
     for (const traitId of orderList) {
-      if (!activeTraits[traitId] || traitId === "prosthesis" || traitId === "blind" || traitId === "deaf") continue;
+      if (!traits[traitId] || traitId === "prosthesis" || traitId === "blind" || traitId === "deaf") continue;
       const layer = CHAR_LAYERS[traitId];
       if (layer && layer.loaded) {
         drawSpriteLayer(layer, -spriteW / 2, -spriteH, spriteW, spriteH, TRAIT_BODY_ZONES[traitId] || null);
@@ -1087,7 +1141,7 @@ function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, 
 
     drawSpriteLayer(CHAR_LAYERS.base, -spriteW / 2, -spriteH, spriteW, spriteH, [0, 0, 1, 0.415]);
     for (const traitId of orderList) {
-      if (!activeTraits[traitId] || (traitId !== "blind" && traitId !== "deaf")) continue;
+      if (!traits[traitId] || (traitId !== "blind" && traitId !== "deaf")) continue;
       const layer = CHAR_LAYERS[traitId];
       if (layer && layer.loaded) {
         drawSpriteLayer(layer, -spriteW / 2, -spriteH, spriteW, spriteH, TRAIT_BODY_ZONES[traitId] || null);
@@ -1116,45 +1170,70 @@ function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, 
   }
 
   if (opts.showAimGun) {
-    drawAimingGunArm(opts.localAimAngle ?? 0, opts.gunRecoil ?? false, activeTraits.tremor);
+    drawAimingGunArm(opts.localAimAngle ?? 0, opts.gunRecoil ?? false, traits.tremor);
   }
   ctx.restore();
 }
 
 /**
  * Renders the player hunter with invulnerability blinking, movement bob/tilt, and the overhead
- * asthma fatigue meter when applicable.
+ * asthma fatigue meter when applicable. Also caches the exact world transform and screen-space
+ * center of the hunter for post-world overlays (such as the `blind` trait sight mask).
  */
 function drawHero() {
+  if (typeof hero === "undefined" || !hero) return;
+
+  if (!Number.isFinite(hero.x) || !Number.isFinite(hero.y)) {
+    const scr = typeof game !== "undefined" ? game.activeScreen : null;
+    hero.x = scr?.spawn?.x ?? scr?.spawnX ?? 84;
+    hero.y = scr?.spawn?.y ?? scr?.spawnY ?? ((typeof H === "number" ? H : 621) - 120);
+    hero.vx = 0;
+    hero.vy = 0;
+  }
+
+  captureWorldTransformMatrix();
+  if (typeof ctx !== "undefined" && ctx && typeof ctx.getTransform === "function") {
+    const m = ctx.getTransform();
+    const hx = hero.x + (hero.w || 36) * 0.5;
+    const hy = hero.y + (hero.h || 54) * 0.45;
+    window._ubLastHeroScreen = {
+      x: m.a * hx + m.c * hy + m.e,
+      y: m.b * hx + m.d * hy + m.f,
+      scale: Math.hypot(m.a, m.b) || 1
+    };
+  }
+
   if (hero.invulnTimer > 0 && Math.floor(hero.invulnTimer * 20) % 2 === 0) return;
 
   const time = game.elapsedTime;
+  const facing = hero.facing === -1 ? -1 : 1;
   const pantY = hero.asthmaStun > 0 ? Math.sin(time * 16) * 2.5 : 0;
   const runBobY = hero.animState === "RUN" ? Math.abs(Math.sin(hero.animTimer)) * -3.5 : 0;
-  const runTilt = hero.animState === "RUN" ? Math.sin(hero.animTimer) * 0.045 + hero.facing * 0.04 : 0;
+  const runTilt = hero.animState === "RUN" ? Math.sin(hero.animTimer) * 0.045 + facing * 0.04 : 0;
   const climbBobX = hero.animState === "CLIMB" ? Math.sin(hero.animTimer) * 2.5 : 0;
   const jumpSquashY = hero.animState === "JUMP" ? -2.5 : 0;
 
   const footOffsetY = 6; // Tune between 5 and 7 until the boot soles touch the floor
   const footX = hero.x + hero.w / 2 + climbBobX;
   const footY = hero.y + hero.h + footOffsetY + pantY + runBobY + jumpSquashY;
-  const localAimAngle = hero.facing === 1
-    ? hero.aimAngle
-    : Math.atan2(Math.sin(hero.aimAngle), -Math.cos(hero.aimAngle));
+  const aimAngle = Number.isFinite(hero.aimAngle) ? hero.aimAngle : 0;
+  const localAimAngle = facing === 1
+    ? aimAngle
+    : Math.atan2(Math.sin(aimAngle), -Math.cos(aimAngle));
 
   drawLayeredCharacter(footX, footY, 1.0, hero.traits, time, {
-    facing: hero.facing,
+    facing,
     runTilt,
     animState: hero.animState,
     animTimer: hero.animTimer,
     hasMissileHat: hero.hasMissileHat,
-    selectedOrder: hero.stats.selectedOrder,
+    selectedOrder: hero.stats?.selectedOrder,
     showAimGun: game.state === "PLAY",
     localAimAngle,
     gunRecoil: hero.gunCooldown > GUN_SHOT_INTERVAL * 0.45
   });
 
-  if (hero.traits.asthma && (hero.asthma > 2 || hero.asthmaStun > 0)) {
+  if (hero.traits?.asthma && (hero.asthma > 2 || hero.asthmaStun > 0)) {
     const barW = 36;
     const barX = footX - barW / 2;
     const barY = footY - 76;
@@ -1182,11 +1261,13 @@ function drawCannonBallSprite(m) {
   ctx.translate(m.x, m.y);
   ctx.rotate(m.rot || 0);
 
-  if (EXTRA_SPRITES.cannonball && EXTRA_SPRITES.cannonball.loaded) {
-    const src = EXTRA_SPRITES.cannonball.canvas || EXTRA_SPRITES.cannonball.img;
+  const cannonSrc = EXTRA_SPRITES?.cannonball?.loaded
+    ? unwrapRenderDrawable(EXTRA_SPRITES.cannonball)
+    : null;
+  if (cannonSrc) {
     const size = r * 2.7;
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(src, -size * 0.46, -size * 0.54, size, size);
+    ctx.drawImage(cannonSrc, -size * 0.46, -size * 0.54, size, size);
     ctx.imageSmoothingEnabled = true;
   } else {
     ctx.fillStyle = "#334155";
@@ -1204,13 +1285,14 @@ function drawCannonBallSprite(m) {
  * Draws an enemy arrow projectile aligned along its velocity vector.
  */
 function drawFallbackEnemyArrow(proj) {
-  const arrowSprite =
+  const rawArrow =
     typeof EXTRA_SPRITES !== "undefined" &&
     EXTRA_SPRITES.bowman &&
     EXTRA_SPRITES.bowman.loaded &&
     EXTRA_SPRITES.bowman.frames
       ? EXTRA_SPRITES.bowman.frames.arrow
       : null;
+  const arrowSprite = unwrapRenderDrawable(rawArrow);
 
   const cx = proj.x + (proj.w || 28) * 0.5;
   const cy = proj.y + (proj.h || 6) * 0.5;
@@ -1226,8 +1308,10 @@ function drawFallbackEnemyArrow(proj) {
   if (tilt) ctx.rotate(tilt);
 
   if (arrowSprite) {
+    const sw = arrowSprite.naturalWidth || arrowSprite.width || 1;
+    const sh = arrowSprite.naturalHeight || arrowSprite.height || 1;
     const drawW = 46;
-    const drawH = Math.max(8, Math.round(drawW * (arrowSprite.height / Math.max(1, arrowSprite.width))));
+    const drawH = Math.max(8, Math.round(drawW * (sh / Math.max(1, sw))));
     ctx.drawImage(arrowSprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
   } else {
     ctx.fillStyle = "#cbd5e1";
@@ -1250,19 +1334,20 @@ function drawFallbackEnemyArrow(proj) {
 function drawProjectilesAndAimMark() {
   const renderer = getActiveStageRenderer(game.activeScreen);
 
-  for (const b of game.bullets) {
+  for (const b of (game.bullets || [])) {
     ctx.fillStyle = "#1c120c";
     ctx.beginPath();
     ctx.arc(b.x, b.y, 3.2, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  for (const bone of game.bones) {
+  for (const bone of (game.bones || [])) {
     ctx.save();
     ctx.translate(bone.x, bone.y);
     ctx.rotate(bone.rot);
-    if (EXTRA_SPRITES.bone.loaded) {
-      ctx.drawImage(EXTRA_SPRITES.bone, -10, -5, 20, 10);
+    const boneSrc = EXTRA_SPRITES?.bone?.loaded ? unwrapRenderDrawable(EXTRA_SPRITES.bone) : null;
+    if (boneSrc) {
+      ctx.drawImage(boneSrc, -10, -5, 20, 10);
     } else {
       ctx.fillStyle = "#fffbeb";
       ctx.strokeStyle = "#78350f";
@@ -1273,7 +1358,7 @@ function drawProjectilesAndAimMark() {
     ctx.restore();
   }
 
-  for (const m of game.missiles) drawCannonBallSprite(m);
+  for (const m of (game.missiles || [])) drawCannonBallSprite(m);
 
   for (const proj of (game.enemyProjectiles || [])) {
     if (renderer && typeof renderer.drawProjectile === "function" && renderer.drawProjectile(proj)) {
@@ -1282,8 +1367,8 @@ function drawProjectilesAndAimMark() {
     drawFallbackEnemyArrow(proj);
   }
 
-  for (const sw of game.shockwaves) {
-    const alpha = Math.max(0, sw.life / sw.maxLife);
+  for (const sw of (game.shockwaves || [])) {
+    const alpha = Math.max(0, sw.life / Math.max(0.001, sw.maxLife));
     ctx.save();
     ctx.strokeStyle = `rgba(239, 68, 68, ${alpha * 0.85})`;
     ctx.fillStyle = `rgba(250, 204, 21, ${alpha * 0.22})`;
@@ -1295,8 +1380,8 @@ function drawProjectilesAndAimMark() {
     ctx.restore();
   }
 
-  for (const p of game.particles) {
-    const alpha = Math.max(0, p.life / p.maxLife);
+  for (const p of (game.particles || [])) {
+    const alpha = Math.max(0, p.life / Math.max(0.001, p.maxLife));
     ctx.globalAlpha = alpha;
     if (p.sparkle) {
       const r = p.size * (0.45 + 0.55 * alpha);
@@ -1319,7 +1404,7 @@ function drawProjectilesAndAimMark() {
     const ax = game.aimWorldX;
     const ay = game.aimWorldY;
     ctx.save();
-    ctx.strokeStyle = hero.gunReloadTimer > 0 ? "#94a3b8" : (hero.traits.tremor ? "#ea580c" : "#dc2626");
+    ctx.strokeStyle = hero.gunReloadTimer > 0 ? "#94a3b8" : (hero.traits?.tremor ? "#ea580c" : "#dc2626");
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(ax, ay, 11, 0, Math.PI * 2);
