@@ -79,6 +79,49 @@ function buildFixedTreasureVault002() {
     lockedUntilBossDead: false
   };
 
+  // Place the 3 chests directly on solid floor segments in seed 88888 (never over gaps)
+  const floorY = worldH - 34;
+  const solidSpots = [];
+  for (const s of (scr.solids || [])) {
+    if (s.y < floorY - 110 || s.y > worldH - 16 || s.w < 56) continue;
+    for (let cx = s.x + 28; cx <= s.x + s.w - 28; cx += 56) {
+      const nearStart = cx < 175;
+      const nearExit = Math.abs(cx - (scr.exit.x + scr.exit.w * 0.5)) < 54;
+      if (!nearStart && !nearExit) {
+        solidSpots.push({ x: cx, y: s.y });
+      }
+    }
+  }
+
+  const relics = typeof TREASURE_RELIC_DEFS !== "undefined" ? TREASURE_RELIC_DEFS : [
+    { variant: 0, label: "GOLD COIN CHEST",     score: 1500, w: 50, h: 38 },
+    { variant: 1, label: "ROYAL JEWEL BOX",     score: 2000, w: 46, h: 38 },
+    { variant: 2, label: "CRYSTAL RELIC CHEST", score: 2500, w: 48, h: 38 }
+  ];
+
+  // Spread the 3 chests evenly across the available solid ground spots
+  relics.forEach((def, idx) => {
+    const pickIdx = solidSpots.length > 0
+      ? Math.min(solidSpots.length - 1, Math.floor(((idx + 0.5) * solidSpots.length) / relics.length))
+      : -1;
+    const spot = pickIdx >= 0 ? solidSpots[pickIdx] : { x: 220 + idx * 80, y: floorY };
+
+    scr.pickups.push({
+      type: "treasure",
+      treasureVariant: def.variant,
+      label: def.label,
+      scoreValue: def.score,
+      x: Math.round(spot.x - def.w * 0.5),
+      y: Math.round(spot.y - def.h),
+      w: def.w,
+      h: def.h,
+      collected: false
+    });
+  });
+
+  // Tell js/physics.js not to re-scatter chests
+  scr._treasureScattered = true;
+
   return scr;
 }
 
