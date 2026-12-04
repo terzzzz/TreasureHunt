@@ -187,8 +187,9 @@ function buildCleanCoinCanvas(rawSrc) {
 }
 
 /**
- * Lazily probes, loads, cleans, and caches the current stage's `coins.jpeg` asset (falling
- * back to `Stages/001/coins.jpeg`), returning the cleaned canvas once ready.
+ * Lazily probes, loads, cleans, and caches the current stage's `coins` asset
+ * (via `UBAssetIO` if available, plus `.jpeg`/`.jpg`/`.png` fallbacks and `Stages/001/coins.jpeg`),
+ * returning the cleaned canvas once ready.
  */
 function getStageCoinsCanvas() {
   const stageKey = getCurrentStageFolderKey();
@@ -199,15 +200,34 @@ function getStageCoinsCanvas() {
     _stageCoinsCache[stageKey] = entry;
 
     const candidates = [];
+    const pushUnique = (url) => {
+      if (url && !candidates.includes(url)) candidates.push(url);
+    };
+
+    if (
+      typeof UBAssetIO !== "undefined" &&
+      UBAssetIO &&
+      typeof UBAssetIO.variants === "function" &&
+      typeof UBAssetIO.folderURL === "function"
+    ) {
+      for (const u of UBAssetIO.variants(UBAssetIO.folderURL(stageKey), "coins", [".jpeg", ".jpg", ".png"])) {
+        pushUnique(u);
+      }
+    }
     if (typeof stageManager !== "undefined" && stageManager) {
       const explicitDir = stageManager.basePath || stageManager.stagePath || stageManager.stageDir || stageManager.assetDir;
       if (explicitDir) {
-        candidates.push(`${String(explicitDir).replace(/\/+$/, "")}/coins.jpeg`);
+        const cleanDir = String(explicitDir).replace(/\/+$/, "");
+        pushUnique(`${cleanDir}/coins.jpeg`);
+        pushUnique(`${cleanDir}/coins.jpg`);
+        pushUnique(`${cleanDir}/coins.png`);
       }
     }
-    candidates.push(`Stages/${stageKey}/coins.jpeg`);
-    candidates.push(`stages/${stageKey}/coins.jpeg`);
-    if (stageKey !== "001") candidates.push("Stages/001/coins.jpeg");
+    pushUnique(`Stages/${stageKey}/coins.jpeg`);
+    pushUnique(`Stages/${stageKey}/coins.jpg`);
+    pushUnique(`Stages/${stageKey}/coins.png`);
+    pushUnique(`stages/${stageKey}/coins.jpeg`);
+    if (stageKey !== "001") pushUnique("Stages/001/coins.jpeg");
 
     let idx = 0;
     const probeNext = () => {
