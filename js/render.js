@@ -951,7 +951,7 @@ function drawScreenEntities(scr) {
 function drawAlienEnemy(e, isDarkDungeon = false) {
   ctx.save();
   ctx.translate(e.x + e.w / 2, e.y + e.h);
-  ctx.scale(e.facing === -1 ? -1 : 1, 1);
+  ctx.scale(e.facing === -1 ? 1 : -1, 1);
 
   const alienSrc = EXTRA_SPRITES?.alien?.loaded ? unwrapRenderDrawable(EXTRA_SPRITES.alien) : null;
   if (alienSrc) {
