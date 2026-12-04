@@ -1,3 +1,4 @@
+// Stages/002/runtime.js // Updated: 2026-12-04
 "use strict";
 
 const SNOW_SYSTEM = {
@@ -82,7 +83,6 @@ function getSnowSurfaceY(slopes, x) {
   return bestY;
 }
 
-// Clamps every slope segment so its grade never exceeds maxGrade (0.44)
 function sanitizeSnowChains(chains, maxGrade = 0.44, minY = 230, maxY = 562) {
   return chains.map((pts) => {
     const out = [[Math.round(pts[0][0]), Math.max(minY, Math.min(maxY, Math.round(pts[0][1])))]];
@@ -99,7 +99,6 @@ function sanitizeSnowChains(chains, maxGrade = 0.44, minY = 230, maxY = 562) {
   });
 }
 
-// Keeps a clear buffer around player spawn so enemies do not immediately snipe/leap on entry
 function enforceStage002SafeSpawn(scr, safeRadiusX = 185, safeBandY = 110) {
   if (!scr || !scr.spawn || !Array.isArray(scr.enemies) || scr.enemies.length === 0) {
     return scr;
@@ -137,7 +136,6 @@ function enforceStage002SafeSpawn(scr, safeRadiusX = 185, safeBandY = 110) {
   return scr;
 }
 
-// Builds piecewise slope segments, bottomless chasm spans, and red cliff warning stakes
 function buildSnowTerrainFromChains(chains, worldW = 984, worldH = 621) {
   const wallT = 24;
   const innerL = wallT;
@@ -320,7 +318,6 @@ function createSnowEnemy(kind, centerX, slopes, minX, maxX, transitions, isBoss 
   };
 }
 
-// Stage 002 Room 0: Snow Base Camp with gentle starter slope and Hat Alien
 function generateStage002Start(runSeed = 0) {
   const worldW = W;
   const worldH = H;
@@ -374,7 +371,6 @@ function generateStage002Start(runSeed = 0) {
   return scr;
 }
 
-// Stage 002 Procedural Mountain Floors (1..100+) — Frost Wolf, Silver Alpha Wolf, Snow Crossbowman & Yeti Hand
 function generateStage002Floor(runSeed, stageIndex = 1) {
   const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
   const worldW = W;
@@ -614,13 +610,11 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
           ? pickStage002EnemyKind(() => rng.next(), stageIndex)
           : "wolf";
 
-        // Cap at 1 Silver Alpha Wolf per room so pack summons stay balanced
         if (pickedKind === "alpha_wolf") {
           if (alphaSpawnedInRoom) pickedKind = "wolf";
           else alphaSpawnedInRoom = true;
         }
 
-        // Yeti Hand requires flat/gentle snow away from chasm lips (max 2 per room)
         if (pickedKind === "yeti_hand") {
           const flatX = yetiHandCountInRoom < 2 ? findFlatSnowX(seg.minX, seg.maxX, cx) : null;
           if (flatX !== null) {
@@ -641,7 +635,6 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
       }
     }
 
-    // If none were rolled, try to place a Yeti Hand on a suitable patrol segment.
     if (yetiHandCountInRoom === 0 && patrolSegments.length > 0) {
       for (let sIdx = patrolSegments.length - 1; sIdx >= 0; sIdx--) {
         const seg = patrolSegments[sIdx];
@@ -724,7 +717,6 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
     }
   }
 
-  // Guaranteed passable fallback snow valley (42px gap)
   const fbChains = [
     [[innerL, 540], [220, 540], [440, 480]],
     [[482, 480], [720, 530], [innerR, 530]]
@@ -759,7 +751,6 @@ function generateStage002Floor(runSeed, stageIndex = 1) {
   });
 }
 
-// Stage 002 Summit Boss Chamber
 function generateStage002Boss(transitions = 10) {
   const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
   const innerL = 24;
@@ -811,7 +802,6 @@ function generateStage002Boss(transitions = 10) {
   };
 }
 
-// Stage 002 Summit Treasure Vault
 function generateStage002Vault() {
   const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
   const innerL = 24;
@@ -859,25 +849,26 @@ function generateStage002Vault() {
   };
 }
 
+const stage002Generators = {
+  generateStart: generateStage002Start,
+  generateFloor: generateStage002Floor,
+  generateBoss: generateStage002Boss,
+  generateVault: generateStage002Vault
+};
 
 (globalThis.UBBookRuntimes ||= new Map()).set("002", {
   monsterFiles: {
-  "bowman": "bowman.png",
-  "wolf": "wolf.png",
-  "alpha_wolf": "alpha_wolf.png",
-  "yeti_hand": "yeti_hand.png",
-  "idleWalk": "yeti001.jpg",
-  "melee": "yeti002.jpg",
-  "summon": "yeti003.jpeg"
-},
+    "bowman": "bowman.png",
+    "wolf": "wolf.png",
+    "alpha_wolf": "alpha_wolf.png",
+    "yeti_hand": "yeti_hand.png",
+    "idleWalk": "yeti001.jpg",
+    "melee": "yeti002.jpg",
+    "summon": "yeti003.jpeg"
+  },
   yetiKeys: ["idleWalk", "melee", "summon"],
 
-  generators: {
-    generateStart: generateStage002Start,
-    generateFloor: generateStage002Floor,
-    generateBoss: generateStage002Boss,
-    generateVault: generateStage002Vault
-  },
+  generators: stage002Generators,
 
   sprites(p) {
     const m = p.monsters;
@@ -889,3 +880,10 @@ function generateStage002Vault() {
     };
   }
 });
+
+if (globalThis.UBBooks?.registerCartridge) {
+  globalThis.UBBooks.registerCartridge("002", {
+    mode: "CLASSIC_ACTION",
+    generators: stage002Generators
+  });
+}
