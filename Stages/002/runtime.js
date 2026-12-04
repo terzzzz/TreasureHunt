@@ -1,5 +1,9 @@
-// Stages/002/runtime.js // Updated: 2026-12-04 (Weather + Cartridge Wiring to procgen002.js)
+// Stages/002/runtime.js // Updated: 2026-12-04 (Weather, Fixed-Seed Treasure Vault & Cartridge Wiring)
 "use strict";
+
+// Fixed seed & floor index used to generate Book 002's Snow Peak Treasure Vault
+const BOOK002_TREASURE_SEED = 2002;
+const BOOK002_TREASURE_STAGE_INDEX = 1;
 
 const SNOW_SYSTEM = {
   layer1: [],
@@ -58,12 +62,44 @@ const SNOW_SYSTEM = {
   }
 };
 
+/**
+ * Builds Book 002's fixed Snow Peak Treasure Vault from a deterministic seed of `generateFloor002`,
+ * stripping enemies and configuring the exit as an unlocked `VAULT` portal.
+ */
+function buildFixedTreasureVault002() {
+  const scr = typeof generateFloor002 === "function"
+    ? generateFloor002(BOOK002_TREASURE_SEED, BOOK002_TREASURE_STAGE_INDEX)
+    : generateVault002();
+
+  scr.stageId = "002";
+  scr.roomType = "TREASURE";
+  scr.isFinal = true;
+  scr.enemies = [];
+  scr.pickups = (scr.pickups || []).filter(p => p.type === "chicken");
+
+  const worldW = scr.worldW || (typeof W === "number" ? W : 984);
+  const worldH = scr.worldH || (typeof H === "number" ? H : 621);
+  const baseExit = scr.exit || { x: worldW - 92, y: worldH - 98, w: 44, h: 64 };
+  scr.exit = {
+    ...baseExit,
+    label: "VAULT",
+    lockedUntilBossDead: false
+  };
+
+  return scr;
+}
+
 const stage002Generators = {
   generateStart: (runSeed) => generateStart002(runSeed),
   generateFloor: (runSeed, stageIndex) => generateFloor002(runSeed, stageIndex),
   generateBoss: (transitions) => generateBoss002(transitions),
-  generateVault: () => generateVault002()
+  generateVault: () => buildFixedTreasureVault002()
 };
+
+const existingRenderer002 =
+  globalThis.UBBookRuntimes?.get("002")?.renderer ||
+  (typeof window !== "undefined" ? window.STAGE_RENDERERS?.["002"] : null) ||
+  null;
 
 (globalThis.UBBookRuntimes ||= new Map()).set("002", {
   monsterFiles: {
@@ -77,18 +113,19 @@ const stage002Generators = {
   },
   yetiKeys: ["idleWalk", "melee", "summon"],
 
+  renderer: existingRenderer002,
   generators: stage002Generators,
 
   physics: {
-  isActive: (scr) => isSnowStageActive002(scr),
-  sampleSlopeFloorY: (scr, x) => sampleSlopeFloorY002(scr, x),
-  getHeroFootSlopeInfo: (scr) => getHeroFootSlopeInfo002(scr),
-  applyHeroMovement: (scr, moveDir, walkSpeed) => applyHeroMovement002(scr, moveDir, walkSpeed),
-  wakeAmbushHazard: (e, sourceX) => wakeYetiHand002(e, sourceX),
-  onEnemyDamaged: (enemy, hitX, isCannonBlast) => onEnemyDamaged002(enemy, hitX, isCannonBlast),
-  stepEnemy: (e, scr, atkMult, playerSawEnemy) => stepEnemy002(e, scr, atkMult, playerSawEnemy),
-  stepWeather: (scr) => stepWeather002(scr)
-},
+    isActive: (scr) => isSnowStageActive002(scr),
+    sampleSlopeFloorY: (scr, x) => sampleSlopeFloorY002(scr, x),
+    getHeroFootSlopeInfo: (scr) => getHeroFootSlopeInfo002(scr),
+    applyHeroMovement: (scr, moveDir, walkSpeed) => applyHeroMovement002(scr, moveDir, walkSpeed),
+    wakeAmbushHazard: (e, sourceX) => wakeYetiHand002(e, sourceX),
+    onEnemyDamaged: (enemy, hitX, isCannonBlast) => onEnemyDamaged002(enemy, hitX, isCannonBlast),
+    stepEnemy: (e, scr, atkMult, playerSawEnemy) => stepEnemy002(e, scr, atkMult, playerSawEnemy),
+    stepWeather: (scr) => stepWeather002(scr)
+  },
 
   sprites(p) {
     const m = p.monsters;
