@@ -4,7 +4,7 @@
 window.STAGE_RENDERERS = window.STAGE_RENDERERS || {};
 
 /**
- * Unwraps an asset entry (`{ canvas, img }` or raw `HTMLImageElement`/`HTMLCanvasElement`).
+- Unwraps an asset entry (`{ canvas, img }` or raw `HTMLImageElement`/`HTMLCanvasElement`).
  */
 function unwrapRenderDrawable(entry) {
   if (!entry) return null;
@@ -15,8 +15,8 @@ function unwrapRenderDrawable(entry) {
 }
 
 /**
- * Records the active world-to-canvas `DOMMatrix` so post-world overlays
- * (such as the `blind` trait sight mask) align 1:1 with camera pan and zoom.
+- Records the active world-to-canvas `DOMMatrix` so post-world overlays
+- (such as the `blind` trait sight mask) align 1:1 with camera pan and zoom.
  */
 function captureWorldTransformMatrix() {
   if (typeof ctx !== "undefined" && ctx && typeof ctx.getTransform === "function") {
@@ -37,9 +37,9 @@ const GAME_CAMERA = {
 };
 
 /**
- * Syncs the camera viewport and canvas resolution to the current orientation and game state.
- * Menus stay zoomed out to the full 984x621 notebook spread; active gameplay zooms into a
- * portrait-friendly horizontal window on portrait screens.
+- Syncs the camera viewport and canvas resolution to the current orientation and game state.
+- Menus stay zoomed out to the full 984x621 notebook spread; active gameplay zooms into a
+- portrait-friendly horizontal window on portrait screens.
  */
 function syncCameraViewport() {
   const worldW = (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
@@ -87,7 +87,7 @@ function syncCameraViewport() {
 }
 
 /**
- * Smoothly tracks the hero horizontally with a slight look-ahead in their facing direction.
+- Smoothly tracks the hero horizontally with a slight look-ahead in their facing direction.
  */
 function updateCameraFollow(dt = 1 / 60) {
   const worldW = (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
@@ -106,7 +106,7 @@ function updateCameraFollow(dt = 1 / 60) {
 }
 
 /**
- * Begins world-space camera translation. Call before drawing background, terrain, and entities.
+- Begins world-space camera translation. Call before drawing background, terrain, and entities.
  */
 function beginWorldCamera() {
   syncCameraViewport();
@@ -120,7 +120,7 @@ function beginWorldCamera() {
 }
 
 /**
- * Ends world-space camera translation so HUD overlays draw in fixed screen coordinates.
+- Ends world-space camera translation so HUD overlays draw in fixed screen coordinates.
  */
 function endWorldCamera() {
   captureWorldTransformMatrix();
@@ -128,8 +128,8 @@ function endWorldCamera() {
 }
 
 /**
- * Converts a mouse/touch client position on `canvas` into world-space `(x, y)` coordinates,
- * accounting for portrait camera panning.
+- Converts a mouse/touch client position on `canvas` into world-space `(x, y)` coordinates,
+- accounting for portrait camera panning.
  */
 function screenToWorldPoint(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
@@ -142,7 +142,7 @@ function screenToWorldPoint(clientX, clientY) {
 }
 
 /**
- * Resolves the registered stage renderer module for `scr` (defaulting to stage `"001"`).
+- Resolves the registered stage renderer module for `scr` (defaulting to stage `"001"`).
  */
 function getActiveStageRenderer(scr) {
   const id = String((scr && scr.stageId) || (typeof game !== "undefined" && game.stageId) || "001").padStart(3, "0");
@@ -151,7 +151,7 @@ function getActiveStageRenderer(scr) {
 }
 
 /**
- * Invokes the active stage renderer's background pass (`drawBack`).
+- Invokes the active stage renderer's background pass (`drawBack`).
  */
 function drawStageBack(scr) {
   captureWorldTransformMatrix();
@@ -165,7 +165,7 @@ function drawStageBack(scr) {
 }
 
 /**
- * Invokes the active stage renderer's terrain and mid-ground pass (`drawLandscape`).
+- Invokes the active stage renderer's terrain and mid-ground pass (`drawLandscape`).
  */
 function drawStageLandscape(scr) {
   captureWorldTransformMatrix();
@@ -178,7 +178,7 @@ function drawStageLandscape(scr) {
 }
 
 /**
- * Invokes the active stage renderer's foreground weather/overlay pass (`drawFront`).
+- Invokes the active stage renderer's foreground weather/overlay pass (`drawFront`).
  */
 function drawStageFront(scr) {
   captureWorldTransformMatrix();
@@ -187,7 +187,7 @@ function drawStageFront(scr) {
 }
 
 /**
- * Draws both the background and landscape layers for the active screen.
+- Draws both the background and landscape layers for the active screen.
  */
 function drawActiveScreenBackground(scr) {
   drawStageBack(scr);
@@ -199,8 +199,8 @@ function drawActiveScreenBackground(scr) {
 // ============================================================================
 
 /**
- * Renders the two-page open notebook spread with optional custom background art, color tint,
- * ruled page lines, page numbers, and center spine crease.
+- Renders the two-page open notebook spread with optional custom background art, color tint,
+- ruled page lines, page numbers, and center spine crease.
  */
 function drawNotebookPaperBase(scr, isDarkDungeon, customBg, opts = {}) {
   const worldW = (typeof game !== "undefined" && game.worldW) || W;
@@ -251,8 +251,8 @@ function drawNotebookPaperBase(scr, isDarkDungeon, customBg, opts = {}) {
 }
 
 /**
- * Draws horizontal ruled notebook lines, vertical red margin rule, and footer page number
- * on either the left or right half-page.
+- Draws horizontal ruled notebook lines, vertical red margin rule, and footer page number
+- on either the left or right half-page.
  */
 function drawRuledPage(px, py, pageNum, isLeft, isDarkDungeon = false) {
   const padX = 28;
@@ -287,8 +287,8 @@ function drawRuledPage(px, py, pageNum, isLeft, isDarkDungeon = false) {
 }
 
 /**
- * Renders the top notebook header banner pinned to the active camera viewport so DATE,
- * stage/floor title, and TIME remain readable in both landscape and portrait views.
+- Renders the top notebook header banner pinned to the active camera viewport so DATE,
+- stage/floor title, and TIME remain readable in both landscape and portrait views.
  */
 function drawNotebookHeaderOverlay(
   isDarkDungeon = false,
@@ -341,8 +341,8 @@ function drawNotebookHeaderOverlay(
 }
 
 /**
- * Draws solid blocks (including hatched ladder-top blocks), one-way platforms, and climbable
- * ladders using either light notebook ink or dark dungeon/snow palette styling.
+- Draws solid blocks (including hatched ladder-top blocks), one-way platforms, and climbable
+- ladders using either light notebook ink or dark dungeon/snow palette styling.
  */
 function drawSharedSolidsAndLadders(scr, opts = {}) {
   const isDarkDungeon = Boolean(opts.dark);
@@ -461,7 +461,7 @@ function drawSharedSolidsAndLadders(scr, opts = {}) {
 // ============================================================================
 
 /**
- * Draws the pulsing exit chevron or the trilingual `FINISH` portal box once unlocked.
+- Draws the pulsing exit chevron or the trilingual `FINISH` banner once unlocked.
  */
 function drawSubtleExitMark(scr) {
   const exit = scr?.exit;
@@ -481,11 +481,13 @@ function drawSubtleExitMark(scr) {
 
   if (isVault) {
     ctx.save();
-    ctx.strokeStyle = isDarkDungeon ? `rgba(250, 204, 21, ${pulse})` : `rgba(180, 83, 9, ${pulse})`;
-    ctx.fillStyle = "rgba(254, 243, 199, 0.28)";
-    ctx.lineWidth = 2.5;
-    ctx.fillRect(exit.x, exit.y, exit.w, exit.h);
-    ctx.strokeRect(exit.x, exit.y, exit.w, exit.h);
+    if (typeof game !== "undefined" && game.debug) {
+      ctx.strokeStyle = isDarkDungeon ? `rgba(250, 204, 21, ${pulse})` : `rgba(180, 83, 9, ${pulse})`;
+      ctx.fillStyle = "rgba(254, 243, 199, 0.28)";
+      ctx.lineWidth = 2.5;
+      ctx.fillRect(exit.x, exit.y, exit.w, exit.h);
+      ctx.strokeRect(exit.x, exit.y, exit.w, exit.h);
+    }
 
     ctx.fillStyle = "#1e293b";
     ctx.fillRect(exit.x - 28, exit.y - 20, exit.w + 56, 17);
@@ -536,8 +538,8 @@ function drawSubtleExitMark(scr) {
 }
 
 /**
- * Renders a coin or crown pickup with a pulsing radial glow, diagonal specular sheen sweep,
- * and twinkling four-point sparkles.
+- Renders a coin or crown pickup with a pulsing radial glow, diagonal specular sheen sweep,
+- and twinkling four-point sparkles.
  */
 function drawShinyCoinPickup(p, bob) {
   const cleanCoins = typeof getStageCoinsCanvas === "function" ? getStageCoinsCanvas() : null;
@@ -651,7 +653,7 @@ function drawShinyCoinPickup(p, bob) {
 }
 
 /**
- * Draws three orbiting yellow stun stars above an enemy while `e.stunTimer > 0`.
+- Draws three orbiting yellow stun stars above an enemy while `e.stunTimer > 0`.
  */
 function drawEnemyStunStars(e) {
   if (!e || !e.alive || (e.stunTimer || 0) <= 0) return;
@@ -675,8 +677,8 @@ function drawEnemyStunStars(e) {
 }
 
 /**
- * Renders a roast chicken pickup, flood-filling and trimming any opaque white background
- * on first draw if needed.
+- Renders a roast chicken pickup, flood-filling and trimming any opaque white background
+- on first draw if needed.
  */
 function drawChickenPickup(p, bob) {
   const spr = typeof EXTRA_SPRITES !== "undefined" ? EXTRA_SPRITES.chicken : null;
@@ -783,8 +785,8 @@ function drawChickenPickup(p, bob) {
 }
 
 /**
- * Draws subtle directional edge markers in portrait mode when alerted enemies
- * are just outside the horizontal camera bounds.
+- Draws subtle directional edge markers in portrait mode when alerted enemies
+- are just outside the horizontal camera bounds.
  */
 function drawOffscreenThreatIndicators(scr) {
   const worldW = (typeof game !== "undefined" && game.worldW) || W;
@@ -828,9 +830,9 @@ function drawOffscreenThreatIndicators(scr) {
 }
 
 /**
- * Draws the room exit marker, active pickups, and living enemies, delegating stage-exclusive
- * items and enemies to the active stage renderer first with per-entity fault isolation so a
- * stage asset/renderer error never aborts `drawHero()` or `drawHUD()`.
+- Draws the room exit marker, active pickups, and living enemies, delegating stage-exclusive
+- items and enemies to the active stage renderer first with per-entity fault isolation so a
+- stage asset/renderer error never aborts `drawHero()` or `drawHUD()`.
  */
 function drawScreenEntities(scr) {
   if (!scr) return;
@@ -946,7 +948,7 @@ function drawScreenEntities(scr) {
 // ============================================================================
 
 /**
- * Renders the Start-Screen Hat Alien enemy, its health bar, trilingual label, and wind-up alert.
+- Renders the Start-Screen Hat Alien enemy, its health bar, trilingual label, and wind-up alert.
  */
 function drawAlienEnemy(e, isDarkDungeon = false) {
   ctx.save();
@@ -989,8 +991,8 @@ function drawAlienEnemy(e, isDarkDungeon = false) {
 }
 
 /**
- * Draws a character sprite layer with pixel-art nearest-neighbor filtering and optional
- * normalized `[rx, ry, rw, rh]` rectangular clipping.
+- Draws a character sprite layer with pixel-art nearest-neighbor filtering and optional
+- normalized `[rx, ry, rw, rh]` rectangular clipping.
  */
 function drawSpriteLayer(layer, dx, dy, dw, dh, clipZone = null) {
   if (!layer || !layer.loaded) return false;
@@ -1014,8 +1016,8 @@ function drawSpriteLayer(layer, dx, dy, dw, dh, clipZone = null) {
 }
 
 /**
- * Draws the lower-body leg sprite slice with alternating stride offsets during `RUN`, `CLIMB`,
- * and `JUMP` states.
+- Draws the lower-body leg sprite slice with alternating stride offsets during `RUN`, `CLIMB`,
+- and `JUMP` states.
  */
 function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer) {
   const src = unwrapRenderDrawable(legLayer);
@@ -1055,7 +1057,7 @@ function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer
 }
 
 /**
- * Draws the hunter's aiming arm, machine gun, recoil kickback, and muzzle flash at the shoulder.
+- Draws the hunter's aiming arm, machine gun, recoil kickback, and muzzle flash at the shoulder.
  */
 function drawAimingGunArm(localAimAngle, hasGunRecoil, isTremor) {
   const clampedAngle = Math.max(-1.25, Math.min(1.25, localAimAngle));
@@ -1092,7 +1094,7 @@ function drawAimingGunArm(localAimAngle, hasGunRecoil, isTremor) {
 }
 
 /**
- * Draws the equipped Super Cannon top hat perched above the character's head.
+- Draws the equipped Super Cannon top hat perched above the character's head.
  */
 function drawEquippedCannonHat(topHeadY) {
   ctx.save();
@@ -1111,8 +1113,8 @@ function drawEquippedCannonHat(topHeadY) {
 }
 
 /**
- * Composites the modular layered hunter character (torso, animated legs, active physical trait
- * overlays, tilting head, Cannon Hat, and aiming gun arm) for both gameplay and roster previews.
+- Composites the modular layered hunter character (torso, animated legs, active physical trait
+- overlays, tilting head, Cannon Hat, and aiming gun arm) for both gameplay and roster previews.
  */
 function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, opts = {}) {
   const spriteW = 54;
@@ -1191,9 +1193,9 @@ function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, 
 }
 
 /**
- * Renders the player hunter with invulnerability blinking, movement bob/tilt, and the overhead
- * asthma fatigue meter when applicable. Also caches the exact world transform and screen-space
- * center of the hunter for post-world overlays (such as the `blind` trait sight mask).
+- Renders the player hunter with invulnerability blinking, movement bob/tilt, and the overhead
+- asthma fatigue meter when applicable. Also caches the exact world transform and screen-space
+- center of the hunter for post-world overlays (such as the `blind` trait sight mask).
  */
 function drawHero() {
   if (typeof hero === "undefined" || !hero) return;
@@ -1268,7 +1270,7 @@ function drawHero() {
 }
 
 /**
- * Renders a spinning Super Cannon bomb projectile `m`.
+- Renders a spinning Super Cannon bomb projectile `m`.
  */
 function drawCannonBallSprite(m) {
   const r = m.r || 11;
@@ -1297,7 +1299,7 @@ function drawCannonBallSprite(m) {
 }
 
 /**
- * Draws an enemy arrow projectile aligned along its velocity vector.
+- Draws an enemy arrow projectile aligned along its velocity vector.
  */
 function drawFallbackEnemyArrow(proj) {
   const rawArrow =
@@ -1343,8 +1345,8 @@ function drawFallbackEnemyArrow(proj) {
 }
 
 /**
- * Renders all active player bullets, thrown bones, cannonballs, enemy projectiles, blast
- * shockwaves, particles, and the world-space aiming reticle during `PLAY`.
+- Renders all active player bullets, thrown bones, cannonballs, enemy projectiles, blast
+- shockwaves, particles, and the world-space aiming reticle during `PLAY`.
  */
 function drawProjectilesAndAimMark() {
   const renderer = getActiveStageRenderer(game.activeScreen);
