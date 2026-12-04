@@ -79,6 +79,17 @@ const stage002Generators = {
 
   generators: stage002Generators,
 
+  physics: {
+  isActive: (scr) => isSnowStageActive002(scr),
+  sampleSlopeFloorY: (scr, x) => sampleSlopeFloorY002(scr, x),
+  getHeroFootSlopeInfo: (scr) => getHeroFootSlopeInfo002(scr),
+  applyHeroMovement: (scr, moveDir, walkSpeed) => applyHeroMovement002(scr, moveDir, walkSpeed),
+  wakeAmbushHazard: (e, sourceX) => wakeYetiHand002(e, sourceX),
+  onEnemyDamaged: (enemy, hitX, isCannonBlast) => onEnemyDamaged002(enemy, hitX, isCannonBlast),
+  stepEnemy: (e, scr, atkMult, playerSawEnemy) => stepEnemy002(e, scr, atkMult, playerSawEnemy),
+  stepWeather: (scr) => stepWeather002(scr)
+},
+
   sprites(p) {
     const m = p.monsters;
     return {
