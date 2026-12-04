@@ -1,4 +1,5 @@
-// js/stage-paths.js — classic script, after the book definitions/runtimes.
+// js/stage-paths.js // Updated: 2026-12-04 (Per-Book Asset Scoping)
+// Classic script, loaded after book definitions/runtimes.
 (() => {
   "use strict";
 
@@ -7,7 +8,6 @@
     throw new Error("[stage-paths] Load js/books.js and the books first.");
   }
 
-  // Resolve from js/stage-paths.js, not from the domain root.
   const root = new URL("../", document.currentScript.src);
   const byId = new Map();
   const oldCharStems = new Map();
@@ -23,13 +23,19 @@
     };
   }
 
-  function catalog(folder, names) {
+  function catalog(folder, names, registerLegacyStem = true) {
     const file = filesIn(folder);
     const urls = {};
     for (const [key, name] of Object.entries(names)) {
       const url = file(name);
       urls[key] = url;
-      oldCharStems.set(name.slice(0, name.lastIndexOf(".")), url);
+      if (registerLegacyStem) {
+        const dotIdx = name.lastIndexOf(".");
+        const stem = dotIdx > 0 ? name.slice(0, dotIdx) : name;
+        if (!oldCharStems.has(stem)) {
+          oldCharStems.set(stem, url);
+        }
+      }
     }
     return Object.freeze(urls);
   }
@@ -37,29 +43,35 @@
   const heroFile = filesIn("char/");
   const common = Object.freeze({
     monsters: catalog("common/monsters/", {
-  "alien": "alien.png",
-  "cannonball": "cannonball.jpeg"
-}),
+      "alien": "alien.png",
+      "cannonball": "cannonball.jpeg"
+    }),
     pickups: catalog("common/pickups/", {
-  "hat": "hat.png",
-  "chicken": "chicken.png"
-})
+      "hat": "hat.png",
+      "chicken": "chicken.png"
+    })
   });
 
   for (const definition of books.list()) {
     const id = String(definition.id).padStart(3, "0");
     const runtime = globalThis.UBBookRuntimes?.get(id) || null;
+    const cartridge = books.getCartridge?.(id) || null;
     const folder = `Stages/${id}/`;
     const asset = filesIn(folder);
     const music = filesIn(folder + "music/");
-    const monsters = catalog(folder + "monsters/", runtime?.monsterFiles || {});
+    const legacyStemEnabled = id === "001" || id === "002";
+    const monsters = catalog(folder + "monsters/", runtime?.monsterFiles || {}, legacyStemEnabled);
+    const loot = catalog(folder + "loot/", runtime?.lootFiles || {}, false);
 
     const paths = {
       definition,
       runtime,
+      cartridge,
       asset,
       bg: filesIn(folder + "bg/"),
       monsters,
+      loot,
+      paths: filesIn(folder + "paths/"),
       layoutURL: definition.layoutFile == null
         ? null : asset(definition.layoutFile),
       bgm: definition.musicFile ? "music/" + definition.musicFile : null,
@@ -83,8 +95,6 @@
     common,
     traitsURL: heroFile("traits.json"),
 
-    // Compatibility for older game code that calls char("wolf.png") or
-    // char("yeti001.jpeg"). New registrations use their real owner below.
     char(name) {
       const original = heroFile(name);
       const match = /^(.*)\.(?:jpe?g|png)$/i.exec(name);
