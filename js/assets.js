@@ -19,7 +19,7 @@ const UBAssetIO = (() => {
     throw new Error("[assets] Load js/stage-paths.js before js/assets.js.");
   }
 
-if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "function") {
+  if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "function") {
     throw new Error("[assets] Load js/books.js and the book definitions before js/assets.js.");
   }
 
@@ -39,7 +39,7 @@ if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "funct
 
   // Snow Peak is procedural. Never use its layoutURL to derive a folder.
   const book2 = registeredPaths.get("002") || null;
-  
+
   const root = new URL("../", paths.traitsURL).href;
   const dir001 = new URL(".", book1.layoutURL).href;
 
@@ -53,10 +53,15 @@ if (typeof UBBooks === "undefined" || !UBBooks || typeof UBBooks.list !== "funct
 
   /**
    * Expands a filename `stem` across an ordered list of file `extensions`
-   * using the supplied `resolveName` path resolver.
+   * using the supplied `resolveName` path resolver (or folder prefix string).
    */
   function variants(resolveName, stem, extensions) {
-    return extensions.map(ext => resolveName(stem + ext));
+    const resolve = typeof resolveName === "function"
+      ? resolveName
+      : typeof resolveName === "string" && resolveName.length > 0
+        ? name => `${resolveName.replace(/\/+$/, "")}/${name}`
+        : name => name;
+    return extensions.map(ext => resolve(stem + ext));
   }
 
   /**
