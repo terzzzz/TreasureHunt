@@ -540,9 +540,9 @@ function drawSubtleExitMark(scr) {
  * and twinkling four-point sparkles.
  */
 function drawShinyCoinPickup(p, bob) {
-  const cleanCoins = getStageCoinsCanvas();
-  const stageKey = getCurrentStageFolderKey();
-  const stageStatus = _stageCoinsCache[stageKey]?.status || "loading";
+  const cleanCoins = typeof getStageCoinsCanvas === "function" ? getStageCoinsCanvas() : null;
+  const stageKey = typeof getCurrentStageFolderKey === "function" ? getCurrentStageFolderKey() : "001";
+  const stageStatus = (typeof _stageCoinsCache !== "undefined" && _stageCoinsCache[stageKey]?.status) || "loading";
 
   if (!cleanCoins && stageStatus === "missing") {
     const crownSrc = typeof EXTRA_SPRITES !== "undefined" && EXTRA_SPRITES.crown?.loaded
@@ -591,7 +591,7 @@ function drawShinyCoinPickup(p, bob) {
   ctx.fill();
   ctx.restore();
 
-  if (cleanCoins) {
+  if (cleanCoins && typeof _coinsShineBuffer !== "undefined" && _coinsShineBuffer) {
     const bw = Math.max(1, drawW);
     const bh = Math.max(1, drawH);
     if (_coinsShineBuffer.canvas.width !== bw || _coinsShineBuffer.canvas.height !== bh) {
@@ -621,6 +621,8 @@ function drawShinyCoinPickup(p, bob) {
     }
     sctx.restore();
     ctx.drawImage(_coinsShineBuffer.canvas, drawX, drawY, bw, bh);
+  } else if (cleanCoins) {
+    ctx.drawImage(cleanCoins, drawX, drawY, drawW, drawH);
   } else {
     for (const c of [{ ox: -7, oy: 4 }, { ox: 7, oy: 4 }, { ox: 0, oy: -2 }]) {
       ctx.fillStyle = "#facc15";
@@ -633,15 +635,17 @@ function drawShinyCoinPickup(p, bob) {
     }
   }
 
-  for (const sp of [
-    { rx: 0.48, ry: 0.22, speed: 3.1, offset: 0.0 },
-    { rx: 0.22, ry: 0.56, speed: 2.7, offset: 1.9 },
-    { rx: 0.76, ry: 0.60, speed: 3.4, offset: 3.7 }
-  ]) {
-    const wave = Math.sin(t * sp.speed + sp.offset);
-    if (wave > 0.25) {
-      const intensity = (wave - 0.25) / 0.75;
-      drawFourPointSparkle(drawX + drawW * sp.rx, drawY + drawH * sp.ry, 2.6 + intensity * 3.8, 0.45 + intensity * 0.55);
+  if (typeof drawFourPointSparkle === "function") {
+    for (const sp of [
+      { rx: 0.48, ry: 0.22, speed: 3.1, offset: 0.0 },
+      { rx: 0.22, ry: 0.56, speed: 2.7, offset: 1.9 },
+      { rx: 0.76, ry: 0.60, speed: 3.4, offset: 3.7 }
+    ]) {
+      const wave = Math.sin(t * sp.speed + sp.offset);
+      if (wave > 0.25) {
+        const intensity = (wave - 0.25) / 0.75;
+        drawFourPointSparkle(drawX + drawW * sp.rx, drawY + drawH * sp.ry, 2.6 + intensity * 3.8, 0.45 + intensity * 0.55);
+      }
     }
   }
 }
@@ -825,7 +829,8 @@ function drawOffscreenThreatIndicators(scr) {
 
 /**
  * Draws the room exit marker, active pickups, and living enemies, delegating stage-exclusive
- * items and enemies to the active stage renderer first.
+ * items and enemies to the active stage renderer first with per-entity fault isolation so a
+ * stage asset/renderer error never aborts `drawHero()` or `drawHUD()`.
  */
 function drawScreenEntities(scr) {
   if (!scr) return;
@@ -844,82 +849,92 @@ function drawScreenEntities(scr) {
     if (!p || p.collected) continue;
     const bob = Math.sin(game.elapsedTime * 5) * 3;
 
-    if (p.type === "crown" || p.type === "coin") {
-      drawShinyCoinPickup(p, bob);
-      continue;
-    }
-
-    if (p.type === "chicken") {
-      drawChickenPickup(p, bob);
-      continue;
-    }
-
-    // Allow active stage renderer (e.g. render002.js) to draw stage-exclusive items first
-    if (renderer && typeof renderer.drawPickup === "function" && renderer.drawPickup(p, bob, isDarkDungeon)) {
-      continue;
-    }
-
-    if (p.type === "hat") {
-      const hatSrc = EXTRA_SPRITES?.hat?.loaded ? unwrapRenderDrawable(EXTRA_SPRITES.hat) : null;
-      if (hatSrc) {
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(hatSrc, p.x, p.y + bob, p.w, p.h);
-        ctx.imageSmoothingEnabled = true;
-      } else {
-        ctx.fillStyle = "#eab308";
-        ctx.fillRect(p.x + 4, p.y + 4 + bob, 22, 12);
-        ctx.fillRect(p.x, p.y + 15 + bob, 30, 5);
+    try {
+      if (p.type === "crown" || p.type === "coin") {
+        drawShinyCoinPickup(p, bob);
+        continue;
       }
-      ctx.fillStyle = isDarkDungeon ? "#facc15" : "#1e293b";
-      ctx.font = "bold 9px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("頂帽大炮 / CANNON HAT / 大砲帽", p.x + p.w * 0.5, p.y - 3 + bob);
-      ctx.textAlign = "left";
-    } else if (p.type === "treasure") {
-      const sheetItems = EXTRA_SPRITES?.treasureSheet?.items;
-      const variant = p.treasureVariant ?? 0;
-      const chestCanvas = (EXTRA_SPRITES?.treasureSheet?.loaded && sheetItems && sheetItems.length > 0)
-        ? unwrapRenderDrawable(sheetItems[variant % sheetItems.length])
-        : null;
-      const singleTreasure = EXTRA_SPRITES?.treasure?.loaded
-        ? unwrapRenderDrawable(EXTRA_SPRITES.treasure)
-        : null;
 
-      if (chestCanvas) {
-        const aspect = chestCanvas.width / Math.max(1, chestCanvas.height);
-        const drawH = p.h;
-        const drawW = Math.round(drawH * aspect);
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(chestCanvas, Math.round(p.x + (p.w - drawW) * 0.5), Math.round(p.y), drawW, drawH);
-        ctx.imageSmoothingEnabled = true;
-      } else if (singleTreasure) {
-        ctx.drawImage(singleTreasure, p.x, p.y, p.w, p.h);
-      } else {
-        ctx.fillStyle = "#b45309";
-        ctx.fillRect(p.x, p.y + 8, p.w, p.h - 8);
-        ctx.fillStyle = "#fbbf24";
-        ctx.fillRect(p.x - 2, p.y + 2, p.w + 4, 9);
+      if (p.type === "chicken") {
+        drawChickenPickup(p, bob);
+        continue;
       }
+
+      // Allow active stage renderer (e.g. render002.js) to draw stage-exclusive items first
+      if (renderer && typeof renderer.drawPickup === "function" && renderer.drawPickup(p, bob, isDarkDungeon)) {
+        continue;
+      }
+
+      if (p.type === "hat") {
+        const hatSrc = EXTRA_SPRITES?.hat?.loaded ? unwrapRenderDrawable(EXTRA_SPRITES.hat) : null;
+        if (hatSrc) {
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(hatSrc, p.x, p.y + bob, p.w, p.h);
+          ctx.imageSmoothingEnabled = true;
+        } else {
+          ctx.fillStyle = "#eab308";
+          ctx.fillRect(p.x + 4, p.y + 4 + bob, 22, 12);
+          ctx.fillRect(p.x, p.y + 15 + bob, 30, 5);
+        }
+        ctx.fillStyle = isDarkDungeon ? "#facc15" : "#1e293b";
+        ctx.font = "bold 9px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("頂帽大炮 / CANNON HAT / 大砲帽", p.x + p.w * 0.5, p.y - 3 + bob);
+        ctx.textAlign = "left";
+      } else if (p.type === "treasure") {
+        const sheetItems = EXTRA_SPRITES?.treasureSheet?.items;
+        const variant = p.treasureVariant ?? 0;
+        const chestCanvas = (EXTRA_SPRITES?.treasureSheet?.loaded && sheetItems && sheetItems.length > 0)
+          ? unwrapRenderDrawable(sheetItems[variant % sheetItems.length])
+          : null;
+        const singleTreasure = EXTRA_SPRITES?.treasure?.loaded
+          ? unwrapRenderDrawable(EXTRA_SPRITES.treasure)
+          : null;
+
+        if (chestCanvas) {
+          const aspect = chestCanvas.width / Math.max(1, chestCanvas.height);
+          const drawH = p.h;
+          const drawW = Math.round(drawH * aspect);
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(chestCanvas, Math.round(p.x + (p.w - drawW) * 0.5), Math.round(p.y), drawW, drawH);
+          ctx.imageSmoothingEnabled = true;
+        } else if (singleTreasure) {
+          ctx.drawImage(singleTreasure, p.x, p.y, p.w, p.h);
+        } else {
+          ctx.fillStyle = "#b45309";
+          ctx.fillRect(p.x, p.y + 8, p.w, p.h - 8);
+          ctx.fillStyle = "#fbbf24";
+          ctx.fillRect(p.x - 2, p.y + 2, p.w + 4, 9);
+        }
+      }
+    } catch (err) {
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(p.x, p.y + bob, p.w || 24, p.h || 24);
     }
   }
 
   for (const e of (scr.enemies || [])) {
     if (!e || !e.alive) continue;
 
-    // Allow active stage renderer (e.g. render001.js / render002.js) to draw stage-exclusive monsters first
-    if (renderer && typeof renderer.drawEnemy === "function" && renderer.drawEnemy(e, isDarkDungeon)) {
-      continue;
-    }
+    try {
+      // Allow active stage renderer (e.g. render001.js / render002.js) to draw stage-exclusive monsters first
+      if (renderer && typeof renderer.drawEnemy === "function" && renderer.drawEnemy(e, isDarkDungeon)) {
+        continue;
+      }
 
-    if (e.kind === "alien") {
-      drawAlienEnemy(e, isDarkDungeon);
-    } else {
-      ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#475569";
-      ctx.fillRect(e.x, e.y, e.w, e.h);
-    }
+      if (e.kind === "alien") {
+        drawAlienEnemy(e, isDarkDungeon);
+      } else {
+        ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#475569";
+        ctx.fillRect(e.x, e.y, e.w, e.h);
+      }
 
-    if ((e.stunTimer || 0) > 0) {
-      drawEnemyStunStars(e);
+      if ((e.stunTimer || 0) > 0) {
+        drawEnemyStunStars(e);
+      }
+    } catch (err) {
+      ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#dc2626";
+      ctx.fillRect(e.x, e.y, e.w || 32, e.h || 44);
     }
   }
 
@@ -1361,10 +1376,15 @@ function drawProjectilesAndAimMark() {
   for (const m of (game.missiles || [])) drawCannonBallSprite(m);
 
   for (const proj of (game.enemyProjectiles || [])) {
-    if (renderer && typeof renderer.drawProjectile === "function" && renderer.drawProjectile(proj)) {
-      continue;
+    try {
+      if (renderer && typeof renderer.drawProjectile === "function" && renderer.drawProjectile(proj)) {
+        continue;
+      }
+      drawFallbackEnemyArrow(proj);
+    } catch (_) {
+      ctx.fillStyle = "#f87171";
+      ctx.fillRect(proj.x, proj.y, proj.w || 16, proj.h || 6);
     }
-    drawFallbackEnemyArrow(proj);
   }
 
   for (const sw of (game.shockwaves || [])) {
