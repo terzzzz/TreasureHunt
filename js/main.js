@@ -1,4 +1,4 @@
-// js/main.js // Updated: 2026-12-03d (No const Reassignment + Full-Size Portrait HUD + 1.45x Mobile Camera)
+// js/main.js // Updated: 2026-12-04 (Route Book 02 Start/Floor/Boss/Vault via getActiveStageGenerator)
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
@@ -555,9 +555,13 @@ function startNewRun() {
     animTimer: 0
   });
 
-  if (stageId === "002" && typeof generateStage002Start === "function") {
+  const stageGen = typeof getActiveStageGenerator === "function" ? getActiveStageGenerator() : null;
+  if (stageGen && typeof stageGen.generateStart === "function") {
+    if (stageId === "002" && typeof SNOW_SYSTEM !== "undefined") SNOW_SYSTEM.init(W, H);
+    loadScreenObject(stageGen.generateStart(game.runSeed));
+  } else if (stageId === "002" && typeof generateStart002 === "function") {
     if (typeof SNOW_SYSTEM !== "undefined") SNOW_SYSTEM.init(W, H);
-    loadScreenObject(generateStage002Start(game.runSeed));
+    loadScreenObject(generateStart002(game.runSeed));
   } else {
     loadScreenObject(buildStartingScreen());
   }
@@ -581,6 +585,7 @@ function startStageWithSelectedTraits() {
 
 function advanceToNextScreen() {
   const stageId = String(game.stageId || "001").padStart(3, "0");
+  const stageGen = typeof getActiveStageGenerator === "function" ? getActiveStageGenerator() : null;
 
   if (game.roomType === "TREASURE") {
     const diffBonus = setup.difficulty === "ULTIMATE" ? 6000 : (setup.difficulty === "HARD" ? 3000 : 1000);
@@ -600,8 +605,10 @@ function advanceToNextScreen() {
     game.state = "SCREEN_FADE";
     game.fadeTimer = 0.28;
     SFX.beep(587, 0.2, "triangle", 0.1, 880);
-    if (stageId === "002" && typeof generateStage002Vault === "function") {
-      loadScreenObject(generateStage002Vault());
+    if (stageGen && typeof stageGen.generateVault === "function") {
+      loadScreenObject(stageGen.generateVault());
+    } else if (stageId === "002" && typeof generateVault002 === "function") {
+      loadScreenObject(generateVault002());
     } else {
       loadScreenObject(generateTreasureScreen(game.transitions));
     }
@@ -619,14 +626,18 @@ function advanceToNextScreen() {
   if (game.transitions >= 10 && game.bossArmed) {
     game.bossArmed = false;
     game.bossDefeated = false;
-    if (stageId === "002" && typeof generateStage002Boss === "function") {
-      loadScreenObject(generateStage002Boss(game.transitions));
+    if (stageGen && typeof stageGen.generateBoss === "function") {
+      loadScreenObject(stageGen.generateBoss(game.transitions));
+    } else if (stageId === "002" && typeof generateBoss002 === "function") {
+      loadScreenObject(generateBoss002(game.transitions));
     } else {
       loadScreenObject(generateBossScreen(game.transitions));
     }
   } else {
-    if (stageId === "002" && typeof generateStage002Floor === "function") {
-      loadScreenObject(generateStage002Floor(game.runSeed, game.transitions));
+    if (stageGen && typeof stageGen.generateFloor === "function") {
+      loadScreenObject(stageGen.generateFloor(game.runSeed, game.transitions));
+    } else if (stageId === "002" && typeof generateFloor002 === "function") {
+      loadScreenObject(generateFloor002(game.runSeed, game.transitions));
     } else {
       loadScreenObject(generateProceduralScreen(game.runSeed, game.transitions));
     }
