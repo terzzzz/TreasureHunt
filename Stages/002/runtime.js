@@ -1,4 +1,4 @@
-// Stages/002/runtime.js // Updated: 2026-12-04 (Weather, Seed 88888 Treasure Vault & Cartridge Wiring)
+// Stages/002/runtime.js // Updated: 2026-12-04 (Weather, Seed 88888 Slope-Safe Treasure Vault & Cartridge Wiring)
 "use strict";
 
 const BOOK002_TREASURE_SEED = 88888;
@@ -79,17 +79,52 @@ function buildFixedTreasureVault002() {
     lockedUntilBossDead: false
   };
 
-  // Place the 3 chests directly on solid floor segments in seed 88888 (never over gaps)
-  const floorY = worldH - 34;
-  const solidSpots = [];
-  for (const s of (scr.solids || [])) {
-    if (s.y < floorY - 110 || s.y > worldH - 16 || s.w < 56) continue;
-    for (let cx = s.x + 28; cx <= s.x + s.w - 28; cx += 56) {
-      const nearStart = cx < 175;
-      const nearExit = Math.abs(cx - (scr.exit.x + scr.exit.w * 0.5)) < 54;
-      if (!nearStart && !nearExit) {
-        solidSpots.push({ x: cx, y: s.y });
+  const exitCx = scr.exit.x + scr.exit.w * 0.5;
+  const halfChestW = 24;
+  const groundSpots = [];
+
+  for (let cx = 185; cx <= worldW - 135; cx += 28) {
+    if (Math.abs(cx - exitCx) < 60) continue;
+
+    let surfaceY = null;
+
+    // 1. Check Book 002 snow slopes across the full chest width so neither corner hangs in air
+    if (typeof sampleSlopeFloorY002 === "function") {
+      const yL = sampleSlopeFloorY002(scr, cx - halfChestW);
+      const yC = sampleSlopeFloorY002(scr, cx);
+      const yR = sampleSlopeFloorY002(scr, cx + halfChestW);
+      if (yL !== null && yC !== null && yR !== null) {
+        const bottomY = Math.max(yL, yC, yR);
+        if (bottomY >= 160 && bottomY <= worldH - 20) {
+          surfaceY = Math.round(bottomY) + 2; // Seat 2px into slope so chest base doesn't hover
+        }
       }
+    }
+
+    // 2. Otherwise check reachable solid ground segments supporting the full chest width
+    if (surfaceY === null) {
+      for (const s of (scr.solids || [])) {
+        if (s.y < worldH - 210 || s.y > worldH - 20 || s.w < 60) continue;
+        if (cx - halfChestW >= s.x + 4 && cx + halfChestW <= s.x + s.w - 4) {
+          if (surfaceY === null || s.y < surfaceY) {
+            surfaceY = s.y;
+          }
+        }
+      }
+    }
+
+    if (surfaceY === null) continue;
+
+    // Ensure no wall or ceiling overlaps the chest box
+    const chestBox = { x: cx - halfChestW, y: surfaceY - 40, w: halfChestW * 2, h: 38 };
+    const blocked = (scr.solids || []).some(s =>
+      chestBox.x < s.x + s.w &&
+      chestBox.x + chestBox.w > s.x &&
+      chestBox.y < s.y + s.h &&
+      chestBox.y + chestBox.h > s.y
+    );
+    if (!blocked) {
+      groundSpots.push({ x: cx, y: surfaceY });
     }
   }
 
@@ -99,12 +134,31 @@ function buildFixedTreasureVault002() {
     { variant: 2, label: "CRYSTAL RELIC CHEST", score: 2500, w: 48, h: 38 }
   ];
 
-  // Spread the 3 chests evenly across the available solid ground spots
+  // Pick 3 well-spaced spots along the walkable snow path
+  const chosen = [];
+  if (groundSpots.length > 0) {
+    for (let idx = 0; idx < relics.length; idx++) {
+      const targetIdx = Math.min(
+        groundSpots.length - 1,
+        Math.floor(((idx + 0.5) * groundSpots.length) / relics.length)
+      );
+      let candidate = groundSpots[targetIdx];
+      if (chosen.some(c => Math.abs(c.x - candidate.x) < 64)) {
+        const alt = groundSpots.find(sp => chosen.every(c => Math.abs(c.x - sp.x) >= 64));
+        if (alt) candidate = alt;
+      }
+      chosen.push(candidate);
+    }
+  }
+
+  // Safe fallback anchored to the starting solid ledge if a seed ever lacked mid-room spots
+  const startSolid = (scr.solids || []).find(s => s.y > 120 && s.w >= 80 && s.x <= 140) || { x: 40, y: worldH - 34, w: 180 };
+
   relics.forEach((def, idx) => {
-    const pickIdx = solidSpots.length > 0
-      ? Math.min(solidSpots.length - 1, Math.floor(((idx + 0.5) * solidSpots.length) / relics.length))
-      : -1;
-    const spot = pickIdx >= 0 ? solidSpots[pickIdx] : { x: 220 + idx * 80, y: floorY };
+    const spot = chosen[idx] || {
+      x: Math.min(startSolid.x + startSolid.w - 30, startSolid.x + 70 + idx * 48),
+      y: startSolid.y
+    };
 
     scr.pickups.push({
       type: "treasure",
@@ -119,9 +173,7 @@ function buildFixedTreasureVault002() {
     });
   });
 
-  // Tell js/physics.js not to re-scatter chests
   scr._treasureScattered = true;
-
   return scr;
 }
 
