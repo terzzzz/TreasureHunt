@@ -398,7 +398,7 @@ function stepHero(input, scr) {
       return;
     }
 
-    if (input.aHeld || input.wHeld) {
+    if (input.aHeld || input.sHeld || input.dHeld || input.wHeld || input.jumpPressed) {
       hero.asthma = Math.min(100, hero.asthma + hero.stats.fatigueGainPerSec * DT);
       if (hero.asthma >= 100) {
         if (hero.grounded || hero.onLadder) {
