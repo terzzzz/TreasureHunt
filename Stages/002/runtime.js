@@ -1,8 +1,7 @@
-// Stages/002/runtime.js // Updated: 2026-12-04 (Weather, Fixed-Seed Treasure Vault & Cartridge Wiring)
+// Stages/002/runtime.js // Updated: 2026-12-04 (Weather, Seed 88888 Treasure Vault & Cartridge Wiring)
 "use strict";
 
-// Fixed seed & floor index used to generate Book 002's Snow Peak Treasure Vault
-const BOOK002_TREASURE_SEED = 2002;
+const BOOK002_TREASURE_SEED = 88888;
 const BOOK002_TREASURE_STAGE_INDEX = 1;
 
 const SNOW_SYSTEM = {
@@ -62,14 +61,8 @@ const SNOW_SYSTEM = {
   }
 };
 
-/**
- * Builds Book 002's fixed Snow Peak Treasure Vault from a deterministic seed of `generateFloor002`,
- * stripping enemies and configuring the exit as an unlocked `VAULT` portal.
- */
 function buildFixedTreasureVault002() {
-  const scr = typeof generateFloor002 === "function"
-    ? generateFloor002(BOOK002_TREASURE_SEED, BOOK002_TREASURE_STAGE_INDEX)
-    : generateVault002();
+  const scr = generateFloor002(BOOK002_TREASURE_SEED, BOOK002_TREASURE_STAGE_INDEX);
 
   scr.stageId = "002";
   scr.roomType = "TREASURE";
