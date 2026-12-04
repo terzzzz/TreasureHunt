@@ -1,3 +1,4 @@
+// Stages/001/runtime.js // Updated: 2026-12-04
 "use strict";
 
 function ubPrepareStage001Defaults() {
@@ -42,7 +43,6 @@ async function initStage001() {
 
   let parsed = null;
   try {
-    // This file fetches Book 001's layout only. Book 002 is JS-generated.
     const res = await fetch(UBAssetIO.book1.layoutURL, { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const json = await res.json();
@@ -53,7 +53,6 @@ async function initStage001() {
     console.warn("[assets] Book 001 layout unavailable; using current/default data.", error);
   }
 
-  // A late Book 001 response must not replace a subsequently selected book.
   if (
     serial !== ubStage001LoadSerial ||
     manager !== stageManager ||
@@ -103,26 +102,35 @@ async function initStage001() {
   SFX.syncBgm();
 }
 
-
 (globalThis.UBBookRuntimes ||= new Map()).set("001", {
   monsterFiles: {
-  "blade": "blade.jpeg",
-  "knifer": "knifer.png",
-  "giant": "giant.jpeg"
-},
+    "blade": "blade.jpeg",
+    "knifer": "knifer.png",
+    "giant": "giant.jpeg"
+  },
 
-  // Ink Ruins keeps its existing JSON/default room dispatch.
   generators: {},
 
   sprites(p) {
     return {
       blade: loadGroundEnemySprite([p.monsters.blade], 0.785),
       knifer: loadGroundEnemySprite([p.monsters.knifer], 1.0),
-
-      // Book-local sheet, not the optional single treasure pickup icon.
       treasureSheet: loadTreasureSheetSprite(
         UBAssetIO.variants(p.asset, "treasure", [".jpeg", ".jpg", ".png"])
       )
     };
   }
 });
+
+if (globalThis.UBBooks?.registerCartridge) {
+  globalThis.UBBooks.registerCartridge("001", {
+    mode: "CLASSIC_ACTION",
+    initStage: () => initStage001(),
+    generators: {
+      generateStart: () => buildStartingScreen(),
+      generateFloor: (seed, floor) => generateProceduralScreen(seed, floor),
+      generateBoss: (floor) => generateBossScreen(floor),
+      generateVault: () => generateTreasureScreen(game.transitions)
+    }
+  });
+}
