@@ -1,4 +1,4 @@
-// Stages/003/procgen003.js // Created: 2026-12-06
+// Stages/003/procgen003.js // Updated: 2026-12-06
 "use strict";
 
 // ============================================================================
@@ -21,7 +21,7 @@ const BOOK003_CFG = {
   minGapW: 88,
   maxGapW: 116,
 
-  // Pickups (No enemies spawned yet during landscape testing)
+  // Pickups (Regular floors have no monsters yet during landscape testing)
   coinsPerFloor: [4, 7],
   chickenEveryNFloors: 10,
 
@@ -51,7 +51,6 @@ function randInt003(rng, min, max) {
 function carveShelfSegments003(rng, tierIdx, shelfY, prevGapCenterX, isStartRoom) {
   const innerLeft = BOOK003_CFG.wallW;
   const innerRight = BOOK003_CFG.worldW - BOOK003_CFG.wallW;
-  const innerW = innerRight - innerLeft;
 
   const patterns = tierIdx === 0
     ? ["FAR_RIGHT", "CENTER_RIGHT", "SPLIT_DOUBLE"]
@@ -225,7 +224,6 @@ function buildSandMaze003(rng, opts = {}) {
   for (const tier of tiers) {
     for (const seg of tier.segments) {
       if (tier.isNarrow && seg.w >= 110) {
-        // Wooden mine-style support posts propping up low tunnel ceilings
         canyonProps.push({
           kind: "timber_post",
           x: Math.round(seg.x + 18),
@@ -274,7 +272,7 @@ function buildSandMaze003(rng, opts = {}) {
 }
 
 // ============================================================================
-// PASS 2: VERIFIED SOLID-GROUND PICKUP PLACEMENT (Zero Monsters Yet)
+// PASS 2: VERIFIED SOLID-GROUND PICKUP & START-ALIEN PLACEMENT
 // ============================================================================
 function getWalkableShelfSpots003(scr, halfItemW = 18) {
   const exitCx = scr.exit ? scr.exit.x + scr.exit.w * 0.5 : -999;
@@ -299,7 +297,7 @@ function getWalkableShelfSpots003(scr, halfItemW = 18) {
 
 function populateLandscapePickups003(scr, rng, stageIndex = 0) {
   scr.pickups = [];
-  scr.enemies = []; // Monsters intentionally omitted while testing landscape traversal
+  scr.enemies = []; // Regular floors stay monster-free during landscape testing
 
   const spots = getWalkableShelfSpots003(scr, 18);
   const pool = [...spots];
@@ -341,6 +339,35 @@ function generateStart003(runSeed) {
   const scr = buildSandMaze003(rng, { isStartRoom: true });
   scr.roomType = "START";
   populateLandscapePickups003(scr, rng, 0);
+
+  // Spawn the usual Start-Room Hat Alien on the top shelf away from player spawn
+  const topTier = scr.tiers && scr.tiers[0];
+  const topSeg = topTier && topTier.segments.find(s => s.w >= 260) || topTier?.segments[0];
+  if (topSeg) {
+    const alienX = Math.max(topSeg.x + 260, Math.min(topSeg.x + topSeg.w - 84, 560));
+    scr.enemies.push({
+      kind: "alien",
+      x: Math.round(alienX),
+      y: topSeg.y - 54,
+      w: 36,
+      h: 54,
+      vx: 0,
+      vy: 0,
+      hp: 6,
+      maxHp: 6,
+      facing: -1,
+      alive: true,
+      hurtTimer: 0,
+      stunTimer: 0,
+      shootTimer: 2.0,
+      cannonWindingUp: false,
+      windupTimer: 0,
+      hasHat: true,
+      patrolMinX: topSeg.x + 12,
+      patrolMaxX: topSeg.x + topSeg.w - 48
+    });
+  }
+
   return scr;
 }
 
