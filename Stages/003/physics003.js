@@ -27,9 +27,15 @@ const SAND_DUST_SYSTEM = {
       m.phase += dt * 1.6;
       m.x += (m.vx + Math.sin(m.phase) * 9) * dt;
       m.y += m.vy * dt;
-      if (m.y > worldH) { m.y = 0; m.x = Math.random() * worldW; }
-      if (m.x < 0) m.x += worldW;
-      else if (m.x > worldW) m.x -= worldW;
+      if (m.y > worldH) {
+        m.y = 0;
+        m.x = Math.random() * worldW;
+      }
+      if (m.x < 0) {
+        m.x += worldW;
+      } else if (m.x > worldW) {
+        m.x -= worldW;
+      }
     }
   }
 };
@@ -52,13 +58,15 @@ function clearPoisonOnFloorTransition003(scr) {
   if (typeof hero === "undefined" || !hero || !hero.poisoned) return;
   hero.poisoned = false;
   hero.poisonTickTimer = 0;
-  if (scr) scr.poisonHealedBannerTimer = 2.4;
+  if (scr) {
+    scr.poisonHealedBannerTimer = 2.4;
+  }
 }
 
 function stepWeather003(scr) {
   const dt = 1 / 60;
-  const worldW = scr?.worldW || BOOK003_CFG.worldW;
-  const worldH = scr?.worldH || BOOK003_CFG.worldH;
+  const worldW = (scr && scr.worldW) || BOOK003_CFG.worldW;
+  const worldH = (scr && scr.worldH) || BOOK003_CFG.worldH;
   if (typeof game !== "undefined" && game) {
     game.worldW = worldW;
     game.worldH = worldH;
