@@ -1,4 +1,4 @@
-// Stages/003/procgen003.js // Updated: 2026-12-06 (Exposed Landing Decks Beneath Every Drop)
+// Stages/003/procgen003.js // Updated: 2026-12-06 (Guaranteed Top-Down Reachability for All Lower Platforms)
 "use strict";
 
 // ============================================================================
@@ -18,8 +18,9 @@ const BOOK003_CFG = {
   topShelfY: 148,
   narrowClearance: 82,     // Low ceiling height (hunter is 54px -> blocks high jumps)
   narrowTunnelsPerFloor: 2,
-  minGapW: 82,
-  maxGapW: 104,
+  minGapW: 72,
+  maxGapW: 96,
+  maxJumpableGapW: 76,     // Max horizontal gap width when crossing between sibling platforms
   landingCatchMargin: 28,  // Solid exposed bridge margin on both sides beneath every upper drop
 
   // Pickups (Regular floors stay monster-free during landscape testing)
@@ -68,9 +69,18 @@ function findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, 
   }
 
   const minSideShelf = 52;
-  const candidates = [];
+  const maxStart = innerRight - gapW;
+  const rawStarts = [];
 
-  for (let gx = innerLeft; gx <= innerRight - gapW; gx += 4) {
+  for (let gx = innerLeft; gx <= maxStart; gx += 2) {
+    rawStarts.push(gx);
+  }
+  if (rawStarts.length === 0 || rawStarts[rawStarts.length - 1] !== maxStart) {
+    if (maxStart >= innerLeft) rawStarts.push(maxStart);
+  }
+
+  const candidates = [];
+  for (const gx of rawStarts) {
     const leftShelfW = gx - innerLeft;
     const rightShelfW = innerRight - (gx + gapW);
 
@@ -93,45 +103,188 @@ function findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, 
 }
 
 /**
- * Carves 1 or 2 drop gaps out of a horizontal shelf `[innerLeft, innerRight]` while
- * ensuring every upper drop lands onto an exposed solid platform section beneath it.
+ * Verifies via top-down BFS that every single solid platform segment across all tiers
+ * (`0 .. dropCount`) is accessible from `spawn` either by dropping through a gap in the
+ * tier above or by jumping across a jumpable gap (`<= maxJumpableGapW`) in an open-headroom tier.
  */
-function carveShelfSegments003(rng, tierIdx, shelfY, upperGaps, isStartRoom) {
+function verifyMazeReachability003(tiers, spawnX) {
+  if (!Array.isArray(tiers) || tiers.length === 0) return false;
+
+  const reachable = tiers.map(t => t.segments.map(() => false));
+
+  // Seed tier 0 with the segment where the hunter spawns
+  const t0 = tiers[0];
+  let foundSpawnSeg = false;
+  for (let i = 0; i < t0.segments.length; i++) {
+    const seg = t0.segments[i];
+    if (spawnX >= seg.x - 4 && spawnX <= seg.x + seg.w + 4) {
+      reachable[0][i] = true;
+      foundSpawnSeg = true;
+    }
+  }
+  if (!foundSpawnSeg && t0.segments.length > 0) {
+    reachable[0][0] = true;
+  }
+
+  for (let t = 0; t < tiers.length; t++) {
+    const tier = tiers[t];
+    const segs = tier.segments;
+    const canJumpAcross = tier.headroom >= 140;
+
+    // 1. Propagate horizontally across adjacent segments separated by a jumpable gap
+    if (canJumpAcross && segs.length > 1) {
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (let i = 0; i < segs.length - 1; i++) {
+          const gapBetween = segs[i + 1].x - (segs[i].x + segs[i].w);
+          if (gapBetween <= BOOK003_CFG.maxJumpableGapW) {
+            if (reachable[t][i] && !reachable[t][i + 1]) {
+              reachable[t][i + 1] = true;
+              changed = true;
+            } else if (reachable[t][i + 1] && !reachable[t][i]) {
+              reachable[t][i] = true;
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+
+    // Check every segment on tier `t` is reachable
+    for (let i = 0; i < segs.length; i++) {
+      if (!reachable[t][i]) return false;
+    }
+
+    // 2. Propagate downward through every gap bordered by a reachable segment on tier `t`
+    if (t + 1 < tiers.length) {
+      const nextSegs = tiers[t + 1].segments;
+      for (const g of (tier.gaps || [])) {
+        const gapBorderReachable = segs.some((seg, idx) =>
+          reachable[t][idx] && (
+            Math.abs((seg.x + seg.w) - g.x) <= 6 ||
+            Math.abs(seg.x - (g.x + g.w)) <= 6
+          )
+        );
+        if (!gapBorderReachable) continue;
+
+        const dropCenter = g.x + g.w * 0.5;
+        for (let j = 0; j < nextSegs.length; j++) {
+          const nseg = nextSegs[j];
+          const overlap = Math.min(g.x + g.w, nseg.x + nseg.w) - Math.max(g.x, nseg.x);
+          if (overlap >= 24 || (dropCenter >= nseg.x && dropCenter <= nseg.x + nseg.w)) {
+            reachable[t + 1][j] = true;
+          }
+        }
+      }
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Carves 1 or 2 drop gaps out of a horizontal shelf `[innerLeft, innerRight]` while
+ * guaranteeing that every resulting segment is accessible from the tier above.
+ */
+function carveShelfSegments003(rng, tierIdx, shelfY, headroom, upperGaps, isStartRoom, forceSimpleWallDrop = false) {
   const innerLeft = BOOK003_CFG.wallW;
   const innerRight = BOOK003_CFG.worldW - BOOK003_CFG.wallW;
   const shaftMidX = (innerLeft + innerRight) * 0.5;
+  const isNarrow = headroom < 140;
+  const sortedUpper = [...(upperGaps || [])].sort((a, b) => a.x - b.x);
 
-  const patterns = tierIdx === 0
-    ? ["FAR_RIGHT", "CENTER_RIGHT", "SPLIT_DOUBLE"]
-    : ["FAR_LEFT", "FAR_RIGHT", "SPLIT_DOUBLE", "CENTER_SHIFT"];
+  const buildResultFromGaps = (rawGaps) => {
+    const gaps = [...rawGaps].sort((a, b) => a.x - b.x);
+    const segments = [];
+    let cursor = innerLeft;
+    for (const g of gaps) {
+      if (g.x - cursor >= 44) {
+        segments.push({
+          x: cursor,
+          y: shelfY,
+          w: g.x - cursor,
+          h: BOOK003_CFG.shelfH,
+          tier: tierIdx
+        });
+      }
+      cursor = Math.max(cursor, g.x + g.w);
+    }
+    if (innerRight - cursor >= 44) {
+      segments.push({
+        x: cursor,
+        y: shelfY,
+        w: innerRight - cursor,
+        h: BOOK003_CFG.shelfH,
+        tier: tierIdx
+      });
+    }
+    const primaryGap = gaps[Math.floor(rng() * gaps.length)];
+    return {
+      segments,
+      gaps,
+      primaryGapCenterX: primaryGap.x + primaryGap.w * 0.5
+    };
+  };
 
-  let chosenPattern = patterns[Math.floor(rng() * patterns.length)];
-  if (isStartRoom && tierIdx === 0) chosenPattern = "FAR_RIGHT";
+  // Fallback mode: strictly wall-flush single platform (100% reachable from any upper drop)
+  if (forceSimpleWallDrop) {
+    const gapW = BOOK003_CFG.minGapW;
+    const upperAvgX = sortedUpper.length > 0
+      ? sortedUpper.reduce((acc, g) => acc + g.x + g.w * 0.5, 0) / sortedUpper.length
+      : innerLeft + 90;
+    const gx = (tierIdx === 0 || upperAvgX < shaftMidX)
+      ? (innerRight - gapW)
+      : innerLeft;
+    return buildResultFromGaps([{ x: gx, w: gapW }]);
+  }
 
-  let gapW = randInt003(rng, BOOK003_CFG.minGapW, BOOK003_CFG.maxGapW);
+  let patterns;
+  if (tierIdx === 0) {
+    patterns = isStartRoom
+      ? ["FAR_RIGHT"]
+      : ["FAR_RIGHT", "CENTER_RIGHT", "SPLIT_DOUBLE"];
+  } else if (isNarrow) {
+    // Low-ceiling tunnels cannot rely on horizontal jumps across wide gaps:
+    // either split cleanly between 2 upper drops, or use a single wall-flush drop.
+    patterns = sortedUpper.length >= 2
+      ? ["BETWEEN_TWO_DROPS", "FAR_LEFT", "FAR_RIGHT"]
+      : ["FAR_LEFT", "FAR_RIGHT"];
+  } else {
+    patterns = ["FAR_LEFT", "FAR_RIGHT", "SPLIT_DOUBLE", "CENTER_SHIFT"];
+  }
+
+  const chosenPattern = patterns[Math.floor(rng() * patterns.length)];
+  const needsJumpableGap = chosenPattern === "CENTER_RIGHT" ||
+    chosenPattern === "CENTER_SHIFT" ||
+    chosenPattern === "SPLIT_DOUBLE";
+
+  let gapW = needsJumpableGap
+    ? randInt003(rng, BOOK003_CFG.minGapW, BOOK003_CFG.maxJumpableGapW)
+    : randInt003(rng, BOOK003_CFG.minGapW, BOOK003_CFG.maxGapW);
+
   let candidates = findValidGapStarts003(
     innerLeft,
     innerRight,
     gapW,
-    upperGaps,
+    sortedUpper,
     tierIdx,
     BOOK003_CFG.landingCatchMargin
   );
 
-  // Relax gap width or catch margin slightly only if two upper gaps tightly constrain the span
   if (candidates.length === 0) {
     gapW = BOOK003_CFG.minGapW;
-    candidates = findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, 20);
+    candidates = findValidGapStarts003(innerLeft, innerRight, gapW, sortedUpper, tierIdx, 20);
   }
   if (candidates.length === 0) {
-    candidates = findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, 12);
+    candidates = findValidGapStarts003(innerLeft, innerRight, gapW, sortedUpper, tierIdx, 12);
   }
 
   const pickClosestTo = (targetX, pool) => {
     let best = pool[0];
     let bestDist = Math.abs(best - targetX);
     for (const x of pool) {
-      const d = Math.abs(x - targetX) + rng() * 18;
+      const d = Math.abs(x - targetX) + rng() * 14;
       if (d < bestDist) {
         bestDist = d;
         best = x;
@@ -143,38 +296,60 @@ function carveShelfSegments003(rng, tierIdx, shelfY, upperGaps, isStartRoom) {
   let gaps = [];
   if (candidates.length > 0) {
     if (chosenPattern === "FAR_LEFT") {
-      gaps.push({ x: pickClosestTo(innerLeft, candidates), w: gapW });
+      // Prefer exact wall-flush so no unreachable left ledge is created
+      const gx = candidates.includes(innerLeft)
+        ? innerLeft
+        : pickClosestTo(innerLeft, candidates);
+      gaps.push({ x: gx, w: gapW });
     } else if (chosenPattern === "FAR_RIGHT") {
-      gaps.push({ x: pickClosestTo(innerRight - gapW, candidates), w: gapW });
+      const flushRight = innerRight - gapW;
+      const gx = candidates.includes(flushRight)
+        ? flushRight
+        : pickClosestTo(flushRight, candidates);
+      gaps.push({ x: gx, w: gapW });
+    } else if (chosenPattern === "BETWEEN_TWO_DROPS" && sortedUpper.length >= 2) {
+      // Place 1 gap strictly between the 2 upper drops so left & right shelves each catch a drop
+      const leftDropEnd = sortedUpper[0].x + sortedUpper[0].w + 24;
+      const rightDropStart = sortedUpper[sortedUpper.length - 1].x - gapW - 24;
+      const betweenPool = candidates.filter(x => x >= leftDropEnd && x <= rightDropStart);
+      if (betweenPool.length > 0) {
+        const midTarget = (leftDropEnd + rightDropStart) * 0.5;
+        gaps.push({ x: pickClosestTo(midTarget, betweenPool), w: gapW });
+      } else {
+        const upperAvgX = sortedUpper.reduce((acc, g) => acc + g.x + g.w * 0.5, 0) / sortedUpper.length;
+        const wallTarget = upperAvgX < shaftMidX ? (innerRight - gapW) : innerLeft;
+        gaps.push({ x: pickClosestTo(wallTarget, candidates), w: gapW });
+      }
     } else if (chosenPattern === "SPLIT_DOUBLE") {
-      const subGapW = randInt003(rng, 82, 92);
+      const wUsed = randInt003(rng, BOOK003_CFG.minGapW, BOOK003_CFG.maxJumpableGapW);
       const splitCandidates = findValidGapStarts003(
         innerLeft,
         innerRight,
-        subGapW,
-        upperGaps,
+        wUsed,
+        sortedUpper,
         tierIdx,
         BOOK003_CFG.landingCatchMargin
       );
       const pool = splitCandidates.length > 0 ? splitCandidates : candidates;
-      const wUsed = splitCandidates.length > 0 ? subGapW : gapW;
+      const finalW = splitCandidates.length > 0 ? wUsed : gapW;
 
       const leftTarget = tierIdx === 0
         ? randInt003(rng, innerLeft + 180, innerLeft + 235)
-        : randInt003(rng, innerLeft + 48, innerLeft + 165);
-      const rightTarget = randInt003(rng, innerRight - wUsed - 165, innerRight - wUsed - 48);
+        : randInt003(rng, innerLeft + 52, innerLeft + 165);
+      const rightTarget = randInt003(rng, innerRight - finalW - 165, innerRight - finalW - 52);
 
       const gx1 = pickClosestTo(leftTarget, pool);
-      const secondPool = pool.filter(x => Math.abs(x - gx1) >= wUsed + 68);
+      const secondPool = pool.filter(x => Math.abs(x - gx1) >= finalW + 68);
       if (secondPool.length > 0) {
         const gx2 = pickClosestTo(rightTarget, secondPool);
-        gaps.push({ x: gx1, w: wUsed }, { x: gx2, w: wUsed });
+        gaps.push({ x: gx1, w: finalW }, { x: gx2, w: finalW });
       } else {
-        gaps.push({ x: gx1, w: wUsed });
+        gaps.push({ x: gx1, w: finalW });
       }
     } else {
-      const upperAvgX = (upperGaps && upperGaps.length > 0)
-        ? upperGaps.reduce((acc, g) => acc + g.x + g.w * 0.5, 0) / upperGaps.length
+      // CENTER_RIGHT / CENTER_SHIFT (open headroom only, jumpable gap width)
+      const upperAvgX = sortedUpper.length > 0
+        ? sortedUpper.reduce((acc, g) => acc + g.x + g.w * 0.5, 0) / sortedUpper.length
         : innerLeft + 90;
       const minX = tierIdx === 0 ? innerLeft + 185 : innerLeft + 95;
       const maxX = innerRight - gapW - 95;
@@ -183,43 +358,12 @@ function carveShelfSegments003(rng, tierIdx, shelfY, upperGaps, isStartRoom) {
       gaps.push({ x: pickClosestTo(clampedTarget, candidates), w: gapW });
     }
   } else {
-    const upperAvgX = (upperGaps && upperGaps.length > 0) ? upperGaps[0].x : innerLeft;
+    const upperAvgX = sortedUpper.length > 0 ? sortedUpper[0].x : innerLeft;
     const fallbackX = upperAvgX < shaftMidX ? (innerRight - BOOK003_CFG.minGapW) : innerLeft;
     gaps.push({ x: fallbackX, w: BOOK003_CFG.minGapW });
   }
 
-  gaps.sort((a, b) => a.x - b.x);
-
-  const segments = [];
-  let cursor = innerLeft;
-  for (const g of gaps) {
-    if (g.x - cursor >= 44) {
-      segments.push({
-        x: cursor,
-        y: shelfY,
-        w: g.x - cursor,
-        h: BOOK003_CFG.shelfH,
-        tier: tierIdx
-      });
-    }
-    cursor = Math.max(cursor, g.x + g.w);
-  }
-  if (innerRight - cursor >= 44) {
-    segments.push({
-      x: cursor,
-      y: shelfY,
-      w: innerRight - cursor,
-      h: BOOK003_CFG.shelfH,
-      tier: tierIdx
-    });
-  }
-
-  const primaryGap = gaps[Math.floor(rng() * gaps.length)];
-  return {
-    segments,
-    gaps,
-    primaryGapCenterX: primaryGap.x + primaryGap.w * 0.5
-  };
+  return buildResultFromGaps(gaps);
 }
 
 // ============================================================================
@@ -232,112 +376,126 @@ function buildSandMaze003(rng, opts = {}) {
   const innerRight = W - BOOK003_CFG.wallW;
   const bottomFloorY = H - BOOK003_CFG.floorH;
   const dropCount = BOOK003_CFG.dropCount;
+  const spawnPos = { x: innerLeft + 36, y: BOOK003_CFG.topShelfY - 54 };
 
-  const solids = [
-    { x: 0, y: 0, w: W, h: BOOK003_CFG.ceilingH, isBoundary: true },
-    { x: 0, y: 0, w: BOOK003_CFG.wallW, h: H, isBoundary: true },
-    { x: W - BOOK003_CFG.wallW, y: 0, w: BOOK003_CFG.wallW, h: H, isBoundary: true },
-    { x: 0, y: bottomFloorY, w: W, h: BOOK003_CFG.floorH, tier: dropCount, isBottomFloor: true }
-  ];
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const forceSimpleWallDrop = attempt >= 6;
+    const solids = [
+      { x: 0, y: 0, w: W, h: BOOK003_CFG.ceilingH, isBoundary: true },
+      { x: 0, y: 0, w: BOOK003_CFG.wallW, h: H, isBoundary: true },
+      { x: W - BOOK003_CFG.wallW, y: 0, w: BOOK003_CFG.wallW, h: H, isBoundary: true },
+      { x: 0, y: bottomFloorY, w: W, h: BOOK003_CFG.floorH, tier: dropCount, isBottomFloor: true }
+    ];
 
-  // Choose which of the 5 vertical spaces are narrow low-ceiling tunnels vs. big cavern drops
-  const spaceIndices = [0, 1, 2, 3, 4];
-  for (let i = spaceIndices.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [spaceIndices[i], spaceIndices[j]] = [spaceIndices[j], spaceIndices[i]];
-  }
-  const narrowSet = new Set(spaceIndices.slice(0, BOOK003_CFG.narrowTunnelsPerFloor));
-
-  const totalVerticalSpan = bottomFloorY - BOOK003_CFG.topShelfY;
-  const narrowStep = BOOK003_CFG.narrowClearance + BOOK003_CFG.shelfH;
-  const openCount = dropCount - narrowSet.size;
-  const remainingSpan = totalVerticalSpan - narrowSet.size * narrowStep;
-  const baseOpenStep = Math.floor(remainingSpan / Math.max(1, openCount));
-
-  const shelfYs = [BOOK003_CFG.topShelfY];
-  const spaceClearances = [];
-  let currentY = BOOK003_CFG.topShelfY;
-
-  for (let s = 0; s < dropCount - 1; s++) {
-    let step;
-    if (narrowSet.has(s)) {
-      step = narrowStep;
-    } else {
-      const jitter = randInt003(rng, -16, 16);
-      step = Math.max(175, baseOpenStep + jitter);
+    // Choose which of the 5 vertical spaces are narrow low-ceiling tunnels vs. big cavern drops
+    const spaceIndices = [0, 1, 2, 3, 4];
+    for (let i = spaceIndices.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [spaceIndices[i], spaceIndices[j]] = [spaceIndices[j], spaceIndices[i]];
     }
-    spaceClearances.push(step - BOOK003_CFG.shelfH);
-    currentY += step;
-    shelfYs.push(currentY);
-  }
-  spaceClearances.push(bottomFloorY - (currentY + BOOK003_CFG.shelfH));
+    const narrowSet = new Set(spaceIndices.slice(0, BOOK003_CFG.narrowTunnelsPerFloor));
 
-  const tiers = [];
-  let prevGaps = [];
-  let prevGapCenterX = innerLeft + 90;
+    const totalVerticalSpan = bottomFloorY - BOOK003_CFG.topShelfY;
+    const narrowStep = BOOK003_CFG.narrowClearance + BOOK003_CFG.shelfH;
+    const openCount = dropCount - narrowSet.size;
+    const remainingSpan = totalVerticalSpan - narrowSet.size * narrowStep;
+    const baseOpenStep = Math.floor(remainingSpan / Math.max(1, openCount));
 
-  for (let t = 0; t < dropCount; t++) {
-    const shelfY = shelfYs[t];
-    const headroom = t === 0
-      ? (shelfY - BOOK003_CFG.ceilingH)
-      : spaceClearances[t - 1];
-    const isNarrow = headroom <= 95;
+    const shelfYs = [BOOK003_CFG.topShelfY];
+    const spaceClearances = [];
+    let currentY = BOOK003_CFG.topShelfY;
 
-    const carved = carveShelfSegments003(rng, t, shelfY, prevGaps, Boolean(opts.isStartRoom));
-    prevGaps = carved.gaps;
-    prevGapCenterX = carved.primaryGapCenterX;
-
-    for (const seg of carved.segments) {
-      seg.headroom = headroom;
-      seg.isNarrow = isNarrow;
-      solids.push(seg);
+    for (let s = 0; s < dropCount - 1; s++) {
+      let step;
+      if (narrowSet.has(s)) {
+        step = narrowStep;
+      } else {
+        const jitter = randInt003(rng, -16, 16);
+        step = Math.max(175, baseOpenStep + jitter);
+      }
+      spaceClearances.push(step - BOOK003_CFG.shelfH);
+      currentY += step;
+      shelfYs.push(currentY);
     }
+    spaceClearances.push(bottomFloorY - (currentY + BOOK003_CFG.shelfH));
+
+    const tiers = [];
+    let prevGaps = [];
+    let prevGapCenterX = innerLeft + 90;
+
+    for (let t = 0; t < dropCount; t++) {
+      const shelfY = shelfYs[t];
+      const headroom = t === 0
+        ? (shelfY - BOOK003_CFG.ceilingH)
+        : spaceClearances[t - 1];
+      const isNarrow = headroom <= 95;
+
+      const carved = carveShelfSegments003(
+        rng,
+        t,
+        shelfY,
+        headroom,
+        prevGaps,
+        Boolean(opts.isStartRoom),
+        forceSimpleWallDrop
+      );
+      prevGaps = carved.gaps;
+      prevGapCenterX = carved.primaryGapCenterX;
+
+      for (const seg of carved.segments) {
+        seg.headroom = headroom;
+        seg.isNarrow = isNarrow;
+        solids.push(seg);
+      }
+
+      tiers.push({
+        tier: t,
+        y: shelfY,
+        headroom,
+        isNarrow,
+        segments: carved.segments,
+        gaps: carved.gaps
+      });
+    }
+
+    const bottomHeadroom = spaceClearances[dropCount - 1];
+    const exitOnRight = prevGapCenterX < (innerLeft + innerRight) * 0.5;
+    const exitX = exitOnRight ? (innerRight - 60) : (innerLeft + 16);
+    const exitDir = exitOnRight ? "right" : "left";
 
     tiers.push({
-      tier: t,
-      y: shelfY,
-      headroom,
-      isNarrow,
-      segments: carved.segments,
-      gaps: carved.gaps
+      tier: dropCount,
+      y: bottomFloorY,
+      headroom: bottomHeadroom,
+      isNarrow: bottomHeadroom <= 95,
+      segments: [{ x: innerLeft, y: bottomFloorY, w: innerRight - innerLeft, h: BOOK003_CFG.floorH }],
+      gaps: []
     });
-  }
 
-  const bottomHeadroom = spaceClearances[dropCount - 1];
-  const exitOnRight = prevGapCenterX < (innerLeft + innerRight) * 0.5;
-  const exitX = exitOnRight ? (innerRight - 60) : (innerLeft + 16);
-  const exitDir = exitOnRight ? "right" : "left";
-
-  tiers.push({
-    tier: dropCount,
-    y: bottomFloorY,
-    headroom: bottomHeadroom,
-    isNarrow: bottomHeadroom <= 95,
-    segments: [{ x: innerLeft, y: bottomFloorY, w: innerRight - innerLeft, h: BOOK003_CFG.floorH }],
-    gaps: []
-  });
-
-  return {
-    stageId: BOOK003_CFG.stageId,
-    bgTemplate: `bg00${randInt003(rng, 1, 4)}`,
-    worldW: W,
-    worldH: H,
-    solids,
-    oneWay: [],
-    ladders: [],
-    tiers,
-    canyonProps: [],
-    spawn: { x: innerLeft + 36, y: BOOK003_CFG.topShelfY - 54 },
-    exit: {
-      x: exitX,
-      y: bottomFloorY - 64,
-      w: 44,
-      h: 64,
-      dir: exitDir,
-      side: exitDir,
-      lockedUntilBossDead: false
+    if (verifyMazeReachability003(tiers, spawnPos.x) || attempt === 7) {
+      return {
+        stageId: BOOK003_CFG.stageId,
+        bgTemplate: `bg00${randInt003(rng, 1, 4)}`,
+        worldW: W,
+        worldH: H,
+        solids,
+        oneWay: [],
+        ladders: [],
+        tiers,
+        canyonProps: [],
+        spawn: spawnPos,
+        exit: {
+          x: exitX,
+          y: bottomFloorY - 64,
+          w: 44,
+          h: 64,
+          dir: exitDir,
+          side: exitDir,
+          lockedUntilBossDead: false
+        }
+      };
     }
-  };
+  }
 }
 
 // ============================================================================
