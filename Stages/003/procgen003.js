@@ -1,4 +1,4 @@
-// Stages/003/procgen003.js // Updated: 2026-12-06
+// Stages/003/procgen003.js // Updated: 2026-12-06 (Narrowed 630px Subterranean Shaft)
 "use strict";
 
 // ============================================================================
@@ -8,7 +8,7 @@ const BOOK003_CFG = {
   stageId: "003",
   worldW: 984,
   worldH: 1120,
-  wallW: 24,
+  wallW: 177,              // Leaves a 630px-wide shaft (exact 9:16 match for 1120px height)
   ceilingH: 28,
   floorH: 34,
   shelfH: 22,
@@ -18,10 +18,10 @@ const BOOK003_CFG = {
   topShelfY: 148,
   narrowClearance: 82,     // Low ceiling height (hunter is 54px -> blocks high jumps)
   narrowTunnelsPerFloor: 2,
-  minGapW: 88,
-  maxGapW: 116,
+  minGapW: 82,
+  maxGapW: 104,
 
-  // Pickups (Regular floors have no monsters yet during landscape testing)
+  // Pickups (Regular floors stay monster-free during landscape testing)
   coinsPerFloor: [4, 7],
   chickenEveryNFloors: 10,
 
@@ -51,6 +51,7 @@ function randInt003(rng, min, max) {
 function carveShelfSegments003(rng, tierIdx, shelfY, prevGapCenterX, isStartRoom) {
   const innerLeft = BOOK003_CFG.wallW;
   const innerRight = BOOK003_CFG.worldW - BOOK003_CFG.wallW;
+  const shaftMidX = (innerLeft + innerRight) * 0.5;
 
   const patterns = tierIdx === 0
     ? ["FAR_RIGHT", "CENTER_RIGHT", "SPLIT_DOUBLE"]
@@ -67,27 +68,27 @@ function carveShelfSegments003(rng, tierIdx, shelfY, prevGapCenterX, isStartRoom
   } else if (chosenPattern === "FAR_RIGHT") {
     gaps.push({ x: innerRight - gapW, w: gapW });
   } else if (chosenPattern === "SPLIT_DOUBLE") {
-    const subGapW = randInt003(rng, 84, 102);
+    const subGapW = randInt003(rng, 82, 92);
     const leftGapX = tierIdx === 0
-      ? randInt003(rng, 250, 340)
-      : randInt003(rng, innerLeft + 56, 330);
-    const rightGapX = randInt003(rng, 610, innerRight - subGapW - 56);
+      ? randInt003(rng, innerLeft + 180, innerLeft + 235)
+      : randInt003(rng, innerLeft + 48, innerLeft + 185);
+    const rightGapX = randInt003(rng, innerRight - subGapW - 185, innerRight - subGapW - 48);
     gaps.push({ x: leftGapX, w: subGapW }, { x: rightGapX, w: subGapW });
   } else {
-    const minX = tierIdx === 0 ? 270 : innerLeft + 120;
-    const maxX = innerRight - gapW - 120;
+    const minX = tierIdx === 0 ? innerLeft + 185 : innerLeft + 95;
+    const maxX = innerRight - gapW - 95;
     let gx = randInt003(rng, minX, maxX);
-    if (Math.abs((gx + gapW * 0.5) - prevGapCenterX) < 150) {
-      gx = prevGapCenterX < BOOK003_CFG.worldW * 0.5
-        ? Math.min(maxX, gx + 220)
-        : Math.max(minX, gx - 220);
+    if (Math.abs((gx + gapW * 0.5) - prevGapCenterX) < 130) {
+      gx = prevGapCenterX < shaftMidX
+        ? Math.min(maxX, gx + 175)
+        : Math.max(minX, gx - 175);
     }
     gaps.push({ x: gx, w: gapW });
   }
 
-  // Keep player spawn area (x: 24..215) solid on tier 0
+  // Keep player spawn runway solid on tier 0
   if (tierIdx === 0) {
-    gaps = gaps.filter(g => g.x >= 220);
+    gaps = gaps.filter(g => g.x >= innerLeft + 175);
     if (gaps.length === 0) {
       gaps.push({ x: innerRight - gapW, w: gapW });
     }
@@ -133,6 +134,8 @@ function carveShelfSegments003(rng, tierIdx, shelfY, prevGapCenterX, isStartRoom
 function buildSandMaze003(rng, opts = {}) {
   const W = BOOK003_CFG.worldW;
   const H = BOOK003_CFG.worldH;
+  const innerLeft = BOOK003_CFG.wallW;
+  const innerRight = W - BOOK003_CFG.wallW;
   const bottomFloorY = H - BOOK003_CFG.floorH;
   const dropCount = BOOK003_CFG.dropCount;
 
@@ -175,9 +178,8 @@ function buildSandMaze003(rng, opts = {}) {
   }
   spaceClearances.push(bottomFloorY - (currentY + BOOK003_CFG.shelfH));
 
-  // Build shelves and tag each shelf surface with its overhead ceiling clearance
   const tiers = [];
-  let prevGapCenterX = 120;
+  let prevGapCenterX = innerLeft + 90;
 
   for (let t = 0; t < dropCount; t++) {
     const shelfY = shelfYs[t];
@@ -205,35 +207,33 @@ function buildSandMaze003(rng, opts = {}) {
     });
   }
 
-  // Bottom floor (tier 5) metadata + exit placed away from the final drop gap
   const bottomHeadroom = spaceClearances[dropCount - 1];
-  const exitOnRight = prevGapCenterX < W * 0.5;
-  const exitX = exitOnRight ? (W - BOOK003_CFG.wallW - 64) : (BOOK003_CFG.wallW + 20);
+  const exitOnRight = prevGapCenterX < (innerLeft + innerRight) * 0.5;
+  const exitX = exitOnRight ? (innerRight - 60) : (innerLeft + 16);
 
   tiers.push({
     tier: dropCount,
     y: bottomFloorY,
     headroom: bottomHeadroom,
     isNarrow: bottomHeadroom <= 95,
-    segments: [{ x: BOOK003_CFG.wallW, y: bottomFloorY, w: W - BOOK003_CFG.wallW * 2, h: BOOK003_CFG.floorH }],
+    segments: [{ x: innerLeft, y: bottomFloorY, w: innerRight - innerLeft, h: BOOK003_CFG.floorH }],
     gaps: []
   });
 
-  // Subtle decorative human-made canyon props (visual only; non-blocking)
   const canyonProps = [];
   for (const tier of tiers) {
     for (const seg of tier.segments) {
       if (tier.isNarrow && seg.w >= 110) {
         canyonProps.push({
           kind: "timber_post",
-          x: Math.round(seg.x + 18),
+          x: Math.round(seg.x + 16),
           y: seg.y - tier.headroom,
           h: tier.headroom
         });
-        if (seg.w >= 260) {
+        if (seg.w >= 240) {
           canyonProps.push({
             kind: "timber_post",
-            x: Math.round(seg.x + seg.w - 30),
+            x: Math.round(seg.x + seg.w - 28),
             y: seg.y - tier.headroom,
             h: tier.headroom
           });
@@ -259,7 +259,7 @@ function buildSandMaze003(rng, opts = {}) {
     ladders: [],
     tiers,
     canyonProps,
-    spawn: { x: 64, y: BOOK003_CFG.topShelfY - 54 },
+    spawn: { x: innerLeft + 36, y: BOOK003_CFG.topShelfY - 54 },
     exit: {
       x: exitX,
       y: bottomFloorY - 64,
@@ -275,14 +275,15 @@ function buildSandMaze003(rng, opts = {}) {
 // PASS 2: VERIFIED SOLID-GROUND PICKUP & START-ALIEN PLACEMENT
 // ============================================================================
 function getWalkableShelfSpots003(scr, halfItemW = 18) {
+  const innerLeft = BOOK003_CFG.wallW;
   const exitCx = scr.exit ? scr.exit.x + scr.exit.w * 0.5 : -999;
   const spots = [];
 
   for (const tier of (scr.tiers || [])) {
     for (const seg of tier.segments) {
-      for (let cx = seg.x + halfItemW + 14; cx <= seg.x + seg.w - halfItemW - 14; cx += 48) {
-        if (tier.tier === 0 && cx < 175) continue;
-        if (tier.tier === BOOK003_CFG.dropCount && Math.abs(cx - exitCx) < 68) continue;
+      for (let cx = seg.x + halfItemW + 14; cx <= seg.x + seg.w - halfItemW - 14; cx += 46) {
+        if (tier.tier === 0 && cx < innerLeft + 145) continue;
+        if (tier.tier === BOOK003_CFG.dropCount && Math.abs(cx - exitCx) < 64) continue;
         spots.push({
           x: Math.round(cx),
           y: tier.y,
@@ -297,12 +298,11 @@ function getWalkableShelfSpots003(scr, halfItemW = 18) {
 
 function populateLandscapePickups003(scr, rng, stageIndex = 0) {
   scr.pickups = [];
-  scr.enemies = []; // Regular floors stay monster-free during landscape testing
+  scr.enemies = [];
 
   const spots = getWalkableShelfSpots003(scr, 18);
   const pool = [...spots];
 
-  // Scatter coins on verified solid shelf segments
   const coinCount = Math.min(pool.length, randInt003(rng, BOOK003_CFG.coinsPerFloor[0], BOOK003_CFG.coinsPerFloor[1]));
   for (let i = 0; i < coinCount && pool.length > 0; i++) {
     const idx = Math.floor(rng() * pool.length);
@@ -317,7 +317,6 @@ function populateLandscapePickups003(scr, rng, stageIndex = 0) {
     });
   }
 
-  // Spawn a roast chicken every 10 floors (Floor 10, 20, 30, ...)
   if (stageIndex > 0 && stageIndex % BOOK003_CFG.chickenEveryNFloors === 0 && pool.length > 0) {
     const sp = pool[Math.floor(rng() * pool.length)];
     scr.pickups.push({
@@ -340,11 +339,11 @@ function generateStart003(runSeed) {
   scr.roomType = "START";
   populateLandscapePickups003(scr, rng, 0);
 
-  // Spawn the usual Start-Room Hat Alien on the top shelf away from player spawn
+  const innerLeft = BOOK003_CFG.wallW;
   const topTier = scr.tiers && scr.tiers[0];
-  const topSeg = topTier && topTier.segments.find(s => s.w >= 260) || topTier?.segments[0];
+  const topSeg = (topTier && topTier.segments.find(s => s.w >= 240)) || topTier?.segments[0];
   if (topSeg) {
-    const alienX = Math.max(topSeg.x + 260, Math.min(topSeg.x + topSeg.w - 84, 560));
+    const alienX = Math.max(topSeg.x + 210, Math.min(topSeg.x + topSeg.w - 72, innerLeft + 330));
     scr.enemies.push({
       kind: "alien",
       x: Math.round(alienX),
@@ -380,7 +379,6 @@ function generateFloor003(runSeed, stageIndex = 1) {
 }
 
 function generateBoss003(transitions = 10) {
-  // Temporary boss chamber layout until Giant Sandworm boss is added
   const rng = createRng003(30303 + (transitions || 10));
   const scr = buildSandMaze003(rng, { isStartRoom: false });
   scr.roomType = "BOSS";
