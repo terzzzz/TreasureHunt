@@ -1,4 +1,4 @@
-// Stages/003/procgen003.js // Updated: 2026-12-06 (Guaranteed Top-Down Reachability for All Lower Platforms)
+// Stages/003/procgen003.js // Updated: 2026-12-06 (Book 003 Snake Spawns on Far Edge of Narrow Ceiling Platforms)
 "use strict";
 
 // ============================================================================
@@ -23,9 +23,10 @@ const BOOK003_CFG = {
   maxJumpableGapW: 76,     // Max horizontal gap width when crossing between sibling platforms
   landingCatchMargin: 28,  // Solid exposed bridge margin on both sides beneath every upper drop
 
-  // Pickups (Regular floors stay monster-free during landscape testing)
+  // Pickups & Enemies
   coinsPerFloor: [4, 7],
   chickenEveryNFloors: 10,
+  maxSnakesPerFloor: 2,
 
   // Fixed Treasure Vault
   vaultSeed: 33333,
@@ -55,12 +56,10 @@ function randInt003(rng, min, max) {
 function findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, catchMargin) {
   const protectedZones = [];
 
-  // Keep player spawn runway solid on tier 0
   if (tierIdx === 0) {
     protectedZones.push({ start: innerLeft, end: innerLeft + 175 });
   }
 
-  // Every upper gap requires an exposed solid landing deck directly beneath it
   for (const ug of (upperGaps || [])) {
     protectedZones.push({
       start: Math.max(innerLeft, ug.x - catchMargin),
@@ -103,16 +102,14 @@ function findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, 
 }
 
 /**
- * Verifies via top-down BFS that every single solid platform segment across all tiers
- * (`0 .. dropCount`) is accessible from `spawn` either by dropping through a gap in the
- * tier above or by jumping across a jumpable gap (`<= maxJumpableGapW`) in an open-headroom tier.
+ * Verifies via top-down BFS that every solid platform segment across all tiers
+ * (`0 .. dropCount`) is accessible from `spawn`.
  */
 function verifyMazeReachability003(tiers, spawnX) {
   if (!Array.isArray(tiers) || tiers.length === 0) return false;
 
   const reachable = tiers.map(t => t.segments.map(() => false));
 
-  // Seed tier 0 with the segment where the hunter spawns
   const t0 = tiers[0];
   let foundSpawnSeg = false;
   for (let i = 0; i < t0.segments.length; i++) {
@@ -131,7 +128,6 @@ function verifyMazeReachability003(tiers, spawnX) {
     const segs = tier.segments;
     const canJumpAcross = tier.headroom >= 140;
 
-    // 1. Propagate horizontally across adjacent segments separated by a jumpable gap
     if (canJumpAcross && segs.length > 1) {
       let changed = true;
       while (changed) {
@@ -151,12 +147,10 @@ function verifyMazeReachability003(tiers, spawnX) {
       }
     }
 
-    // Check every segment on tier `t` is reachable
     for (let i = 0; i < segs.length; i++) {
       if (!reachable[t][i]) return false;
     }
 
-    // 2. Propagate downward through every gap bordered by a reachable segment on tier `t`
     if (t + 1 < tiers.length) {
       const nextSegs = tiers[t + 1].segments;
       for (const g of (tier.gaps || [])) {
@@ -227,7 +221,6 @@ function carveShelfSegments003(rng, tierIdx, shelfY, headroom, upperGaps, isStar
     };
   };
 
-  // Fallback mode: strictly wall-flush single platform (100% reachable from any upper drop)
   if (forceSimpleWallDrop) {
     const gapW = BOOK003_CFG.minGapW;
     const upperAvgX = sortedUpper.length > 0
@@ -245,8 +238,6 @@ function carveShelfSegments003(rng, tierIdx, shelfY, headroom, upperGaps, isStar
       ? ["FAR_RIGHT"]
       : ["FAR_RIGHT", "CENTER_RIGHT", "SPLIT_DOUBLE"];
   } else if (isNarrow) {
-    // Low-ceiling tunnels cannot rely on horizontal jumps across wide gaps:
-    // either split cleanly between 2 upper drops, or use a single wall-flush drop.
     patterns = sortedUpper.length >= 2
       ? ["BETWEEN_TWO_DROPS", "FAR_LEFT", "FAR_RIGHT"]
       : ["FAR_LEFT", "FAR_RIGHT"];
@@ -296,7 +287,6 @@ function carveShelfSegments003(rng, tierIdx, shelfY, headroom, upperGaps, isStar
   let gaps = [];
   if (candidates.length > 0) {
     if (chosenPattern === "FAR_LEFT") {
-      // Prefer exact wall-flush so no unreachable left ledge is created
       const gx = candidates.includes(innerLeft)
         ? innerLeft
         : pickClosestTo(innerLeft, candidates);
@@ -308,7 +298,6 @@ function carveShelfSegments003(rng, tierIdx, shelfY, headroom, upperGaps, isStar
         : pickClosestTo(flushRight, candidates);
       gaps.push({ x: gx, w: gapW });
     } else if (chosenPattern === "BETWEEN_TWO_DROPS" && sortedUpper.length >= 2) {
-      // Place 1 gap strictly between the 2 upper drops so left & right shelves each catch a drop
       const leftDropEnd = sortedUpper[0].x + sortedUpper[0].w + 24;
       const rightDropStart = sortedUpper[sortedUpper.length - 1].x - gapW - 24;
       const betweenPool = candidates.filter(x => x >= leftDropEnd && x <= rightDropStart);
@@ -347,7 +336,6 @@ function carveShelfSegments003(rng, tierIdx, shelfY, headroom, upperGaps, isStar
         gaps.push({ x: gx1, w: finalW });
       }
     } else {
-      // CENTER_RIGHT / CENTER_SHIFT (open headroom only, jumpable gap width)
       const upperAvgX = sortedUpper.length > 0
         ? sortedUpper.reduce((acc, g) => acc + g.x + g.w * 0.5, 0) / sortedUpper.length
         : innerLeft + 90;
@@ -387,7 +375,6 @@ function buildSandMaze003(rng, opts = {}) {
       { x: 0, y: bottomFloorY, w: W, h: BOOK003_CFG.floorH, tier: dropCount, isBottomFloor: true }
     ];
 
-    // Choose which of the 5 vertical spaces are narrow low-ceiling tunnels vs. big cavern drops
     const spaceIndices = [0, 1, 2, 3, 4];
     for (let i = spaceIndices.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
@@ -499,7 +486,7 @@ function buildSandMaze003(rng, opts = {}) {
 }
 
 // ============================================================================
-// PASS 2: VERIFIED SOLID-GROUND PICKUP & START-ALIEN PLACEMENT
+// PASS 2: PICKUPS & NARROW-PLATFORM SNAKE PLACEMENT
 // ============================================================================
 function getWalkableShelfSpots003(scr, halfItemW = 18) {
   const innerLeft = BOOK003_CFG.wallW;
@@ -521,6 +508,127 @@ function getWalkableShelfSpots003(scr, halfItemW = 18) {
     }
   }
   return spots;
+}
+
+/**
+ * Spawns banded snakes ONLY at the far edge of narrow platforms (`isNarrow`)
+ * that have another platform directly overhead acting as a ceiling.
+ */
+function spawnSnakesOnNarrowEdges003(scr, rng) {
+  const snakeW = 76;
+  const snakeH = 22;
+  const exitCx = scr.exit ? scr.exit.x + scr.exit.w * 0.5 : -999;
+  const candidateSites = [];
+
+  for (let t = 1; t < (scr.tiers || []).length; t++) {
+    const tier = scr.tiers[t];
+    const aboveTier = scr.tiers[t - 1];
+    if (!tier || !tier.isNarrow || !aboveTier) continue;
+
+    const ceilingSegs = aboveTier.segments || [];
+    const upperGaps = aboveTier.gaps || [];
+
+    const hasCeilingAbove = (sx, sw) => {
+      const leftCheck = sx + 10;
+      const rightCheck = sx + sw - 10;
+      return ceilingSegs.some(cs => leftCheck >= cs.x && rightCheck <= cs.x + cs.w);
+    };
+
+    for (const seg of (tier.segments || [])) {
+      if (seg.w < 155) continue;
+
+      const leftEdgeX = Math.round(seg.x + 8);
+      const rightEdgeX = Math.round(seg.x + seg.w - snakeW - 8);
+      if (rightEdgeX <= leftEdgeX + 24) continue;
+
+      const leftHasCeiling = hasCeilingAbove(leftEdgeX, snakeW);
+      const rightHasCeiling = hasCeilingAbove(rightEdgeX, snakeW);
+      if (!leftHasCeiling && !rightHasCeiling) continue;
+
+      // Find where the player drops onto `seg` from `aboveTier` so we pick the FAR edge
+      const segMid = seg.x + seg.w * 0.5;
+      let landingX = segMid;
+      let bestOverlap = -1;
+      for (const g of upperGaps) {
+        const overlap = Math.min(g.x + g.w, seg.x + seg.w) - Math.max(g.x, seg.x);
+        if (overlap > bestOverlap) {
+          bestOverlap = overlap;
+          landingX = g.x + g.w * 0.5;
+        }
+      }
+
+      const preferRightEdge = landingX <= segMid;
+      let spawnX = null;
+      let facing = -1;
+
+      if (preferRightEdge && rightHasCeiling) {
+        spawnX = rightEdgeX;
+        facing = -1;
+      } else if (!preferRightEdge && leftHasCeiling) {
+        spawnX = leftEdgeX;
+        facing = 1;
+      } else if (rightHasCeiling) {
+        spawnX = rightEdgeX;
+        facing = -1;
+      } else if (leftHasCeiling) {
+        spawnX = leftEdgeX;
+        facing = 1;
+      }
+
+      if (spawnX === null) continue;
+      if (tier.tier === BOOK003_CFG.dropCount && Math.abs((spawnX + snakeW * 0.5) - exitCx) < 84) {
+        continue;
+      }
+
+      candidateSites.push({
+        x: spawnX,
+        y: tier.y - snakeH,
+        w: snakeW,
+        h: snakeH,
+        facing,
+        tier: tier.tier,
+        ceilingY: aboveTier.y + BOOK003_CFG.shelfH,
+        patrolMinX: seg.x + 6,
+        patrolMaxX: seg.x + seg.w - snakeW - 6
+      });
+    }
+  }
+
+  for (let i = candidateSites.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [candidateSites[i], candidateSites[j]] = [candidateSites[j], candidateSites[i]];
+  }
+
+  const chosen = candidateSites.slice(0, BOOK003_CFG.maxSnakesPerFloor);
+  for (const site of chosen) {
+    scr.enemies.push({
+      kind: "snake",
+      x: site.x,
+      y: site.y,
+      w: site.w,
+      h: site.h,
+      vx: 0,
+      vy: 0,
+      hp: 28,
+      maxHp: 28,
+      atk: 8,
+      contactDamage: 0, // Only the front mouth hitbox deals 8 bite damage + poison
+      scoreValue: 300,
+      facing: site.facing,
+      state: "COILED",
+      stateTimer: 0,
+      animTimer: 0,
+      biteCooldown: 0,
+      hurtTimer: 0,
+      stunTimer: 0,
+      alive: true,
+      tier: site.tier,
+      ceilingY: site.ceilingY,
+      patrolMinX: site.patrolMinX,
+      patrolMaxX: site.patrolMaxX,
+      mouthBox: null
+    });
+  }
 }
 
 function populateLandscapePickups003(scr, rng, stageIndex = 0) {
@@ -555,6 +663,8 @@ function populateLandscapePickups003(scr, rng, stageIndex = 0) {
       collected: false
     });
   }
+
+  spawnSnakesOnNarrowEdges003(scr, rng);
 }
 
 // ============================================================================
