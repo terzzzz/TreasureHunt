@@ -1,4 +1,4 @@
-// js/render.js // Updated: 2026-12-06 (Left/Right Exit Arrow Orientation & Tall-Room Camera)
+// js/render.js // Updated: 2026-12-06 (Stage Pickup Override Priority + Left/Right Exit Arrows)
 "use strict";
 
 window.STAGE_RENDERERS = window.STAGE_RENDERERS || {};
@@ -857,7 +857,7 @@ function drawOffscreenThreatIndicators(scr) {
 }
 
 /**
-- Draws the room exit marker, active pickups, and living enemies, delegating stage-exclusive
+- Draws the room exit marker, active pickups, and living enemies, delegating stage-custom
 - items and enemies to the active stage renderer first with per-entity fault isolation so a
 - stage asset/renderer error never aborts `drawHero()` or `drawHUD()`.
  */
@@ -879,6 +879,11 @@ function drawScreenEntities(scr) {
     const bob = Math.sin(game.elapsedTime * 5) * 3;
 
     try {
+      // Allow active stage renderer (e.g. render002.js / render003.js) to draw custom pickups first
+      if (renderer && typeof renderer.drawPickup === "function" && renderer.drawPickup(p, bob, isDarkDungeon)) {
+        continue;
+      }
+
       if (p.type === "crown" || p.type === "coin") {
         drawShinyCoinPickup(p, bob);
         continue;
@@ -886,11 +891,6 @@ function drawScreenEntities(scr) {
 
       if (p.type === "chicken") {
         drawChickenPickup(p, bob);
-        continue;
-      }
-
-      // Allow active stage renderer (e.g. render002.js) to draw stage-exclusive items first
-      if (renderer && typeof renderer.drawPickup === "function" && renderer.drawPickup(p, bob, isDarkDungeon)) {
         continue;
       }
 
@@ -1257,7 +1257,7 @@ function drawHero() {
   const climbBobX = hero.animState === "CLIMB" ? Math.sin(hero.animTimer) * 2.5 : 0;
   const jumpSquashY = hero.animState === "JUMP" ? -2.5 : 0;
 
-  const footOffsetY = 6; // Tune between 5 and 7 until the boot soles touch the floor
+  const footOffsetY = 6;
   const footX = hero.x + hero.w / 2 + climbBobX;
   const footY = hero.y + hero.h + footOffsetY + pantY + runBobY + jumpSquashY;
   const aimAngle = Number.isFinite(hero.aimAngle) ? hero.aimAngle : 0;
