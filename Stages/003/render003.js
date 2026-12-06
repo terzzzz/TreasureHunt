@@ -1,4 +1,4 @@
-// Stages/003/render003.js // Updated: 2026-12-06 (path002-Only Bridges & Direct bg001-004 Loader)
+// Stages/003/render003.js // Updated: 2026-12-06 (Removed Blue Exit Box; Uses Subtle Chevron)
 "use strict";
 
 const STAGE003_BASE_URL = (() => {
@@ -416,18 +416,6 @@ const stage003Renderer = {
       ctx.strokeStyle = "#120802";
       ctx.lineWidth = 2;
       ctx.strokeRect(s.x, s.y, s.w, s.h);
-      ctx.restore();
-    }
-
-    if (scr.exit && !scr.isFinal && scr.exit.label !== "VAULT") {
-      const ex = scr.exit;
-      const pulse = 0.35 + 0.20 * Math.sin((typeof game !== "undefined" ? game.elapsedTime : 0) * 4);
-      ctx.save();
-      ctx.fillStyle = `rgba(56, 189, 248, ${pulse * 0.45})`;
-      ctx.strokeStyle = `rgba(56, 189, 248, ${pulse + 0.35})`;
-      ctx.lineWidth = 2;
-      ctx.fillRect(ex.x + 4, ex.y + 8, ex.w - 8, ex.h - 8);
-      ctx.strokeRect(ex.x + 4, ex.y + 8, ex.w - 8, ex.h - 8);
       ctx.restore();
     }
   },
