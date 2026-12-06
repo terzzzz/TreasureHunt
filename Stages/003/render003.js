@@ -1,12 +1,74 @@
-// Stages/003/render003.js // Updated: 2026-12-06 (Aligned Wooden Plank Deck Height & Seamless Tiling)
+// Stages/003/render003.js // Updated: 2026-12-06 (path002-Only Bridges & Direct bg001-004 Loader)
 "use strict";
 
+const STAGE003_BASE_URL = (() => {
+  try {
+    if (document.currentScript && document.currentScript.src) {
+      return new URL("./", document.currentScript.src).href;
+    }
+  } catch (_) {}
+  return new URL("./Stages/003/", window.location.href).href;
+})();
+
+function resolveStage003AssetUrl(relPath) {
+  try {
+    return new URL(relPath, STAGE003_BASE_URL).href;
+  } catch (_) {
+    return `./Stages/003/${relPath}`;
+  }
+}
+
 // ============================================================================
-// WOODEN BRIDGE PLATFORM SPRITES (path001.jpg & path002.jpg)
+// SUBTERRANEAN SHAFT BACKGROUND IMAGES (Stages/003/bg/)
+// ============================================================================
+const STAGE003_BG_CACHE = {
+  bg001: { src: resolveStage003AssetUrl("bg/bg001.jpeg"), img: null, failed: false },
+  bg002: { src: resolveStage003AssetUrl("bg/bg002.jpeg"), img: null, failed: false },
+  bg003: { src: resolveStage003AssetUrl("bg/bg003.png"),  img: null, failed: false },
+  bg004: { src: resolveStage003AssetUrl("bg/bg004.jpeg"), img: null, failed: false }
+};
+
+function getDirectStage003Bg(key) {
+  const entry = STAGE003_BG_CACHE[key] || STAGE003_BG_CACHE.bg001;
+  if (!entry) return null;
+
+  if (!entry.img && !entry.failed) {
+    const img = new Image();
+    img.onerror = () => { entry.failed = true; };
+    img.src = entry.src;
+    entry.img = img;
+  }
+
+  if (entry.img && entry.img.complete && entry.img.naturalWidth > 0) {
+    return entry.img;
+  }
+
+  // Fallback to whichever shaft background has already finished decoding
+  for (const k of ["bg001", "bg002", "bg003", "bg004"]) {
+    const alt = STAGE003_BG_CACHE[k];
+    if (alt && alt.img && alt.img.complete && alt.img.naturalWidth > 0) {
+      return alt.img;
+    }
+  }
+  return null;
+}
+
+// Preload all 4 shaft backgrounds immediately
+for (const k of ["bg001", "bg002", "bg003", "bg004"]) {
+  getDirectStage003Bg(k);
+}
+
+// ============================================================================
+// WOODEN BRIDGE PLATFORM SPRITE (path002.jpg exclusively — clean flat plank deck)
 // ============================================================================
 const STAGE003_PATH_CACHE = {
-  path001: { src: "./Stages/003/path001.jpg", deckRatio: 0.52, img: null, canvas: null, failed: false },
-  path002: { src: "./Stages/003/path002.jpg", deckRatio: 0.22, img: null, canvas: null, failed: false }
+  path002: {
+    src: resolveStage003AssetUrl("path002.jpg"),
+    deckRatio: 0.16,
+    img: null,
+    canvas: null,
+    failed: false
+  }
 };
 
 function cleanWhiteBgAndTrim003(img) {
@@ -22,36 +84,22 @@ function cleanWhiteBgAndTrim003(img) {
 
   const imgData = octx.getImageData(0, 0, w, h);
   const d = imgData.data;
-  const visited = new Uint8Array(w * h);
-  const stack = [];
 
-  const isNearWhite = (idx) => {
-    const p4 = idx * 4;
-    return d[p4] >= 226 && d[p4 + 1] >= 226 && d[p4 + 2] >= 226;
-  };
-
-  for (let x = 0; x < w; x++) {
-    stack.push(x, (h - 1) * w + x);
-  }
-  for (let y = 1; y < h - 1; y++) {
-    stack.push(y * w, y * w + (w - 1));
-  }
-
-  while (stack.length > 0) {
-    const idx = stack.pop();
-    if (visited[idx]) continue;
-    visited[idx] = 1;
-    if (!isNearWhite(idx)) continue;
-
-    d[idx * 4 + 3] = 0;
-    const x = idx % w;
-    const y = (idx - x) / w;
-    if (x > 0 && !visited[idx - 1]) stack.push(idx - 1);
-    if (x < w - 1 && !visited[idx + 1]) stack.push(idx + 1);
-    if (y > 0 && !visited[idx - w]) stack.push(idx - w);
-    if (y < h - 1 && !visited[idx + w]) stack.push(idx + w);
+  // path002.jpg consists solely of dark/warm brown wood and grey bolts, so any
+  // neutral near-white pixel (including pockets trapped between legs) can be keyed out.
+  for (let i = 0; i < w * h; i++) {
+    const p4 = i * 4;
+    const r = d[p4];
+    const g = d[p4 + 1];
+    const b = d[p4 + 2];
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    if (minC >= 224 && (maxC - minC) <= 24) {
+      d[p4 + 3] = 0;
+    }
   }
 
+  // Feather 1px anti-aliased white JPEG fringe along silhouette edges
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const idx = y * w + x;
@@ -62,8 +110,9 @@ function cleanWhiteBgAndTrim003(img) {
         d[(idx + 1) * 4 + 3] === 0 ||
         d[(idx - w) * 4 + 3] === 0 ||
         d[(idx + w) * 4 + 3] === 0;
-      if (touchesTransparent && d[p4] >= 195 && d[p4 + 1] >= 195 && d[p4 + 2] >= 195) {
-        d[p4 + 3] = 90;
+      const minC = Math.min(d[p4], d[p4 + 1], d[p4 + 2]);
+      if (touchesTransparent && minC >= 185) {
+        d[p4 + 3] = 75;
       }
     }
   }
@@ -93,13 +142,14 @@ function cleanWhiteBgAndTrim003(img) {
   return off;
 }
 
-function getCleanPathSprite003(key) {
-  const entry = STAGE003_PATH_CACHE[key];
+function getCleanPathSprite003() {
+  const entry = STAGE003_PATH_CACHE.path002;
   if (!entry || entry.failed) return null;
   if (entry.canvas) return entry.canvas;
 
   if (!entry.img) {
     const img = new Image();
+    img.onerror = () => { entry.failed = true; };
     img.src = entry.src;
     entry.img = img;
   }
@@ -114,13 +164,10 @@ function getCleanPathSprite003(key) {
   return entry.canvas;
 }
 
-getCleanPathSprite003("path001");
-getCleanPathSprite003("path002");
+getCleanPathSprite003();
 
 function drawWoodenBridgeShelf003(s) {
-  const useDecorated = !s.isNarrow && s.w >= 160 && ((Math.round(s.y) + Math.round(s.x)) % 2 === 0);
-  const key = useDecorated ? "path001" : "path002";
-  const sprite = getCleanPathSprite003(key) || getCleanPathSprite003(useDecorated ? "path002" : "path001");
+  const sprite = getCleanPathSprite003();
 
   if (!sprite) {
     ctx.save();
@@ -135,19 +182,16 @@ function drawWoodenBridgeShelf003(s) {
     return;
   }
 
-  const activeEntry = sprite === STAGE003_PATH_CACHE.path001.canvas
-    ? STAGE003_PATH_CACHE.path001
-    : STAGE003_PATH_CACHE.path002;
-  const deckRatio = activeEntry.deckRatio;
+  const deckRatio = STAGE003_PATH_CACHE.path002.deckRatio;
   const belowDeckH = s.isNarrow ? 34 : 44;
   const drawH = Math.round(belowDeckH / Math.max(0.2, 1 - deckRatio));
   const drawW = Math.max(120, Math.round(drawH * (sprite.width / Math.max(1, sprite.height))));
   const drawY = Math.round(s.y - drawH * deckRatio);
-  const stepX = Math.max(72, drawW - 14);
+  const stepX = Math.max(84, drawW - 16);
 
   ctx.save();
   ctx.beginPath();
-  ctx.rect(s.x, drawY - 6, s.w, drawH + 12);
+  ctx.rect(s.x, drawY - 4, s.w, drawH + 8);
   ctx.clip();
 
   for (let tx = s.x; tx < s.x + s.w; tx += stepX) {
@@ -177,20 +221,16 @@ function getStage003BgDrawable(scr) {
     null;
 
   if (stageAssets && stageAssets[key]) {
-    return unwrapRenderDrawable(stageAssets[key]);
+    const raw = stageAssets[key];
+    const drawable = typeof unwrapRenderDrawable === "function" ? unwrapRenderDrawable(raw) : raw;
+    if (drawable && ((drawable.naturalWidth || 0) > 0 || (drawable.width || 0) > 0 && drawable.tagName === "CANVAS")) {
+      return drawable;
+    }
   }
-  return null;
+
+  return getDirectStage003Bg(key);
 }
 
-/**
- * Smoothly pans `GAME_CAMERA.y` during active gameplay when `scr` is loaded,
- * and stays at `0` during Character Selection or menu screens where `scr` is null.
- */
-/**
- * Updates and returns `GAME_CAMERA.y` for Book 3's tall subterranean shaft.
- * `beginWorldCamera()` in `js/render.js` applies the actual `ctx.translate`
- * so background, terrain, pickups, and `drawHero()` all share the exact same transform.
- */
 function syncVerticalCamera003(scr) {
   const state = typeof game !== "undefined" ? game.state : "TITLE";
   const inGameplay = state === "PLAY" || state === "VICTORY_WALK";
@@ -236,7 +276,7 @@ function drawNotebookHeaderPinned003(camY) {
   const barY = camY + 30;
 
   ctx.save();
-  ctx.fillStyle = "rgba(28, 19, 10, 0.72)";
+  ctx.fillStyle = "rgba(28, 19, 10, 0.78)";
   ctx.fillRect(camX + boxMargin, barY, viewW - boxMargin * 2, 22);
   ctx.strokeStyle = "rgba(245, 158, 11, 0.48)";
   ctx.lineWidth = 1;
@@ -266,31 +306,34 @@ const stage003Renderer = {
     const camY = syncVerticalCamera003(scr);
     const worldW = scr?.worldW || (typeof W === "number" ? W : 984);
     const worldH = scr?.worldH || (typeof H === "number" ? H : 621);
+    const wallW = scr ? BOOK003_CFG.wallW : 0;
+    const shaftX = wallW;
+    const shaftW = Math.max(320, worldW - wallW * 2);
 
     const grad = ctx.createLinearGradient(0, 0, 0, worldH);
-    grad.addColorStop(0.0, "#784922");
-    grad.addColorStop(0.45, "#4a2c14");
-    grad.addColorStop(1.0, "#29170a");
+    grad.addColorStop(0.0, "#3b220f");
+    grad.addColorStop(0.5, "#261509");
+    grad.addColorStop(1.0, "#140b04");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, worldW, worldH);
 
     const bgDrawable = getStage003BgDrawable(scr);
     if (bgDrawable) {
       ctx.save();
-      ctx.globalAlpha = 0.82;
-      ctx.drawImage(bgDrawable, 0, 0, worldW, worldH);
-      ctx.fillStyle = "rgba(24, 14, 6, 0.24)";
-      ctx.fillRect(0, 0, worldW, worldH);
+      ctx.globalAlpha = 0.96;
+      ctx.drawImage(bgDrawable, shaftX, 0, shaftW, worldH);
+      ctx.fillStyle = "rgba(20, 11, 4, 0.12)";
+      ctx.fillRect(shaftX, 0, shaftW, worldH);
       ctx.restore();
     }
 
     ctx.save();
-    ctx.strokeStyle = "rgba(254, 243, 199, 0.11)";
+    ctx.strokeStyle = "rgba(254, 243, 199, 0.09)";
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let y = 52; y <= worldH - 28; y += 24) {
-      ctx.moveTo(28, y + 0.5);
-      ctx.lineTo(worldW - 28, y + 0.5);
+      ctx.moveTo(shaftX + 8, y + 0.5);
+      ctx.lineTo(shaftX + shaftW - 8, y + 0.5);
     }
     ctx.moveTo(worldW * 0.5, 0);
     ctx.lineTo(worldW * 0.5, worldH);
@@ -345,8 +388,23 @@ const stage003Renderer = {
       }
 
       ctx.save();
-      ctx.fillStyle = s.isBoundary ? "#3b210e" : "#6b3e1b";
+      ctx.fillStyle = s.isBoundary ? "#241307" : "#6b3e1b";
       ctx.fillRect(s.x, s.y, s.w, s.h);
+
+      if (s.isBoundary && s.h > 100) {
+        ctx.strokeStyle = "rgba(180, 115, 55, 0.16)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let sy = 48; sy < s.h - 24; sy += 38) {
+          ctx.moveTo(s.x + 8, sy);
+          ctx.lineTo(s.x + s.w - 8, sy + (sy % 76 === 0 ? 5 : -5));
+        }
+        ctx.stroke();
+
+        const innerEdgeX = s.x === 0 ? s.w - 4 : s.x;
+        ctx.fillStyle = "#5c3314";
+        ctx.fillRect(innerEdgeX, s.y, 4, s.h);
+      }
 
       if (s.isBottomFloor) {
         ctx.fillStyle = "#d97706";
@@ -355,7 +413,7 @@ const stage003Renderer = {
         ctx.fillRect(s.x, s.y, s.w, 1.5);
       }
 
-      ctx.strokeStyle = "#1c0d04";
+      ctx.strokeStyle = "#120802";
       ctx.lineWidth = 2;
       ctx.strokeRect(s.x, s.y, s.w, s.h);
       ctx.restore();
