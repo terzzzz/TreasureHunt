@@ -1,4 +1,4 @@
-// js/main.js // Updated: 2026-12-04 (Route Book 02 Start/Floor/Boss/Vault via getActiveStageGenerator)
+// js/main.js // Updated: 2026-12-06 (Resolve Per-Book BGM & Metadata via UBStagePaths)
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
@@ -437,7 +437,20 @@ function configureStageAudioAndMeta(stageId) {
   if (!stageManager.data) stageManager.data = {};
   stageManager.data.stageId = id;
 
-  if (id === "002") {
+  let bookPaths = null;
+  if (typeof UBStagePaths !== "undefined" && typeof UBStagePaths.forBook === "function") {
+    try {
+      bookPaths = UBStagePaths.forBook(id);
+    } catch (_) {}
+  }
+
+  if (bookPaths) {
+    stageManager.data.stageName = bookPaths.definition?.stageName || stageManager.data.stageName || "INK RUINS 遺跡洞窟";
+    stageManager.data.bgm = bookPaths.bgm || `music/music${id}.mp3`;
+  } else if (id === "003") {
+    stageManager.data.stageName = "IN THE SAND 黃沙地穴";
+    stageManager.data.bgm = "music/music003.mp3";
+  } else if (id === "002") {
     stageManager.data.stageName = "SNOW PEAK 雪山攀登";
     stageManager.data.bgm = "music/music002.mp3";
   } else {
@@ -445,9 +458,11 @@ function configureStageAudioAndMeta(stageId) {
     stageManager.data.bgm = "music/music001.mp3";
   }
 
-  const targetSrc = typeof resolveStageBgmPath === "function"
-    ? resolveStageBgmPath(stageManager.stageFolder, stageManager.data.bgm)
-    : `./Stages/${id}/music/music${id}.mp3`;
+  const targetSrc = (bookPaths && bookPaths.musicURL)
+    ? bookPaths.musicURL
+    : (typeof resolveStageBgmPath === "function"
+      ? resolveStageBgmPath(stageManager.stageFolder, stageManager.data.bgm)
+      : `./Stages/${id}/music/music${id}.mp3`);
 
   const cleanRel = targetSrc.replace(/^\.\//, "");
   if (!stageManager.bgmAudio || !stageManager.bgmAudio.src.endsWith(cleanRel)) {
