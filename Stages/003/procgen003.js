@@ -1,4 +1,4 @@
-// Stages/003/procgen003.js // Updated: 2026-12-06 (Narrowed 630px Subterranean Shaft)
+// Stages/003/procgen003.js // Updated: 2026-12-06 (Clean Shaft Props & Left/Right Exit Direction)
 "use strict";
 
 // ============================================================================
@@ -210,6 +210,7 @@ function buildSandMaze003(rng, opts = {}) {
   const bottomHeadroom = spaceClearances[dropCount - 1];
   const exitOnRight = prevGapCenterX < (innerLeft + innerRight) * 0.5;
   const exitX = exitOnRight ? (innerRight - 60) : (innerLeft + 16);
+  const exitDir = exitOnRight ? "right" : "left";
 
   tiers.push({
     tier: dropCount,
@@ -220,35 +221,6 @@ function buildSandMaze003(rng, opts = {}) {
     gaps: []
   });
 
-  const canyonProps = [];
-  for (const tier of tiers) {
-    for (const seg of tier.segments) {
-      if (tier.isNarrow && seg.w >= 110) {
-        canyonProps.push({
-          kind: "timber_post",
-          x: Math.round(seg.x + 16),
-          y: seg.y - tier.headroom,
-          h: tier.headroom
-        });
-        if (seg.w >= 240) {
-          canyonProps.push({
-            kind: "timber_post",
-            x: Math.round(seg.x + seg.w - 28),
-            y: seg.y - tier.headroom,
-            h: tier.headroom
-          });
-        }
-      } else if (!tier.isNarrow && seg.w >= 140 && rng() < 0.65) {
-        canyonProps.push({
-          kind: rng() < 0.5 ? "clay_pots" : "stone_pillar",
-          x: Math.round(seg.x + seg.w * 0.5),
-          y: seg.y,
-          maxH: Math.min(96, tier.headroom - 24)
-        });
-      }
-    }
-  }
-
   return {
     stageId: BOOK003_CFG.stageId,
     bgTemplate: `bg00${randInt003(rng, 1, 4)}`,
@@ -258,14 +230,15 @@ function buildSandMaze003(rng, opts = {}) {
     oneWay: [],
     ladders: [],
     tiers,
-    canyonProps,
+    canyonProps: [],
     spawn: { x: innerLeft + 36, y: BOOK003_CFG.topShelfY - 54 },
     exit: {
       x: exitX,
       y: bottomFloorY - 64,
       w: 44,
       h: 64,
-      dir: exitOnRight ? "right" : "left",
+      dir: exitDir,
+      side: exitDir,
       lockedUntilBossDead: false
     }
   };
