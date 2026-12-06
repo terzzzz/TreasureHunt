@@ -1,4 +1,4 @@
-// Stages/003/render003.js // Updated: 2026-12-06 (Removed Blue Exit Box; Uses Subtle Chevron)
+// Stages/003/render003.js // Updated: 2026-12-06 (Darken All bg00x Backgrounds by 20%)
 "use strict";
 
 const STAGE003_BASE_URL = (() => {
@@ -43,7 +43,6 @@ function getDirectStage003Bg(key) {
     return entry.img;
   }
 
-  // Fallback to whichever shaft background has already finished decoding
   for (const k of ["bg001", "bg002", "bg003", "bg004"]) {
     const alt = STAGE003_BG_CACHE[k];
     if (alt && alt.img && alt.img.complete && alt.img.naturalWidth > 0) {
@@ -53,9 +52,183 @@ function getDirectStage003Bg(key) {
   return null;
 }
 
-// Preload all 4 shaft backgrounds immediately
 for (const k of ["bg001", "bg002", "bg003", "bg004"]) {
   getDirectStage003Bg(k);
+}
+
+// ============================================================================
+// BOOK 003 CUSTOM COINS PICKUP SPRITE (Stages/003/coins.jpeg)
+// ============================================================================
+const STAGE003_PICKUP_CACHE = {
+  coins: {
+    src: resolveStage003AssetUrl("coins.jpeg"),
+    img: null,
+    canvas: null,
+    failed: false
+  }
+};
+
+function cleanWhiteBgAndTrimCoins003(img) {
+  const w = img.naturalWidth || img.width || 0;
+  const h = img.naturalHeight || img.height || 0;
+  if (w <= 0 || h <= 0) return null;
+
+  const off = document.createElement("canvas");
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext("2d");
+  octx.drawImage(img, 0, 0, w, h);
+
+  const imgData = octx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  const visited = new Uint8Array(w * h);
+  const stack = [];
+
+  const isBgWhite = (idx) => {
+    const p4 = idx * 4;
+    const r = d[p4];
+    const g = d[p4 + 1];
+    const b = d[p4 + 2];
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    return minC >= 232 && (maxC - minC) <= 22;
+  };
+
+  for (let x = 0; x < w; x++) {
+    stack.push(x, (h - 1) * w + x);
+  }
+  for (let y = 1; y < h - 1; y++) {
+    stack.push(y * w, y * w + (w - 1));
+  }
+
+  while (stack.length > 0) {
+    const idx = stack.pop();
+    if (visited[idx]) continue;
+    visited[idx] = 1;
+    if (!isBgWhite(idx)) continue;
+
+    d[idx * 4 + 3] = 0;
+    const x = idx % w;
+    const y = (idx - x) / w;
+    if (x > 0 && !visited[idx - 1]) stack.push(idx - 1);
+    if (x < w - 1 && !visited[idx + 1]) stack.push(idx + 1);
+    if (y > 0 && !visited[idx - w]) stack.push(idx - w);
+    if (y < h - 1 && !visited[idx + w]) stack.push(idx + w);
+  }
+
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      const p4 = idx * 4;
+      if (d[p4 + 3] === 0) continue;
+      const minC = Math.min(d[p4], d[p4 + 1], d[p4 + 2]);
+      const maxC = Math.max(d[p4], d[p4 + 1], d[p4 + 2]);
+      if (minC >= 205 && (maxC - minC) <= 36) {
+        const keep = Math.max(0, Math.min(1, (242 - minC) / 37));
+        d[p4 + 3] = Math.round(d[p4 + 3] * keep);
+      }
+    }
+  }
+
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (d[(y * w + x) * 4 + 3] > 18) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  octx.putImageData(imgData, 0, 0);
+  if (maxX >= minX && maxY >= minY) {
+    const cw = maxX - minX + 1;
+    const ch = maxY - minY + 1;
+    const trimmed = document.createElement("canvas");
+    trimmed.width = cw;
+    trimmed.height = ch;
+    trimmed.getContext("2d").drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
+    return trimmed;
+  }
+  return off;
+}
+
+function getCleanCoinsSprite003() {
+  const entry = STAGE003_PICKUP_CACHE.coins;
+  if (!entry || entry.failed) return null;
+  if (entry.canvas) return entry.canvas;
+
+  if (!entry.img) {
+    const img = new Image();
+    img.onerror = () => { entry.failed = true; };
+    img.src = entry.src;
+    entry.img = img;
+  }
+
+  if (entry.img.complete && entry.img.naturalWidth > 0) {
+    try {
+      entry.canvas = cleanWhiteBgAndTrimCoins003(entry.img);
+    } catch (_) {
+      entry.failed = true;
+    }
+  }
+  return entry.canvas;
+}
+
+getCleanCoinsSprite003();
+
+function drawStage003CoinsPickup(p, bob) {
+  const sprite = getCleanCoinsSprite003();
+  if (!sprite) return false;
+
+  const t = (typeof game !== "undefined" ? game.elapsedTime : 0) + p.x * 0.019 + p.y * 0.013;
+  const pulse = 0.5 + 0.5 * Math.sin(t * 6.0);
+
+  const aspect = sprite.width / Math.max(1, sprite.height);
+  const drawW = Math.max(Math.round(p.w * 1.75), 44);
+  const drawH = Math.max(16, Math.round(drawW / Math.max(0.5, aspect)));
+  const drawX = Math.round(p.x + (p.w - drawW) * 0.5);
+  const drawY = Math.round(p.y + p.h - drawH + bob * 0.65);
+  const cx = drawX + drawW * 0.5;
+  const cy = drawY + drawH * 0.55;
+
+  ctx.save();
+  const glowR = Math.max(drawW, drawH) * (0.64 + pulse * 0.14);
+  const aura = ctx.createRadialGradient(cx, cy, 2, cx, cy, glowR);
+  aura.addColorStop(0.0, `rgba(251, 191, 36, ${0.34 + pulse * 0.20})`);
+  aura.addColorStop(0.6, `rgba(52, 211, 153, ${0.14 + pulse * 0.10})`);
+  aura.addColorStop(1.0, "rgba(217, 119, 6, 0)");
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(sprite, drawX, drawY, drawW, drawH);
+  ctx.restore();
+
+  if (typeof drawFourPointSparkle === "function") {
+    for (const sp of [
+      { rx: 0.36, ry: 0.32, speed: 3.1, offset: 0.0 },
+      { rx: 0.68, ry: 0.44, speed: 2.8, offset: 2.1 }
+    ]) {
+      const wave = Math.sin(t * sp.speed + sp.offset);
+      if (wave > 0.3) {
+        const intensity = (wave - 0.3) / 0.7;
+        drawFourPointSparkle(
+          drawX + drawW * sp.rx,
+          drawY + drawH * sp.ry,
+          2.2 + intensity * 3.2,
+          0.45 + intensity * 0.55
+        );
+      }
+    }
+  }
+
+  return true;
 }
 
 // ============================================================================
@@ -85,8 +258,6 @@ function cleanWhiteBgAndTrim003(img) {
   const imgData = octx.getImageData(0, 0, w, h);
   const d = imgData.data;
 
-  // path002.jpg consists solely of dark/warm brown wood and grey bolts, so any
-  // neutral near-white pixel (including pockets trapped between legs) can be keyed out.
   for (let i = 0; i < w * h; i++) {
     const p4 = i * 4;
     const r = d[p4];
@@ -99,7 +270,6 @@ function cleanWhiteBgAndTrim003(img) {
     }
   }
 
-  // Feather 1px anti-aliased white JPEG fringe along silhouette edges
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const idx = y * w + x;
@@ -302,6 +472,13 @@ function drawNotebookHeaderPinned003(camY) {
 const stage003Renderer = {
   isDarkDungeon: () => true,
 
+  drawPickup(p, bob) {
+    if (p && (p.type === "coin" || p.type === "crown")) {
+      return drawStage003CoinsPickup(p, bob);
+    }
+    return false;
+  },
+
   drawBack(scr) {
     const camY = syncVerticalCamera003(scr);
     const worldW = scr?.worldW || (typeof W === "number" ? W : 984);
@@ -322,6 +499,10 @@ const stage003Renderer = {
       ctx.save();
       ctx.globalAlpha = 0.96;
       ctx.drawImage(bgDrawable, shaftX, 0, shaftW, worldH);
+      // Darken all bg00x background images by 20% + subtle subterranean tint
+      ctx.globalAlpha = 1.0;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.20)";
+      ctx.fillRect(shaftX, 0, shaftW, worldH);
       ctx.fillStyle = "rgba(20, 11, 4, 0.12)";
       ctx.fillRect(shaftX, 0, shaftW, worldH);
       ctx.restore();
