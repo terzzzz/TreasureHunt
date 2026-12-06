@@ -1,4 +1,4 @@
-// js/render.js //
+// js/render.js // Updated: 2026-12-06 (Left/Right Exit Arrow Orientation & Tall-Room Camera)
 "use strict";
 
 window.STAGE_RENDERERS = window.STAGE_RENDERERS || {};
@@ -39,18 +39,26 @@ const GAME_CAMERA = {
 /**
 - Syncs the camera viewport and canvas resolution to the current orientation and game state.
 - Menus stay zoomed out to the full 984x621 notebook spread; active gameplay zooms into a
-- portrait-friendly horizontal window on portrait screens.
+- portrait-friendly horizontal window on portrait screens and preserves vertical scroll for
+- tall rooms (such as Book 3).
  */
 function syncCameraViewport() {
-  const worldW = (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
-  const worldH = (typeof game !== "undefined" && game.worldH) || (typeof H === "number" ? H : 621);
+  const scr = typeof game !== "undefined" ? game.activeScreen : null;
+  const worldW = (scr && scr.worldW) || (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
+  const worldH = (scr && scr.worldH) || (typeof game !== "undefined" && game.worldH) || (typeof H === "number" ? H : 621);
   const state = typeof game !== "undefined" ? game.state : "TITLE";
   const inGameplay = state === "PLAY" || state === "VICTORY_WALK";
 
+  if (typeof game !== "undefined" && game) {
+    game.worldW = worldW;
+    game.worldH = worldH;
+  }
+
   GAME_CAMERA.isPortrait = window.innerHeight > window.innerWidth;
 
+  const baseH = typeof H === "number" ? H : 621;
   let targetW = worldW;
-  let targetH = worldH;
+  let targetH = Math.min(worldH, baseH);
 
   if (GAME_CAMERA.isPortrait && inGameplay && typeof canvas !== "undefined" && canvas) {
     const rect = canvas.getBoundingClientRect();
@@ -58,13 +66,11 @@ function syncCameraViewport() {
       ? rect.width / rect.height
       : (window.innerWidth / Math.max(1, window.innerHeight));
 
-    // Keep full 621px room height and narrow horizontal FOV to match the portrait frame
     const minPlayableW = 460;
-    if (aspect >= minPlayableW / worldH) {
-      targetH = worldH;
-      targetW = Math.max(minPlayableW, Math.min(worldW, Math.round(worldH * aspect)));
+    if (aspect >= minPlayableW / baseH) {
+      targetH = baseH;
+      targetW = Math.max(minPlayableW, Math.min(worldW, Math.round(baseH * aspect)));
     } else {
-      // Very tall full-screen portrait (e.g. 9:19.5): hold 460px width so foes stay readable
       targetW = minPlayableW;
       targetH = Math.min(920, Math.round(minPlayableW / Math.max(0.45, aspect)));
     }
@@ -83,7 +89,16 @@ function syncCameraViewport() {
   } else {
     GAME_CAMERA.x = Math.max(0, Math.min(worldW - targetW, GAME_CAMERA.x));
   }
-  GAME_CAMERA.y = targetH > worldH ? -Math.round((targetH - worldH) * 0.5) : 0;
+
+  if (!inGameplay) {
+    GAME_CAMERA.y = 0;
+  } else if (targetH > worldH) {
+    GAME_CAMERA.y = -Math.round((targetH - worldH) * 0.5);
+  } else if (worldH > targetH) {
+    GAME_CAMERA.y = Math.max(0, Math.min(worldH - targetH, GAME_CAMERA.y || 0));
+  } else {
+    GAME_CAMERA.y = 0;
+  }
 }
 
 /**
@@ -461,7 +476,8 @@ function drawSharedSolidsAndLadders(scr, opts = {}) {
 // ============================================================================
 
 /**
-- Draws the pulsing exit chevron or the trilingual `FINISH` banner once unlocked.
+- Draws the pulsing exit chevron (`• >` on right exits, `< •` on left exits) or the
+- trilingual `FINISH` banner once unlocked.
  */
 function drawSubtleExitMark(scr) {
   const exit = scr?.exit;
@@ -474,12 +490,20 @@ function drawSubtleExitMark(scr) {
   const isLocked = Boolean((exit.lockedUntilBossDead || game.roomType === "BOSS") && !game.bossDefeated);
   if (isLocked) return;
 
+  const worldW = (scr && scr.worldW) || (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
   const isVault = Boolean(scr.isFinal || exit.label === "VAULT");
   const pulse = 0.65 + Math.sin(game.elapsedTime * 5) * 0.30;
   const wobble = Math.sin(game.elapsedTime * 5) * 3;
   const cx = exit.x + exit.w / 2;
+  const isUp = exit.dir === "up" || exit.side === "up" || (exit.w >= exit.h && exit.y < H * 0.72);
+  const isLeft = !isUp && (
+    exit.dir === "left" ||
+    exit.side === "left" ||
+    (!exit.dir && !exit.side && cx < worldW * 0.5)
+  );
 
   if (isVault) {
+    const dirSign = isLeft ? -1 : 1;
     ctx.save();
     if (typeof game !== "undefined" && game.debug) {
       ctx.strokeStyle = isDarkDungeon ? `rgba(250, 204, 21, ${pulse})` : `rgba(180, 83, 9, ${pulse})`;
@@ -503,21 +527,24 @@ function drawSubtleExitMark(scr) {
     ctx.strokeStyle = isDarkDungeon ? `rgba(250, 204, 21, ${pulse})` : `rgba(217, 119, 6, ${pulse})`;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.moveTo(cx - 4 + wobble, exit.y + exit.h - 32);
-    ctx.lineTo(cx + 3 + wobble, exit.y + exit.h - 26);
-    ctx.lineTo(cx - 4 + wobble, exit.y + exit.h - 20);
+    ctx.moveTo(cx + (-4 + wobble) * dirSign, exit.y + exit.h - 32);
+    ctx.lineTo(cx + (3 + wobble) * dirSign, exit.y + exit.h - 26);
+    ctx.lineTo(cx + (-4 + wobble) * dirSign, exit.y + exit.h - 20);
     ctx.stroke();
     ctx.restore();
     return;
   }
 
-  const isUp = exit.dir === "up" || (exit.w >= exit.h && exit.y < H * 0.72);
   const cy = isUp ? (exit.y + exit.h * 0.5 + wobble) : (exit.y + exit.h - 26);
-  const offsetX = isUp ? 0 : wobble;
+  const offsetX = isUp ? 0 : (isLeft ? -wobble : wobble);
 
   ctx.save();
   ctx.translate(cx + offsetX, cy);
-  if (isUp) ctx.rotate(-Math.PI / 2);
+  if (isUp) {
+    ctx.rotate(-Math.PI / 2);
+  } else if (isLeft) {
+    ctx.scale(-1, 1);
+  }
 
   ctx.strokeStyle = isDarkDungeon ? `rgba(250, 204, 21, ${pulse})` : `rgba(30, 41, 59, ${pulse})`;
   ctx.fillStyle = game.bossArmed ? `rgba(239, 68, 68, ${pulse})` : `rgba(250, 204, 21, ${pulse})`;
