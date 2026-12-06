@@ -59,31 +59,11 @@ function stepWeather003(scr) {
   const dt = 1 / 60;
   const worldW = scr?.worldW || BOOK003_CFG.worldW;
   const worldH = scr?.worldH || BOOK003_CFG.worldH;
+  if (typeof game !== "undefined" && game) {
+    game.worldW = worldW;
+    game.worldH = worldH;
+  }
   SAND_DUST_SYSTEM.step(dt, worldW, worldH);
-
-  // Clear poison automatically upon entering a new floor
-  if (scr && !scr._poisonFloorChecked) {
-    scr._poisonFloorChecked = true;
-    clearPoisonOnFloorTransition003(scr);
-  }
-
-  if (scr && scr.poisonHealedBannerTimer > 0) {
-    scr.poisonHealedBannerTimer = Math.max(0, scr.poisonHealedBannerTimer - dt);
-  }
-
-  // Tick active poison: 3 HP damage every 15 seconds
-  if (typeof hero !== "undefined" && hero && hero.poisoned && game.state === "PLAY") {
-    hero.poisonTickTimer = (hero.poisonTickTimer || 15.0) - dt;
-    if (hero.poisonTickTimer <= 0) {
-      hero.poisonTickTimer = 15.0;
-      if (typeof damageHero === "function") {
-        damageHero(3, 0, 0, 0);
-      } else {
-        hero.hp = Math.max(0, (hero.hp || 0) - 3);
-      }
-    }
-  }
-}
 
 function stepEnemy003(e, scr, atkMult, playerSawEnemy) {
   // Let shared js/physics.js handle the Start-Room Hat Alien AI & hat drop
