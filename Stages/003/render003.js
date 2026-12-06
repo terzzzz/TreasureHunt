@@ -186,6 +186,11 @@ function getStage003BgDrawable(scr) {
  * Smoothly pans `GAME_CAMERA.y` during active gameplay when `scr` is loaded,
  * and stays at `0` during Character Selection or menu screens where `scr` is null.
  */
+/**
+ * Updates and returns `GAME_CAMERA.y` for Book 3's tall subterranean shaft.
+ * `beginWorldCamera()` in `js/render.js` applies the actual `ctx.translate`
+ * so background, terrain, pickups, and `drawHero()` all share the exact same transform.
+ */
 function syncVerticalCamera003(scr) {
   const state = typeof game !== "undefined" ? game.state : "TITLE";
   const inGameplay = state === "PLAY" || state === "VICTORY_WALK";
@@ -208,8 +213,6 @@ function syncVerticalCamera003(scr) {
 
   const camY = Math.round(scr._camY003);
   GAME_CAMERA.y = camY;
-  ctx.translate(0, -camY);
-  captureWorldTransformMatrix();
   return camY;
 }
 
