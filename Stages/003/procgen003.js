@@ -1,4 +1,4 @@
-// Stages/003/procgen003.js // Updated: 2026-12-06 (Clean Shaft Props & Left/Right Exit Direction)
+// Stages/003/procgen003.js // Updated: 2026-12-06 (Exposed Landing Decks Beneath Every Drop)
 "use strict";
 
 // ============================================================================
@@ -20,6 +20,7 @@ const BOOK003_CFG = {
   narrowTunnelsPerFloor: 2,
   minGapW: 82,
   maxGapW: 104,
+  landingCatchMargin: 28,  // Solid exposed bridge margin on both sides beneath every upper drop
 
   // Pickups (Regular floors stay monster-free during landscape testing)
   coinsPerFloor: [4, 7],
@@ -45,10 +46,57 @@ function randInt003(rng, min, max) {
 }
 
 /**
- * Carves 1 or 2 drop gaps out of a horizontal shelf `[innerLeft, innerRight]` while
- * avoiding alignment with the previous tier's primary drop so the player navigates a maze.
+ * Returns all valid gap start X coordinates for `gapW` inside `[innerLeft, innerRight]`
+ * so every drop from `upperGaps` lands onto an exposed solid wooden bridge section
+ * beneath it (with at least `catchMargin` px of solid overhang on each side) and no
+ * tiny (< 52px) orphan slivers remain against the shaft walls.
  */
-function carveShelfSegments003(rng, tierIdx, shelfY, prevGapCenterX, isStartRoom) {
+function findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, catchMargin) {
+  const protectedZones = [];
+
+  // Keep player spawn runway solid on tier 0
+  if (tierIdx === 0) {
+    protectedZones.push({ start: innerLeft, end: innerLeft + 175 });
+  }
+
+  // Every upper gap requires an exposed solid landing deck directly beneath it
+  for (const ug of (upperGaps || [])) {
+    protectedZones.push({
+      start: Math.max(innerLeft, ug.x - catchMargin),
+      end: Math.min(innerRight, ug.x + ug.w + catchMargin)
+    });
+  }
+
+  const minSideShelf = 52;
+  const candidates = [];
+
+  for (let gx = innerLeft; gx <= innerRight - gapW; gx += 4) {
+    const leftShelfW = gx - innerLeft;
+    const rightShelfW = innerRight - (gx + gapW);
+
+    if (leftShelfW > 0 && leftShelfW < minSideShelf) continue;
+    if (rightShelfW > 0 && rightShelfW < minSideShelf) continue;
+
+    let overlapsLanding = false;
+    for (const pz of protectedZones) {
+      if (gx < pz.end && (gx + gapW) > pz.start) {
+        overlapsLanding = true;
+        break;
+      }
+    }
+    if (!overlapsLanding) {
+      candidates.push(gx);
+    }
+  }
+
+  return candidates;
+}
+
+/**
+ * Carves 1 or 2 drop gaps out of a horizontal shelf `[innerLeft, innerRight]` while
+ * ensuring every upper drop lands onto an exposed solid platform section beneath it.
+ */
+function carveShelfSegments003(rng, tierIdx, shelfY, upperGaps, isStartRoom) {
   const innerLeft = BOOK003_CFG.wallW;
   const innerRight = BOOK003_CFG.worldW - BOOK003_CFG.wallW;
   const shaftMidX = (innerLeft + innerRight) * 0.5;
@@ -60,38 +108,84 @@ function carveShelfSegments003(rng, tierIdx, shelfY, prevGapCenterX, isStartRoom
   let chosenPattern = patterns[Math.floor(rng() * patterns.length)];
   if (isStartRoom && tierIdx === 0) chosenPattern = "FAR_RIGHT";
 
-  const gapW = randInt003(rng, BOOK003_CFG.minGapW, BOOK003_CFG.maxGapW);
-  let gaps = [];
+  let gapW = randInt003(rng, BOOK003_CFG.minGapW, BOOK003_CFG.maxGapW);
+  let candidates = findValidGapStarts003(
+    innerLeft,
+    innerRight,
+    gapW,
+    upperGaps,
+    tierIdx,
+    BOOK003_CFG.landingCatchMargin
+  );
 
-  if (chosenPattern === "FAR_LEFT") {
-    gaps.push({ x: innerLeft, w: gapW });
-  } else if (chosenPattern === "FAR_RIGHT") {
-    gaps.push({ x: innerRight - gapW, w: gapW });
-  } else if (chosenPattern === "SPLIT_DOUBLE") {
-    const subGapW = randInt003(rng, 82, 92);
-    const leftGapX = tierIdx === 0
-      ? randInt003(rng, innerLeft + 180, innerLeft + 235)
-      : randInt003(rng, innerLeft + 48, innerLeft + 185);
-    const rightGapX = randInt003(rng, innerRight - subGapW - 185, innerRight - subGapW - 48);
-    gaps.push({ x: leftGapX, w: subGapW }, { x: rightGapX, w: subGapW });
-  } else {
-    const minX = tierIdx === 0 ? innerLeft + 185 : innerLeft + 95;
-    const maxX = innerRight - gapW - 95;
-    let gx = randInt003(rng, minX, maxX);
-    if (Math.abs((gx + gapW * 0.5) - prevGapCenterX) < 130) {
-      gx = prevGapCenterX < shaftMidX
-        ? Math.min(maxX, gx + 175)
-        : Math.max(minX, gx - 175);
-    }
-    gaps.push({ x: gx, w: gapW });
+  // Relax gap width or catch margin slightly only if two upper gaps tightly constrain the span
+  if (candidates.length === 0) {
+    gapW = BOOK003_CFG.minGapW;
+    candidates = findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, 20);
+  }
+  if (candidates.length === 0) {
+    candidates = findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, 12);
   }
 
-  // Keep player spawn runway solid on tier 0
-  if (tierIdx === 0) {
-    gaps = gaps.filter(g => g.x >= innerLeft + 175);
-    if (gaps.length === 0) {
-      gaps.push({ x: innerRight - gapW, w: gapW });
+  const pickClosestTo = (targetX, pool) => {
+    let best = pool[0];
+    let bestDist = Math.abs(best - targetX);
+    for (const x of pool) {
+      const d = Math.abs(x - targetX) + rng() * 18;
+      if (d < bestDist) {
+        bestDist = d;
+        best = x;
+      }
     }
+    return best;
+  };
+
+  let gaps = [];
+  if (candidates.length > 0) {
+    if (chosenPattern === "FAR_LEFT") {
+      gaps.push({ x: pickClosestTo(innerLeft, candidates), w: gapW });
+    } else if (chosenPattern === "FAR_RIGHT") {
+      gaps.push({ x: pickClosestTo(innerRight - gapW, candidates), w: gapW });
+    } else if (chosenPattern === "SPLIT_DOUBLE") {
+      const subGapW = randInt003(rng, 82, 92);
+      const splitCandidates = findValidGapStarts003(
+        innerLeft,
+        innerRight,
+        subGapW,
+        upperGaps,
+        tierIdx,
+        BOOK003_CFG.landingCatchMargin
+      );
+      const pool = splitCandidates.length > 0 ? splitCandidates : candidates;
+      const wUsed = splitCandidates.length > 0 ? subGapW : gapW;
+
+      const leftTarget = tierIdx === 0
+        ? randInt003(rng, innerLeft + 180, innerLeft + 235)
+        : randInt003(rng, innerLeft + 48, innerLeft + 165);
+      const rightTarget = randInt003(rng, innerRight - wUsed - 165, innerRight - wUsed - 48);
+
+      const gx1 = pickClosestTo(leftTarget, pool);
+      const secondPool = pool.filter(x => Math.abs(x - gx1) >= wUsed + 68);
+      if (secondPool.length > 0) {
+        const gx2 = pickClosestTo(rightTarget, secondPool);
+        gaps.push({ x: gx1, w: wUsed }, { x: gx2, w: wUsed });
+      } else {
+        gaps.push({ x: gx1, w: wUsed });
+      }
+    } else {
+      const upperAvgX = (upperGaps && upperGaps.length > 0)
+        ? upperGaps.reduce((acc, g) => acc + g.x + g.w * 0.5, 0) / upperGaps.length
+        : innerLeft + 90;
+      const minX = tierIdx === 0 ? innerLeft + 185 : innerLeft + 95;
+      const maxX = innerRight - gapW - 95;
+      const targetCenter = upperAvgX < shaftMidX ? (innerRight - 150) : (innerLeft + 150);
+      const clampedTarget = Math.max(minX, Math.min(maxX, targetCenter - gapW * 0.5));
+      gaps.push({ x: pickClosestTo(clampedTarget, candidates), w: gapW });
+    }
+  } else {
+    const upperAvgX = (upperGaps && upperGaps.length > 0) ? upperGaps[0].x : innerLeft;
+    const fallbackX = upperAvgX < shaftMidX ? (innerRight - BOOK003_CFG.minGapW) : innerLeft;
+    gaps.push({ x: fallbackX, w: BOOK003_CFG.minGapW });
   }
 
   gaps.sort((a, b) => a.x - b.x);
@@ -179,6 +273,7 @@ function buildSandMaze003(rng, opts = {}) {
   spaceClearances.push(bottomFloorY - (currentY + BOOK003_CFG.shelfH));
 
   const tiers = [];
+  let prevGaps = [];
   let prevGapCenterX = innerLeft + 90;
 
   for (let t = 0; t < dropCount; t++) {
@@ -188,7 +283,8 @@ function buildSandMaze003(rng, opts = {}) {
       : spaceClearances[t - 1];
     const isNarrow = headroom <= 95;
 
-    const carved = carveShelfSegments003(rng, t, shelfY, prevGapCenterX, Boolean(opts.isStartRoom));
+    const carved = carveShelfSegments003(rng, t, shelfY, prevGaps, Boolean(opts.isStartRoom));
+    prevGaps = carved.gaps;
     prevGapCenterX = carved.primaryGapCenterX;
 
     for (const seg of carved.segments) {
