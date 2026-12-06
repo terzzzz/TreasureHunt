@@ -1,12 +1,12 @@
-// Stages/003/render003.js // Updated: 2026-12-06 (Null-Safe Menu Background & Wooden Walkways)
+// Stages/003/render003.js // Updated: 2026-12-06 (Aligned Wooden Plank Deck Height & Seamless Tiling)
 "use strict";
 
 // ============================================================================
 // WOODEN BRIDGE PLATFORM SPRITES (path001.jpg & path002.jpg)
 // ============================================================================
 const STAGE003_PATH_CACHE = {
-  path001: { src: "./Stages/003/path001.jpg", deckRatio: 0.34, img: null, canvas: null, failed: false },
-  path002: { src: "./Stages/003/path002.jpg", deckRatio: 0.06, img: null, canvas: null, failed: false }
+  path001: { src: "./Stages/003/path001.jpg", deckRatio: 0.52, img: null, canvas: null, failed: false },
+  path002: { src: "./Stages/003/path002.jpg", deckRatio: 0.22, img: null, canvas: null, failed: false }
 };
 
 function cleanWhiteBgAndTrim003(img) {
@@ -135,21 +135,22 @@ function drawWoodenBridgeShelf003(s) {
     return;
   }
 
-  const activeEntry = sprite === STAGE003_PATH_CACHE.path001
+  const activeEntry = sprite === STAGE003_PATH_CACHE.path001.canvas
     ? STAGE003_PATH_CACHE.path001
     : STAGE003_PATH_CACHE.path002;
   const deckRatio = activeEntry.deckRatio;
-  const belowDeckH = s.isNarrow ? 34 : 48;
+  const belowDeckH = s.isNarrow ? 34 : 44;
   const drawH = Math.round(belowDeckH / Math.max(0.2, 1 - deckRatio));
-  const drawW = Math.max(96, Math.round(drawH * (sprite.width / Math.max(1, sprite.height))));
+  const drawW = Math.max(120, Math.round(drawH * (sprite.width / Math.max(1, sprite.height))));
   const drawY = Math.round(s.y - drawH * deckRatio);
+  const stepX = Math.max(72, drawW - 14);
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(s.x, drawY - 6, s.w, drawH + 12);
   ctx.clip();
 
-  for (let tx = s.x; tx < s.x + s.w; tx += drawW) {
+  for (let tx = s.x; tx < s.x + s.w; tx += stepX) {
     ctx.drawImage(sprite, Math.round(tx), drawY, drawW, drawH);
   }
 
