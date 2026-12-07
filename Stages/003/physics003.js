@@ -1,4 +1,4 @@
-// Stages/003/physics003.js // Updated: 2026-12-06
+// Stages/003/physics003.js // Updated: 2026-12-06 (Snake AI Routing + 15s/3HP Poison Sync)
 "use strict";
 
 const SAND_DUST_SYSTEM = {
@@ -45,21 +45,24 @@ function isSandStageActive003(scr) {
   return id === "003";
 }
 
-// Poison status helpers (3 HP every 15s; cleared + "POISON HEALED" on floor transition)
+// Poison status helpers (3 HP every 15s; resets 15s timer on re-bite; cleared + "POISON HEALED" on floor transition)
 function applyPoison003() {
   if (typeof hero === "undefined" || !hero) return;
   hero.poisoned = true;
-  if (!Number.isFinite(hero.poisonTickTimer) || hero.poisonTickTimer <= 0) {
-    hero.poisonTickTimer = 15.0;
-  }
+  hero.poisonTickTimer = 15.0;
+  hero.poisonTimer = 15.0;
 }
 
 function clearPoisonOnFloorTransition003(scr) {
   if (typeof hero === "undefined" || !hero || !hero.poisoned) return;
   hero.poisoned = false;
   hero.poisonTickTimer = 0;
+  hero.poisonTimer = 0;
   if (scr) {
     scr.poisonHealedBannerTimer = 2.4;
+  }
+  if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
+    SFX.beep(660, 0.14, "triangle", 0.08, 880);
   }
 }
 
@@ -85,20 +88,61 @@ function stepWeather003(scr) {
 
   // Tick active poison: 3 HP damage every 15 seconds
   if (typeof hero !== "undefined" && hero && hero.poisoned && game.state === "PLAY") {
-    hero.poisonTickTimer = (hero.poisonTickTimer || 15.0) - dt;
+    const curTimer = Number.isFinite(hero.poisonTickTimer) ? hero.poisonTickTimer : 15.0;
+    hero.poisonTickTimer = curTimer - dt;
+    hero.poisonTimer = Math.max(0, hero.poisonTickTimer);
+
     if (hero.poisonTickTimer <= 0) {
       hero.poisonTickTimer = 15.0;
+      hero.poisonTimer = 15.0;
+
       if (typeof damageHero === "function") {
         damageHero(3, 0, 0, 0);
       } else {
         hero.hp = Math.max(0, (hero.hp || 0) - 3);
+        if (hero.hp <= 0) {
+          game.state = "GAMEOVER";
+          if (typeof SFX !== "undefined" && typeof SFX.syncBgm === "function") {
+            SFX.syncBgm();
+          }
+        }
+      }
+
+      if (Array.isArray(game.particles)) {
+        for (let i = 0; i < 8; i++) {
+          game.particles.push({
+            x: hero.x + hero.w * 0.5 + (Math.random() - 0.5) * 18,
+            y: hero.y + hero.h * 0.4 + (Math.random() - 0.5) * 20,
+            vx: (Math.random() - 0.5) * 45,
+            vy: -25 - Math.random() * 40,
+            size: 4,
+            color: "#4ade80",
+            life: 0.55,
+            maxLife: 0.55
+          });
+        }
+      }
+
+      if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
+        SFX.beep(240, 0.12, "sawtooth", 0.07);
       }
     }
   }
 }
 
 function stepEnemy003(e, scr, atkMult, playerSawEnemy) {
+  if (!e) return false;
+
   // Let shared js/physics.js handle the Start-Room Hat Alien AI & hat drop
-  if (!e || e.kind === "alien") return false;
+  if (e.kind === "alien") return false;
+
+  // Book 003 banded snake: crawls toward player, mouth-only 8 DMG bite + poison
+  if (e.kind === "snake") {
+    if (typeof stepSnakeEnemy003 === "function") {
+      return stepSnakeEnemy003(e, scr, atkMult, playerSawEnemy);
+    }
+    return true;
+  }
+
   return false;
 }
