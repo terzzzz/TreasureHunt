@@ -1,4 +1,4 @@
-// Stages/003/procgen003.js // Updated: 2026-12-06 (Book 003 Snake Spawns on Far Edge of Narrow Ceiling Platforms)
+// Stages/003/procgen003.js // Updated: 2026-12-07 (Armored Scorpion Spawns + Narrow-Edge Snakes)
 "use strict";
 
 // ============================================================================
@@ -27,6 +27,7 @@ const BOOK003_CFG = {
   coinsPerFloor: [4, 7],
   chickenEveryNFloors: 10,
   maxSnakesPerFloor: 2,
+  maxScorpionsPerFloor: 2,
 
   // Fixed Treasure Vault
   vaultSeed: 33333,
@@ -486,7 +487,7 @@ function buildSandMaze003(rng, opts = {}) {
 }
 
 // ============================================================================
-// PASS 2: PICKUPS & NARROW-PLATFORM SNAKE PLACEMENT
+// PASS 2: PICKUPS, NARROW-PLATFORM SNAKES & OPEN-PLATFORM SCORPIONS
 // ============================================================================
 function getWalkableShelfSpots003(scr, halfItemW = 18) {
   const innerLeft = BOOK003_CFG.wallW;
@@ -545,7 +546,6 @@ function spawnSnakesOnNarrowEdges003(scr, rng) {
       const rightHasCeiling = hasCeilingAbove(rightEdgeX, snakeW);
       if (!leftHasCeiling && !rightHasCeiling) continue;
 
-      // Find where the player drops onto `seg` from `aboveTier` so we pick the FAR edge
       const segMid = seg.x + seg.w * 0.5;
       let landingX = segMid;
       let bestOverlap = -1;
@@ -612,7 +612,7 @@ function spawnSnakesOnNarrowEdges003(scr, rng) {
       hp: 28,
       maxHp: 28,
       atk: 8,
-      contactDamage: 0, // Only the front mouth hitbox deals 8 bite damage + poison
+      contactDamage: 0,
       scoreValue: 300,
       facing: site.facing,
       state: "COILED",
@@ -627,6 +627,109 @@ function spawnSnakesOnNarrowEdges003(scr, rng) {
       patrolMinX: site.patrolMinX,
       patrolMaxX: site.patrolMaxX,
       mouthBox: null
+    });
+  }
+}
+
+/**
+ * Spawns armored scorpions (reduced 20% in size -> 56x38, higher HP -> 52) on
+ * open-headroom platforms so the player has room to jump or bait their poison tail strike.
+ */
+function spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex = 0) {
+  const scorpW = 56; // 20% smaller than standard ~70px width
+  const scorpH = 38; // 20% smaller than standard ~48px height
+  const innerLeft = BOOK003_CFG.wallW;
+  const exitCx = scr.exit ? scr.exit.x + scr.exit.w * 0.5 : -999;
+  const candidateSites = [];
+
+  for (let t = 1; t < (scr.tiers || []).length; t++) {
+    const tier = scr.tiers[t];
+    if (!tier || tier.isNarrow) continue;
+
+    const aboveTier = scr.tiers[t - 1];
+    const upperGaps = aboveTier ? (aboveTier.gaps || []) : [];
+
+    for (const seg of (tier.segments || [])) {
+      if (seg.w < 190) continue;
+
+      // Avoid placing on a segment that already holds a snake
+      const hasSnake = (scr.enemies || []).some(
+        en => en.kind === "snake" && en.tier === tier.tier && en.x >= seg.x && en.x <= seg.x + seg.w
+      );
+      if (hasSnake) continue;
+
+      const minX = Math.round(seg.x + 18);
+      const maxX = Math.round(seg.x + seg.w - scorpW - 18);
+      if (maxX <= minX + 36) continue;
+
+      // Prefer a patrol center offset from where the player drops down from above
+      const segMid = seg.x + seg.w * 0.5;
+      let dropX = segMid;
+      for (const g of upperGaps) {
+        const overlap = Math.min(g.x + g.w, seg.x + seg.w) - Math.max(g.x, seg.x);
+        if (overlap > 20) {
+          dropX = g.x + g.w * 0.5;
+          break;
+        }
+      }
+
+      let spawnX = dropX <= segMid
+        ? Math.min(maxX, Math.round(seg.x + seg.w * 0.72 - scorpW * 0.5))
+        : Math.max(minX, Math.round(seg.x + seg.w * 0.28 - scorpW * 0.5));
+
+      if (tier.tier === BOOK003_CFG.dropCount && Math.abs((spawnX + scorpW * 0.5) - exitCx) < 96) {
+        spawnX = exitCx > segMid ? minX : maxX;
+      }
+      if (tier.tier === 0 && spawnX < innerLeft + 180) continue;
+
+      candidateSites.push({
+        x: spawnX,
+        y: tier.y - scorpH,
+        w: scorpW,
+        h: scorpH,
+        facing: dropX <= spawnX ? -1 : 1,
+        tier: tier.tier,
+        patrolMinX: seg.x + 8,
+        patrolMaxX: seg.x + seg.w - scorpW - 8
+      });
+    }
+  }
+
+  for (let i = candidateSites.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [candidateSites[i], candidateSites[j]] = [candidateSites[j], candidateSites[i]];
+  }
+
+  const maxCount = stageIndex === 0 ? 1 : BOOK003_CFG.maxScorpionsPerFloor;
+  const chosen = candidateSites.slice(0, maxCount);
+
+  for (const site of chosen) {
+    scr.enemies.push({
+      kind: "scorpion",
+      x: site.x,
+      y: site.y,
+      w: site.w,
+      h: site.h,
+      vx: 0,
+      vy: 0,
+      hp: 52,           // Armored carapace: nearly double the snake's 28 HP
+      maxHp: 52,
+      atk: 12,
+      contactDamage: 0, // Active hitbox is the poison tail stinger thrust
+      scoreValue: 500,
+      facing: site.facing,
+      state: "PATROL",
+      stateTimer: 0,
+      animTimer: 0,
+      strikeCooldown: 0,
+      hurtTimer: 0,
+      stunTimer: 0,
+      deadTimer: 0,
+      alive: true,
+      tier: site.tier,
+      patrolMinX: site.patrolMinX,
+      patrolMaxX: site.patrolMaxX,
+      stingerBox: null
     });
   }
 }
@@ -665,6 +768,7 @@ function populateLandscapePickups003(scr, rng, stageIndex = 0) {
   }
 
   spawnSnakesOnNarrowEdges003(scr, rng);
+  spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex);
 }
 
 // ============================================================================
