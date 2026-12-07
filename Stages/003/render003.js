@@ -1,4 +1,4 @@
-// Stages/003/render003.js // Updated: 2026-12-06 (5-Frame Banded Snake Renderer + Poison HUD)
+// Stages/003/render003.js // Updated: 2026-12-07 (3-Column Scorpion Renderer at 80% Scale + Snake + Poison HUD)
 "use strict";
 
 const STAGE003_BASE_URL = (() => {
@@ -233,7 +233,6 @@ function drawStage003CoinsPickup(p, bob) {
 
 // ============================================================================
 // BOOK 003 5-FRAME SNAKE SPRITE SHEET (Stages/003/snake.png)
-// Frame 0: Coiled idle | Frame 1: Alert uncoil | Frames 2-4: Crawling sequence
 // ============================================================================
 const STAGE003_SNAKE_SPRITE = {
   candidates: [
@@ -241,9 +240,8 @@ const STAGE003_SNAKE_SPRITE = {
     resolveStage003AssetUrl("snake.jpeg"),
     resolveStage003AssetUrl("snake.jpg")
   ],
-  candidateIdx: 0,
   img: null,
-  frames: null, // Array of 5 trimmed transparent-BG canvases
+  frames: null,
   failed: false
 };
 
@@ -309,7 +307,6 @@ function sliceSnakeSheet003(img) {
 
   octx.putImageData(imgData, 0, 0);
 
-  // Detect non-empty horizontal bands corresponding to the 5 stacked snake poses
   const rowHasPixels = new Uint8Array(h);
   for (let y = 0; y < h; y++) {
     let count = 0;
@@ -380,7 +377,6 @@ function getSnakeFrames003() {
         entry.failed = true;
         return;
       }
-      entry.candidateIdx = idx;
       const img = new Image();
       img.onerror = () => tryLoad(idx + 1);
       img.src = entry.candidates[idx];
@@ -404,7 +400,6 @@ getSnakeFrames003();
 function getSnakeFrameIndex003(e) {
   if (e.state === "COILED") return 0;
   if (e.state === "ALERT") return 1;
-  // Smooth 4-step crawl cycle across extended poses 2 -> 3 -> 4 -> 3
   const cycle = [2, 3, 4, 3];
   const idx = Math.floor((e.animTimer || 0) * 9) % cycle.length;
   return cycle[idx];
@@ -417,7 +412,6 @@ function drawSnakeEnemy003(e) {
   const facing = e.facing === -1 ? -1 : 1;
 
   ctx.save();
-  // Anchor bottom-center on the floor so coiled & extended frames sit flush on the bridge
   const anchorX = e.x + (facing === 1 ? e.w - 38 : 38);
   const floorY = e.y + e.h;
 
@@ -427,7 +421,7 @@ function drawSnakeEnemy003(e) {
   if (frame) {
     const targetH = frameIdx === 0 ? 25 : (frameIdx === 1 ? 26 : 21);
     const drawW = Math.round(targetH * (frame.width / Math.max(1, frame.height)));
-    const drawX = Math.round(38 - drawW); // Keep head/mouth aligned at the front edge (+38)
+    const drawX = Math.round(38 - drawW);
     const drawY = -targetH + 1;
 
     ctx.imageSmoothingEnabled = false;
@@ -438,7 +432,6 @@ function drawSnakeEnemy003(e) {
     }
     ctx.imageSmoothingEnabled = true;
   } else {
-    // Fallback vector banded viper if image is still loading
     ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#1e1b18";
     ctx.fillRect(-34, -14, 70, 14);
     ctx.fillStyle = "#facc15";
@@ -448,7 +441,6 @@ function drawSnakeEnemy003(e) {
   }
   ctx.restore();
 
-  // Health bar when damaged or alerted
   if (e.hp < e.maxHp || e.state !== "COILED") {
     const barW = 46;
     const barX = Math.round(e.x + (e.w - barW) * 0.5);
@@ -463,6 +455,307 @@ function drawSnakeEnemy003(e) {
     drawEnemyStunStars(e);
   }
 
+  return true;
+}
+
+// ============================================================================
+// BOOK 003 3-COLUMN SCORPION SPRITE SHEET (Stages/003/scorpion.png)
+// Col 1: 4 walking frames | Col 2: 4 poison strike frames | Col 3: Dead look
+// Rendered at 80% scale (20% reduced size from full look)
+// ============================================================================
+const STAGE003_SCORPION_SPRITE = {
+  candidates: [
+    resolveStage003AssetUrl("scorpion.png"),
+    resolveStage003AssetUrl("scorpion.jpeg"),
+    resolveStage003AssetUrl("scorpion.jpg")
+  ],
+  img: null,
+  slices: null, // { walk: [4], strike: [4], dead: canvas }
+  failed: false
+};
+
+function sliceScorpionSheet003(img) {
+  const w = img.naturalWidth || img.width || 0;
+  const h = img.naturalHeight || img.height || 0;
+  if (w <= 0 || h <= 0) return null;
+
+  const off = document.createElement("canvas");
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext("2d");
+  octx.drawImage(img, 0, 0, w, h);
+
+  const imgData = octx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  const visited = new Uint8Array(w * h);
+  const stack = [];
+
+  const isBgWhite = (idx) => {
+    const p4 = idx * 4;
+    if (d[p4 + 3] < 24) return true;
+    const minC = Math.min(d[p4], d[p4 + 1], d[p4 + 2]);
+    const maxC = Math.max(d[p4], d[p4 + 1], d[p4 + 2]);
+    return minC >= 228 && (maxC - minC) <= 26;
+  };
+
+  for (let x = 0; x < w; x++) {
+    stack.push(x, (h - 1) * w + x);
+  }
+  for (let y = 1; y < h - 1; y++) {
+    stack.push(y * w, y * w + (w - 1));
+  }
+
+  while (stack.length > 0) {
+    const idx = stack.pop();
+    if (visited[idx]) continue;
+    visited[idx] = 1;
+    if (!isBgWhite(idx)) continue;
+
+    d[idx * 4 + 3] = 0;
+    const x = idx % w;
+    const y = (idx - x) / w;
+    if (x > 0 && !visited[idx - 1]) stack.push(idx - 1);
+    if (x < w - 1 && !visited[idx + 1]) stack.push(idx + 1);
+    if (y > 0 && !visited[idx - w]) stack.push(idx - w);
+    if (y < h - 1 && !visited[idx + w]) stack.push(idx + w);
+  }
+
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      const p4 = idx * 4;
+      if (d[p4 + 3] === 0) continue;
+      const minC = Math.min(d[p4], d[p4 + 1], d[p4 + 2]);
+      const maxC = Math.max(d[p4], d[p4 + 1], d[p4 + 2]);
+      if (minC >= 204 && (maxC - minC) <= 34) {
+        const keep = Math.max(0, Math.min(1, (238 - minC) / 34));
+        d[p4 + 3] = Math.round(d[p4 + 3] * keep);
+      }
+    }
+  }
+
+  octx.putImageData(imgData, 0, 0);
+
+  // Detect the 3 vertical column bands separated by white gutters
+  const colHasPixels = new Uint8Array(w);
+  for (let x = 0; x < w; x++) {
+    let count = 0;
+    for (let y = 0; y < h; y++) {
+      if (d[(y * w + x) * 4 + 3] > 28) count++;
+    }
+    if (count >= 4) colHasPixels[x] = 1;
+  }
+
+  const colBands = [];
+  let inCol = false;
+  let colStart = 0;
+  for (let x = 0; x < w; x++) {
+    if (colHasPixels[x] && !inCol) {
+      inCol = true;
+      colStart = x;
+    } else if (!colHasPixels[x] && inCol) {
+      if (x - colStart >= 24) {
+        colBands.push({ x0: colStart, x1: x - 1 });
+      }
+      inCol = false;
+    }
+  }
+  if (inCol && w - colStart >= 24) {
+    colBands.push({ x0: colStart, x1: w - 1 });
+  }
+
+  const cols = colBands.length === 3
+    ? colBands
+    : [
+        { x0: 0, x1: Math.floor(w * 0.30) },
+        { x0: Math.floor(w * 0.30) + 1, x1: Math.floor(w * 0.68) },
+        { x0: Math.floor(w * 0.68) + 1, x1: w - 1 }
+      ];
+
+  const extractRowsInCol = ({ x0, x1 }, expectedCount) => {
+    const rowHasPixels = new Uint8Array(h);
+    for (let y = 0; y < h; y++) {
+      let count = 0;
+      for (let x = x0; x <= x1; x++) {
+        if (d[(y * w + x) * 4 + 3] > 28) count++;
+      }
+      if (count >= 4) rowHasPixels[y] = 1;
+    }
+
+    const rowBands = [];
+    let inRow = false;
+    let rowStart = 0;
+    for (let y = 0; y < h; y++) {
+      if (rowHasPixels[y] && !inRow) {
+        inRow = true;
+        rowStart = y;
+      } else if (!rowHasPixels[y] && inRow) {
+        if (y - rowStart >= 14) {
+          rowBands.push({ y0: rowStart, y1: y - 1 });
+        }
+        inRow = false;
+      }
+    }
+    if (inRow && h - rowStart >= 14) {
+      rowBands.push({ y0: rowStart, y1: h - 1 });
+    }
+
+    const finalRows = rowBands.length === expectedCount
+      ? rowBands
+      : Array.from({ length: expectedCount }, (_, i) => ({
+          y0: Math.floor((i * h) / 4),
+          y1: Math.floor(((i + 1) * h) / 4) - 1
+        }));
+
+    return finalRows.map(({ y0, y1 }) => {
+      let minX = x1, minY = y1, maxX = x0, maxY = y0;
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          if (d[(y * w + x) * 4 + 3] > 22) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX < minX || maxY < minY) {
+        minX = x0; maxX = x1; minY = y0; maxY = y1;
+      }
+      const cw = Math.max(1, maxX - minX + 1);
+      const ch = Math.max(1, maxY - minY + 1);
+      const c = document.createElement("canvas");
+      c.width = cw;
+      c.height = ch;
+      c.getContext("2d").drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
+      return c;
+    });
+  };
+
+  const walkFrames = extractRowsInCol(cols[0], 4);
+  const strikeFrames = extractRowsInCol(cols[1], 4);
+  const deadFrames = extractRowsInCol(cols[2], 1);
+
+  return {
+    walk: walkFrames,
+    strike: strikeFrames,
+    dead: deadFrames[0] || walkFrames[0]
+  };
+}
+
+function getScorpionSlices003() {
+  const entry = STAGE003_SCORPION_SPRITE;
+  if (entry.failed) return null;
+  if (entry.slices) return entry.slices;
+
+  if (!entry.img) {
+    const tryLoad = (idx) => {
+      if (idx >= entry.candidates.length) {
+        entry.failed = true;
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => tryLoad(idx + 1);
+      img.src = entry.candidates[idx];
+      entry.img = img;
+    };
+    tryLoad(0);
+  }
+
+  if (entry.img && entry.img.complete && entry.img.naturalWidth > 0) {
+    try {
+      entry.slices = sliceScorpionSheet003(entry.img);
+    } catch (_) {
+      entry.failed = true;
+    }
+  }
+  return entry.slices;
+}
+
+getScorpionSlices003();
+
+function drawScorpionEnemy003(e) {
+  const slices = getScorpionSlices003();
+  const isDead = !e.alive || e.hp <= 0 || e.state === "DEAD";
+  if (isDead && (e.deadTimer || 0) <= 0) return true;
+
+  const facing = e.facing === -1 ? -1 : 1;
+  let frame = null;
+  let targetH = 38; // 20% reduced size from standard ~48px enemy height
+  let offsetX = 0;
+
+  if (slices) {
+    if (isDead) {
+      frame = slices.dead;
+      targetH = 30;
+    } else if (e.state === "STRIKE_READY") {
+      frame = slices.strike[0];
+      targetH = 34;
+    } else if (e.state === "STRIKE_WINDUP") {
+      frame = slices.strike[1];
+      targetH = 38;
+      offsetX = -5; // Coiled tail extends slightly behind the rear legs
+    } else if (e.state === "STRIKE_THRUST") {
+      frame = slices.strike[2];
+      targetH = 29;
+      offsetX = 14; // Extended stinger projects forward past the pincers
+    } else if (e.state === "STRIKE_RECOVER") {
+      frame = slices.strike[3];
+      targetH = 37;
+    } else {
+      const walkIdx = Math.floor((e.animTimer || 0) * 10) % slices.walk.length;
+      frame = slices.walk[walkIdx];
+      targetH = 38;
+    }
+  }
+
+  ctx.save();
+  if (isDead) {
+    ctx.globalAlpha = Math.min(1, Math.max(0.15, (e.deadTimer || 0) / 0.65));
+  }
+
+  const centerX = e.x + e.w * 0.5;
+  const floorY = e.y + e.h;
+
+  ctx.translate(centerX, floorY);
+  if (facing === -1) ctx.scale(-1, 1);
+
+  if (frame) {
+    const drawW = Math.round(targetH * (frame.width / Math.max(1, frame.height)));
+    const drawX = Math.round(-drawW * 0.5 + offsetX);
+    const drawY = -targetH + 1;
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(frame, drawX, drawY, drawW, targetH);
+
+    if (!isDead && e.hurtTimer > 0 && typeof drawRedFlashSprite === "function") {
+      drawRedFlashSprite(frame, drawX, drawY, drawW, targetH, 0.72);
+    }
+    ctx.imageSmoothingEnabled = true;
+  } else {
+    ctx.fillStyle = isDead ? "#374151" : (e.hurtTimer > 0 ? "#ef4444" : "#18181b");
+    ctx.fillRect(-26, -24, 52, 24);
+    ctx.fillStyle = "#eab308";
+    ctx.fillRect(-18, -22, 36, 4);
+  }
+  ctx.restore();
+
+  // Health bar while alive
+  if (!isDead && (e.hp < e.maxHp || e.state !== "PATROL")) {
+    const barW = 48;
+    const barX = Math.round(e.x + (e.w - barW) * 0.5);
+    const barY = Math.round(e.y - 10);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+    ctx.fillRect(barX, barY, barW, 4);
+    ctx.fillStyle = (e.stunTimer || 0) > 0 ? "#fde047" : "#f59e0b";
+    ctx.fillRect(barX, barY, barW * Math.max(0, e.hp / Math.max(1, e.maxHp)), 4);
+  }
+
+  if (!isDead && (e.stunTimer || 0) > 0 && typeof drawEnemyStunStars === "function") {
+    drawEnemyStunStars(e);
+  }
+
+  e._drawnTime003 = typeof game !== "undefined" ? game.elapsedTime : 0;
   return true;
 }
 
@@ -715,8 +1008,12 @@ const stage003Renderer = {
   },
 
   drawEnemy(e) {
-    if (e && e.kind === "snake") {
+    if (!e) return false;
+    if (e.kind === "snake") {
       return drawSnakeEnemy003(e);
+    }
+    if (e.kind === "scorpion") {
+      return drawScorpionEnemy003(e);
     }
     return false;
   },
@@ -844,6 +1141,16 @@ const stage003Renderer = {
   },
 
   drawFront(scr) {
+    // Ensure defeated scorpions render their broken-claw dead sprite even if core render skips !e.alive
+    const now = typeof game !== "undefined" ? game.elapsedTime : 0;
+    for (const e of (scr?.enemies || [])) {
+      if (e && e.kind === "scorpion" && (!e.alive || e.hp <= 0) && (e.deadTimer || 0) > 0) {
+        if (Math.abs(now - (e._drawnTime003 || -999)) > 0.005) {
+          drawScorpionEnemy003(e);
+        }
+      }
+    }
+
     const dust = SAND_DUST_SYSTEM.motes;
     if (dust && dust.length > 0) {
       ctx.save();
