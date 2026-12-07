@@ -1,4 +1,4 @@
-// Stages/003/render003.js // Updated: 2026-12-06 (Darken All bg00x Backgrounds by 20%)
+// Stages/003/render003.js // Updated: 2026-12-06 (5-Frame Banded Snake Renderer + Poison HUD)
 "use strict";
 
 const STAGE003_BASE_URL = (() => {
@@ -226,6 +226,241 @@ function drawStage003CoinsPickup(p, bob) {
         );
       }
     }
+  }
+
+  return true;
+}
+
+// ============================================================================
+// BOOK 003 5-FRAME SNAKE SPRITE SHEET (Stages/003/snake.png)
+// Frame 0: Coiled idle | Frame 1: Alert uncoil | Frames 2-4: Crawling sequence
+// ============================================================================
+const STAGE003_SNAKE_SPRITE = {
+  candidates: [
+    resolveStage003AssetUrl("snake.png"),
+    resolveStage003AssetUrl("snake.jpeg"),
+    resolveStage003AssetUrl("snake.jpg")
+  ],
+  candidateIdx: 0,
+  img: null,
+  frames: null, // Array of 5 trimmed transparent-BG canvases
+  failed: false
+};
+
+function sliceSnakeSheet003(img) {
+  const w = img.naturalWidth || img.width || 0;
+  const h = img.naturalHeight || img.height || 0;
+  if (w <= 0 || h <= 0) return null;
+
+  const off = document.createElement("canvas");
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext("2d");
+  octx.drawImage(img, 0, 0, w, h);
+
+  const imgData = octx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  const visited = new Uint8Array(w * h);
+  const stack = [];
+
+  const isBgWhite = (idx) => {
+    const p4 = idx * 4;
+    if (d[p4 + 3] < 24) return true;
+    const minC = Math.min(d[p4], d[p4 + 1], d[p4 + 2]);
+    const maxC = Math.max(d[p4], d[p4 + 1], d[p4 + 2]);
+    return minC >= 230 && (maxC - minC) <= 24;
+  };
+
+  for (let x = 0; x < w; x++) {
+    stack.push(x, (h - 1) * w + x);
+  }
+  for (let y = 1; y < h - 1; y++) {
+    stack.push(y * w, y * w + (w - 1));
+  }
+
+  while (stack.length > 0) {
+    const idx = stack.pop();
+    if (visited[idx]) continue;
+    visited[idx] = 1;
+    if (!isBgWhite(idx)) continue;
+
+    d[idx * 4 + 3] = 0;
+    const x = idx % w;
+    const y = (idx - x) / w;
+    if (x > 0 && !visited[idx - 1]) stack.push(idx - 1);
+    if (x < w - 1 && !visited[idx + 1]) stack.push(idx + 1);
+    if (y > 0 && !visited[idx - w]) stack.push(idx - w);
+    if (y < h - 1 && !visited[idx + w]) stack.push(idx + w);
+  }
+
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      const p4 = idx * 4;
+      if (d[p4 + 3] === 0) continue;
+      const minC = Math.min(d[p4], d[p4 + 1], d[p4 + 2]);
+      const maxC = Math.max(d[p4], d[p4 + 1], d[p4 + 2]);
+      if (minC >= 206 && (maxC - minC) <= 34) {
+        const keep = Math.max(0, Math.min(1, (240 - minC) / 34));
+        d[p4 + 3] = Math.round(d[p4 + 3] * keep);
+      }
+    }
+  }
+
+  octx.putImageData(imgData, 0, 0);
+
+  // Detect non-empty horizontal bands corresponding to the 5 stacked snake poses
+  const rowHasPixels = new Uint8Array(h);
+  for (let y = 0; y < h; y++) {
+    let count = 0;
+    for (let x = 0; x < w; x++) {
+      if (d[(y * w + x) * 4 + 3] > 28) count++;
+    }
+    if (count >= 6) rowHasPixels[y] = 1;
+  }
+
+  const bands = [];
+  let inBand = false;
+  let bandStart = 0;
+  for (let y = 0; y < h; y++) {
+    if (rowHasPixels[y] && !inBand) {
+      inBand = true;
+      bandStart = y;
+    } else if (!rowHasPixels[y] && inBand) {
+      if (y - bandStart >= 12) {
+        bands.push({ y0: bandStart, y1: y - 1 });
+      }
+      inBand = false;
+    }
+  }
+  if (inBand && h - bandStart >= 12) {
+    bands.push({ y0: bandStart, y1: h - 1 });
+  }
+
+  const frameSlices = bands.length === 5
+    ? bands
+    : [0, 1, 2, 3, 4].map(i => ({
+        y0: Math.floor((i * h) / 5),
+        y1: Math.floor(((i + 1) * h) / 5) - 1
+      }));
+
+  return frameSlices.map(({ y0, y1 }) => {
+    let minX = w, minY = y1, maxX = -1, maxY = y0;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = 0; x < w; x++) {
+        if (d[(y * w + x) * 4 + 3] > 22) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) {
+      minX = 0; maxX = w - 1; minY = y0; maxY = y1;
+    }
+    const cw = Math.max(1, maxX - minX + 1);
+    const ch = Math.max(1, maxY - minY + 1);
+    const frameCanvas = document.createElement("canvas");
+    frameCanvas.width = cw;
+    frameCanvas.height = ch;
+    frameCanvas.getContext("2d").drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
+    return frameCanvas;
+  });
+}
+
+function getSnakeFrames003() {
+  const entry = STAGE003_SNAKE_SPRITE;
+  if (entry.failed) return null;
+  if (entry.frames) return entry.frames;
+
+  if (!entry.img) {
+    const tryLoad = (idx) => {
+      if (idx >= entry.candidates.length) {
+        entry.failed = true;
+        return;
+      }
+      entry.candidateIdx = idx;
+      const img = new Image();
+      img.onerror = () => tryLoad(idx + 1);
+      img.src = entry.candidates[idx];
+      entry.img = img;
+    };
+    tryLoad(0);
+  }
+
+  if (entry.img && entry.img.complete && entry.img.naturalWidth > 0) {
+    try {
+      entry.frames = sliceSnakeSheet003(entry.img);
+    } catch (_) {
+      entry.failed = true;
+    }
+  }
+  return entry.frames;
+}
+
+getSnakeFrames003();
+
+function getSnakeFrameIndex003(e) {
+  if (e.state === "COILED") return 0;
+  if (e.state === "ALERT") return 1;
+  // Smooth 4-step crawl cycle across extended poses 2 -> 3 -> 4 -> 3
+  const cycle = [2, 3, 4, 3];
+  const idx = Math.floor((e.animTimer || 0) * 9) % cycle.length;
+  return cycle[idx];
+}
+
+function drawSnakeEnemy003(e) {
+  const frames = getSnakeFrames003();
+  const frameIdx = getSnakeFrameIndex003(e);
+  const frame = frames && frames[frameIdx] ? frames[frameIdx] : null;
+  const facing = e.facing === -1 ? -1 : 1;
+
+  ctx.save();
+  // Anchor bottom-center on the floor so coiled & extended frames sit flush on the bridge
+  const anchorX = e.x + (facing === 1 ? e.w - 38 : 38);
+  const floorY = e.y + e.h;
+
+  ctx.translate(anchorX, floorY);
+  if (facing === -1) ctx.scale(-1, 1);
+
+  if (frame) {
+    const targetH = frameIdx === 0 ? 25 : (frameIdx === 1 ? 26 : 21);
+    const drawW = Math.round(targetH * (frame.width / Math.max(1, frame.height)));
+    const drawX = Math.round(38 - drawW); // Keep head/mouth aligned at the front edge (+38)
+    const drawY = -targetH + 1;
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(frame, drawX, drawY, drawW, targetH);
+
+    if (e.hurtTimer > 0 && typeof drawRedFlashSprite === "function") {
+      drawRedFlashSprite(frame, drawX, drawY, drawW, targetH, 0.72);
+    }
+    ctx.imageSmoothingEnabled = true;
+  } else {
+    // Fallback vector banded viper if image is still loading
+    ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#1e1b18";
+    ctx.fillRect(-34, -14, 70, 14);
+    ctx.fillStyle = "#facc15";
+    for (let sx = -28; sx <= 24; sx += 14) {
+      ctx.fillRect(sx, -13, 6, 12);
+    }
+  }
+  ctx.restore();
+
+  // Health bar when damaged or alerted
+  if (e.hp < e.maxHp || e.state !== "COILED") {
+    const barW = 46;
+    const barX = Math.round(e.x + (e.w - barW) * 0.5);
+    const barY = Math.round(e.y - 10);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+    ctx.fillRect(barX, barY, barW, 4);
+    ctx.fillStyle = (e.stunTimer || 0) > 0 ? "#fde047" : "#22c55e";
+    ctx.fillRect(barX, barY, barW * Math.max(0, e.hp / Math.max(1, e.maxHp)), 4);
+  }
+
+  if ((e.stunTimer || 0) > 0 && typeof drawEnemyStunStars === "function") {
+    drawEnemyStunStars(e);
   }
 
   return true;
@@ -479,6 +714,13 @@ const stage003Renderer = {
     return false;
   },
 
+  drawEnemy(e) {
+    if (e && e.kind === "snake") {
+      return drawSnakeEnemy003(e);
+    }
+    return false;
+  },
+
   drawBack(scr) {
     const camY = syncVerticalCamera003(scr);
     const worldW = scr?.worldW || (typeof W === "number" ? W : 984);
@@ -614,10 +856,32 @@ const stage003Renderer = {
       ctx.restore();
     }
 
+    const camX = Math.round(GAME_CAMERA.x || 0);
+    const camY = Math.round(GAME_CAMERA.y || 0);
+    const viewW = GAME_CAMERA.viewW || 984;
+
+    // Active Poison Status Indicator (3 HP every 15s until floor transition)
+    if (typeof hero !== "undefined" && hero && hero.poisoned && game.state === "PLAY") {
+      const rem = Math.max(0, Number(hero.poisonTimer ?? 15));
+      const boxW = 220;
+      const boxX = camX + viewW * 0.5 - boxW * 0.5;
+      const boxY = camY + 58;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(20, 83, 45, 0.88)";
+      ctx.strokeStyle = "#4ade80";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(boxX, boxY, boxW, 22);
+      ctx.strokeRect(boxX, boxY, boxW, 22);
+
+      ctx.fillStyle = "#bbf7d0";
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`POISON 中毒 (-3 HP / ${rem.toFixed(1)}s)`, camX + viewW * 0.5, boxY + 15);
+      ctx.restore();
+    }
+
     if (scr && scr.poisonHealedBannerTimer > 0) {
-      const camX = Math.round(GAME_CAMERA.x || 0);
-      const camY = Math.round(GAME_CAMERA.y || 0);
-      const viewW = GAME_CAMERA.viewW || 984;
       const alpha = Math.min(1, scr.poisonHealedBannerTimer * 1.5);
 
       ctx.save();
