@@ -1,4 +1,4 @@
-// Stages/003/enemy003.js // Updated: 2026-12-06 (Per-Enemy Hook for stepEnemy003 + Mouth Bite + Poison)
+// Stages/003/enemy003.js // Updated: 2026-12-07 (Snake + Armored Poison-Tail Scorpion AI)
 "use strict";
 
 const BOOK003_SNAKE_CFG = {
@@ -12,6 +12,23 @@ const BOOK003_SNAKE_CFG = {
   mouthH: 18
 };
 
+const BOOK003_SCORPION_CFG = {
+  strikeDamage: 12,
+  patrolSpeedRatio: 0.42,
+  chaseSpeedRatio: 0.62,
+  detectRangeX: 380,
+  strikeTriggerRangeX: 102,
+  sameFloorTolY: 84,
+  readyDuration: 0.14,
+  windupDuration: 0.38,  // Tail coiled back with green venom bead
+  thrustDuration: 0.26,  // Extended horizontal stinger thrust
+  recoverDuration: 0.44, // Tail recoil recovery
+  strikeCooldown: 1.15,
+  stingerReachW: 36,
+  stingerH: 20,
+  deadDisplayDuration: 1.25
+};
+
 function getSnakeMouthHitbox003(e) {
   const mw = BOOK003_SNAKE_CFG.mouthW;
   const mh = BOOK003_SNAKE_CFG.mouthH;
@@ -21,6 +38,20 @@ function getSnakeMouthHitbox003(e) {
     y: e.y + 2,
     w: mw,
     h: mh
+  };
+}
+
+function getScorpionStingerHitbox003(e) {
+  const reachW = BOOK003_SCORPION_CFG.stingerReachW;
+  const sh = BOOK003_SCORPION_CFG.stingerH;
+  const sx = e.facing === 1
+    ? (e.x + e.w - 4)
+    : (e.x - reachW + 4);
+  return {
+    x: sx,
+    y: e.y + 8,
+    w: reachW,
+    h: sh
   };
 }
 
@@ -75,7 +106,6 @@ function stepSnakeEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
       e.state = "CRAWL";
     }
   } else {
-    // CRAWL state: slithers toward player along the narrow platform
     e.animTimer = (e.animTimer || 0) + dt;
     if (sameFloor) {
       if (Math.abs(heroCx - snakeCx) > 8) {
@@ -84,7 +114,6 @@ function stepSnakeEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
       e.vx = e.facing * crawlSpeed;
       e.x = Math.max(e.patrolMinX, Math.min(e.patrolMaxX, e.x + e.vx * dt));
     } else {
-      // Player dropped to another floor; coil back up
       e.vx = 0;
       e.state = "COILED";
     }
@@ -92,7 +121,6 @@ function stepSnakeEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
 
   e.mouthBox = getSnakeMouthHitbox003(e);
 
-  // Mouth-only bite collision: deals 8 damage and inflicts poison status
   if (
     e.state !== "COILED" &&
     e.biteCooldown <= 0 &&
@@ -148,6 +176,172 @@ function stepSnakeEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
     }
   }
 
-  // Return true so shared js/physics.js skips generic body-contact damage on the snake's tail
+  return true;
+}
+
+function stepScorpionEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
+  if (!e || e.kind !== "scorpion") return false;
+
+  const dt = 1 / 60;
+
+  // Handle death transition so the broken-claw dead frame stays visible briefly
+  if (!e.alive || e.hp <= 0 || e.state === "DEAD") {
+    if (e.state !== "DEAD") {
+      e.state = "DEAD";
+      e.alive = false;
+      e.vx = 0;
+      e.deadTimer = BOOK003_SCORPION_CFG.deadDisplayDuration;
+    } else if ((e.deadTimer || 0) > 0) {
+      e.deadTimer = Math.max(0, e.deadTimer - dt);
+    }
+    return true;
+  }
+
+  if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - dt);
+  if (e.strikeCooldown > 0) e.strikeCooldown = Math.max(0, e.strikeCooldown - dt);
+
+  if ((e.stunTimer || 0) > 0) {
+    e.stunTimer = Math.max(0, e.stunTimer - dt);
+    e.vx = 0;
+    return true;
+  }
+
+  if (typeof hero === "undefined" || !hero) return true;
+
+  const playerWalk = Math.max(120, Number(hero.stats?.walkSpeed) || 170);
+  const patrolSpeed = playerWalk * BOOK003_SCORPION_CFG.patrolSpeedRatio;
+  const chaseSpeed = playerWalk * BOOK003_SCORPION_CFG.chaseSpeedRatio;
+
+  const heroBox = { x: hero.x, y: hero.y, w: hero.w || 36, h: hero.h || 54 };
+  const heroCx = heroBox.x + heroBox.w * 0.5;
+  const heroFootY = heroBox.y + heroBox.h;
+
+  const scorpCx = e.x + e.w * 0.5;
+  const scorpFootY = e.y + e.h;
+  const sameFloor = Math.abs(heroFootY - scorpFootY) <= BOOK003_SCORPION_CFG.sameFloorTolY;
+  const distX = Math.abs(heroCx - scorpCx);
+
+  // 4-step poison tail strike sequence (Column 2 frames 0 -> 1 -> 2 -> 3)
+  if (e.state === "STRIKE_READY") {
+    e.vx = 0;
+    e.stateTimer -= dt;
+    if (e.stateTimer <= 0) {
+      e.state = "STRIKE_WINDUP";
+      e.stateTimer = BOOK003_SCORPION_CFG.windupDuration;
+    }
+  } else if (e.state === "STRIKE_WINDUP") {
+    e.vx = 0;
+    e.stateTimer -= dt;
+    if (e.stateTimer <= 0) {
+      e.state = "STRIKE_THRUST";
+      e.stateTimer = BOOK003_SCORPION_CFG.thrustDuration;
+      e.hasStruckThisSwing = false;
+      if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
+        SFX.beep(310, 0.09, "triangle", 0.07, 170);
+      }
+    }
+  } else if (e.state === "STRIKE_THRUST") {
+    e.vx = 0;
+    e.stateTimer -= dt;
+    e.stingerBox = getScorpionStingerHitbox003(e);
+
+    if (
+      !e.hasStruckThisSwing &&
+      (hero.invulnTimer || 0) <= 0 &&
+      typeof game !== "undefined" &&
+      game.state === "PLAY" &&
+      rectsOverlap003(e.stingerBox, heroBox)
+    ) {
+      e.hasStruckThisSwing = true;
+      const dmg = Math.max(1, Math.round(BOOK003_SCORPION_CFG.strikeDamage * (Number.isFinite(atkMult) ? atkMult : 1)));
+      const kbX = e.facing * 220;
+
+      if (typeof damageHero === "function") {
+        damageHero(dmg, kbX, -185, 0.8);
+      } else {
+        hero.hp = Math.max(0, (hero.hp || 0) - dmg);
+        hero.invulnTimer = 0.8;
+        hero.vx = kbX;
+        hero.vy = -185;
+        if (hero.hp <= 0) {
+          game.state = "GAMEOVER";
+          if (typeof SFX !== "undefined" && typeof SFX.syncBgm === "function") {
+            SFX.syncBgm();
+          }
+        }
+      }
+
+      if (typeof applyPoison003 === "function") {
+        applyPoison003();
+      } else {
+        hero.poisoned = true;
+        hero.poisonTickTimer = 15.0;
+        hero.poisonTimer = 15.0;
+      }
+
+      if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
+        SFX.beep(175, 0.18, "sawtooth", 0.11);
+      }
+
+      if (Array.isArray(game.particles)) {
+        for (let i = 0; i < 12; i++) {
+          game.particles.push({
+            x: e.stingerBox.x + e.stingerBox.w * 0.5,
+            y: e.stingerBox.y + e.stingerBox.h * 0.5,
+            vx: (Math.random() - 0.5) * 140,
+            vy: -35 - Math.random() * 85,
+            size: 4,
+            color: i % 2 === 0 ? "#4ade80" : "#ef4444",
+            life: 0.5,
+            maxLife: 0.5
+          });
+        }
+      }
+    }
+
+    if (e.stateTimer <= 0) {
+      e.state = "STRIKE_RECOVER";
+      e.stateTimer = BOOK003_SCORPION_CFG.recoverDuration;
+      e.stingerBox = null;
+    }
+  } else if (e.state === "STRIKE_RECOVER") {
+    e.vx = 0;
+    e.stateTimer -= dt;
+    if (e.stateTimer <= 0) {
+      e.state = "PATROL";
+      e.strikeCooldown = BOOK003_SCORPION_CFG.strikeCooldown;
+    }
+  } else {
+    // Walking patrol / chase (Column 1 frames 0..3)
+    e.animTimer = (e.animTimer || 0) + dt;
+
+    if (sameFloor && distX <= BOOK003_SCORPION_CFG.detectRangeX) {
+      if (Math.abs(heroCx - scorpCx) > 6) {
+        e.facing = heroCx < scorpCx ? -1 : 1;
+      }
+
+      if (distX <= BOOK003_SCORPION_CFG.strikeTriggerRangeX && e.strikeCooldown <= 0) {
+        e.vx = 0;
+        e.state = "STRIKE_READY";
+        e.stateTimer = BOOK003_SCORPION_CFG.readyDuration;
+      } else if (distX > BOOK003_SCORPION_CFG.strikeTriggerRangeX - 10) {
+        e.vx = e.facing * chaseSpeed;
+        e.x = Math.max(e.patrolMinX, Math.min(e.patrolMaxX, e.x + e.vx * dt));
+      } else {
+        e.vx = 0;
+      }
+    } else {
+      e.vx = e.facing * patrolSpeed;
+      e.x += e.vx * dt;
+      if (e.x <= e.patrolMinX) {
+        e.x = e.patrolMinX;
+        e.facing = 1;
+      } else if (e.x >= e.patrolMaxX) {
+        e.x = e.patrolMaxX;
+        e.facing = -1;
+      }
+    }
+  }
+
   return true;
 }
