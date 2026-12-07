@@ -1,4 +1,4 @@
-// Stages/003/physics003.js // Updated: 2026-12-06 (Snake AI Routing + 15s/3HP Poison Sync)
+// Stages/003/physics003.js // Updated: 2026-12-07 (Snake + Scorpion Routing & Dead-Look Timer)
 "use strict";
 
 const SAND_DUST_SYSTEM = {
@@ -86,6 +86,22 @@ function stepWeather003(scr) {
     scr.poisonHealedBannerTimer = Math.max(0, scr.poisonHealedBannerTimer - dt);
   }
 
+  // Keep dead scorpion display timer ticking even if shared physics skips !e.alive
+  if (scr && Array.isArray(scr.enemies)) {
+    for (const e of scr.enemies) {
+      if (e && e.kind === "scorpion" && (!e.alive || e.hp <= 0)) {
+        if (e.state !== "DEAD") {
+          e.state = "DEAD";
+          e.alive = false;
+          e.vx = 0;
+          e.deadTimer = 1.25;
+        } else if ((e.deadTimer || 0) > 0) {
+          e.deadTimer = Math.max(0, e.deadTimer - dt);
+        }
+      }
+    }
+  }
+
   // Tick active poison: 3 HP damage every 15 seconds
   if (typeof hero !== "undefined" && hero && hero.poisoned && game.state === "PLAY") {
     const curTimer = Number.isFinite(hero.poisonTickTimer) ? hero.poisonTickTimer : 15.0;
@@ -136,10 +152,16 @@ function stepEnemy003(e, scr, atkMult, playerSawEnemy) {
   // Let shared js/physics.js handle the Start-Room Hat Alien AI & hat drop
   if (e.kind === "alien") return false;
 
-  // Book 003 banded snake: crawls toward player, mouth-only 8 DMG bite + poison
   if (e.kind === "snake") {
     if (typeof stepSnakeEnemy003 === "function") {
       return stepSnakeEnemy003(e, scr, atkMult, playerSawEnemy);
+    }
+    return true;
+  }
+
+  if (e.kind === "scorpion") {
+    if (typeof stepScorpionEnemy003 === "function") {
+      return stepScorpionEnemy003(e, scr, atkMult, playerSawEnemy);
     }
     return true;
   }
