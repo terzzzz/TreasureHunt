@@ -1,4 +1,4 @@
-// Stages/003/physics003.js // Updated: 2026-12-07 (Snake + Scorpion Routing & Dead-Look Timer)
+// Stages/003/physics003.js // Updated: 2026-12-08 (Shaft Wall/Floor Bounds Clamp + Snake/Scorpion Routing)
 "use strict";
 
 const SAND_DUST_SYSTEM = {
@@ -45,6 +45,42 @@ function isSandStageActive003(scr) {
   return id === "003";
 }
 
+function enforceShaftBounds003(scr) {
+  if (typeof hero === "undefined" || !hero) return;
+  const worldW = (scr && scr.worldW) || BOOK003_CFG.worldW;
+  const worldH = (scr && scr.worldH) || BOOK003_CFG.worldH;
+  const innerLeft = BOOK003_CFG.wallW;
+  const innerRight = worldW - BOOK003_CFG.wallW;
+  const ceilingBottom = BOOK003_CFG.ceilingH;
+  const floorTop = worldH - BOOK003_CFG.floorH;
+
+  if (!Number.isFinite(hero.vx)) hero.vx = 0;
+  if (!Number.isFinite(hero.vy)) hero.vy = 0;
+  hero.vx = Math.max(-850, Math.min(850, hero.vx));
+  hero.vy = Math.max(-950, Math.min(950, hero.vy));
+
+  const hw = hero.w || 36;
+  const hh = hero.h || 54;
+  const maxX = Math.max(innerLeft, innerRight - hw);
+
+  if (!Number.isFinite(hero.x) || hero.x < innerLeft) {
+    hero.x = innerLeft;
+    if (hero.vx < 0) hero.vx = 0;
+  } else if (hero.x > maxX) {
+    hero.x = maxX;
+    if (hero.vx > 0) hero.vx = 0;
+  }
+
+  if (!Number.isFinite(hero.y) || hero.y < ceilingBottom) {
+    hero.y = ceilingBottom;
+    if (hero.vy < 0) hero.vy = 0;
+  } else if (hero.y + hh > floorTop) {
+    hero.y = floorTop - hh;
+    if (hero.vy > 0) hero.vy = 0;
+    hero.grounded = true;
+  }
+}
+
 // Poison status helpers (3 HP every 15s; resets 15s timer on re-bite; cleared + "POISON HEALED" on floor transition)
 function applyPoison003() {
   if (typeof hero === "undefined" || !hero) return;
@@ -74,6 +110,7 @@ function stepWeather003(scr) {
     game.worldW = worldW;
     game.worldH = worldH;
   }
+  enforceShaftBounds003(scr);
   SAND_DUST_SYSTEM.step(dt, worldW, worldH);
 
   // Clear poison automatically upon entering a new floor
