@@ -1,4 +1,4 @@
-// js/main.js // Updated: 2026-12-08 (Full-Screen Portrait Menus + 1:1 Touch Hitboxes)
+// js/main.js // Updated: 2026-12-08 (Book 3 Start-Room Alien-Only + Outer-Wall Bounds Guard)
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
@@ -356,7 +356,78 @@ function updateRoomTimer(dt) {
   }
 }
 
+function enforceRoomBounds(scr) {
+  if (!scr || typeof hero === "undefined" || !hero) return;
+  const worldW = scr.worldW || game.worldW || W;
+  const worldH = scr.worldH || game.worldH || H;
+
+  if (!Number.isFinite(hero.vx)) hero.vx = 0;
+  if (!Number.isFinite(hero.vy)) hero.vy = 0;
+  hero.vx = Math.max(-850, Math.min(850, hero.vx));
+  hero.vy = Math.max(-950, Math.min(950, hero.vy));
+
+  let innerLeft = 24;
+  let innerRight = worldW - 24;
+  let ceilingBottom = null;
+  let floorTop = null;
+
+  if (Array.isArray(scr.solids)) {
+    for (const s of scr.solids) {
+      if (!s) continue;
+      // Full-height left/right boundary walls (e.g. 24px in Books 1/2, 177px in Book 3)
+      if (s.h >= worldH * 0.75 && s.w < worldW * 0.4) {
+        if (s.x <= 4) {
+          innerLeft = Math.max(innerLeft, s.x + s.w);
+        } else if (s.x + s.w >= worldW - 4) {
+          innerRight = Math.min(innerRight, s.x);
+        }
+      }
+      // Full-width top ceiling or solid full-width bottom floor
+      if (s.w >= worldW * 0.9 && s.h < worldH * 0.25) {
+        if (s.y <= 4) {
+          ceilingBottom = ceilingBottom === null ? (s.y + s.h) : Math.max(ceilingBottom, s.y + s.h);
+        } else if (s.y + s.h >= worldH - 4) {
+          floorTop = floorTop === null ? s.y : Math.min(floorTop, s.y);
+        }
+      }
+    }
+  }
+
+  const hw = hero.w || 36;
+  const hh = hero.h || 54;
+  const maxHeroX = Math.max(innerLeft, innerRight - hw);
+
+  if (!Number.isFinite(hero.x) || hero.x < innerLeft) {
+    hero.x = innerLeft;
+    if (hero.vx < 0) hero.vx = 0;
+  } else if (hero.x > maxHeroX) {
+    hero.x = maxHeroX;
+    if (hero.vx > 0) hero.vx = 0;
+  }
+
+  if (ceilingBottom !== null && (!Number.isFinite(hero.y) || hero.y < ceilingBottom)) {
+    hero.y = ceilingBottom;
+    if (hero.vy < 0) hero.vy = 0;
+  }
+
+  if (floorTop !== null && hero.y + hh > floorTop) {
+    hero.y = floorTop - hh;
+    if (hero.vy > 0) hero.vy = 0;
+    hero.grounded = true;
+  }
+}
+
 function loadScreenObject(scr) {
+  const stageId = String((scr && scr.stageId) || game.stageId || "001").padStart(3, "0");
+  if (
+    scr &&
+    stageId === "003" &&
+    (scr.roomType === "START" || game.transitions === 0) &&
+    Array.isArray(scr.enemies)
+  ) {
+    scr.enemies = scr.enemies.filter((e) => e && e.kind === "alien");
+  }
+
   game.activeScreen = scr;
   game.roomType = scr.roomType || "START";
   game.worldW = scr.worldW || W;
@@ -383,6 +454,7 @@ function loadScreenObject(scr) {
     }
   }
 
+  enforceRoomBounds(scr);
   syncViewportMode();
   updatePortraitAwareCamera(0, true);
 }
@@ -793,8 +865,11 @@ function updateTick() {
   }
 
   stepHero(input, game.activeScreen);
+  enforceRoomBounds(game.activeScreen);
   stepProjectilesAndPickups(game.activeScreen);
+  enforceRoomBounds(game.activeScreen);
   stepEnemies(game.activeScreen);
+  enforceRoomBounds(game.activeScreen);
   stepParticles();
   if (PORTRAIT_VIEW.isPortrait) {
     updatePortraitAwareCamera(DT);
