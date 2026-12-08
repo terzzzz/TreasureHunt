@@ -55,8 +55,11 @@
       image-rendering: crisp-edges;
       touch-action: none;
     }
+
+    /* Scoreboard Overlay — Enlarged Portrait Typography & Touch Targets */
     #ub-sb-overlay {
       touch-action: auto;
+      font-size: clamp(15px, 3.8vw, 18px) !important;
     }
     #ub-sb-overlay, #ub-sb-overlay * {
       user-select: auto;
@@ -66,6 +69,37 @@
     #ub-sb-scroll {
       touch-action: pan-y;
       -webkit-overflow-scrolling: touch;
+      font-size: clamp(14px, 3.6vw, 17px) !important;
+    }
+    @media (pointer: coarse), (max-width: 768px) {
+      #ub-sb-overlay > div {
+        width: 96vw !important;
+        max-width: 96vw !important;
+        max-height: 92dvh !important;
+        padding: 14px 12px !important;
+      }
+      #ub-sb-overlay h1,
+      #ub-sb-overlay h2,
+      #ub-sb-overlay h3 {
+        font-size: clamp(20px, 5.4vw, 26px) !important;
+        line-height: 1.25 !important;
+      }
+      #ub-sb-overlay button,
+      #ub-sb-overlay select,
+      #ub-sb-overlay input {
+        font-size: clamp(14px, 3.8vw, 17px) !important;
+        min-height: 42px !important;
+        padding: 8px 12px !important;
+      }
+      #ub-sb-overlay table,
+      #ub-sb-overlay th,
+      #ub-sb-overlay td,
+      #ub-sb-scroll div,
+      #ub-sb-scroll span,
+      #ub-sb-scroll p {
+        font-size: clamp(14px, 3.6vw, 17px) !important;
+        line-height: 1.4 !important;
+      }
     }
 
     /* Instant Frame-1 Notebook Loading Overlay */
@@ -102,17 +136,17 @@
       display: inline-block;
       background: #0f172a;
       color: #facc15;
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.08em;
-      padding: 3px 8px;
+      padding: 4px 9px;
       border-radius: 3px;
       margin-bottom: 10px;
     }
     .ub-boot-title {
       margin: 0 0 4px 0;
       font-family: sans-serif;
-      font-size: clamp(18px, 4.2vw, 24px);
+      font-size: clamp(22px, 5.4vw, 28px);
       font-weight: 800;
       color: #0f172a;
       line-height: 1.25;
@@ -120,7 +154,7 @@
     .ub-boot-sub {
       margin: 0 0 18px 0;
       font-family: sans-serif;
-      font-size: clamp(12px, 3vw, 14px);
+      font-size: clamp(14px, 3.6vw, 17px);
       font-weight: 700;
       color: #334155;
     }
@@ -144,7 +178,7 @@
       justify-content: space-between;
       align-items: center;
       margin-top: 8px;
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 700;
       color: #1e293b;
       gap: 8px;
@@ -157,7 +191,7 @@
     #ub-boot-pct {
       flex-shrink: 0;
       font-family: monospace;
-      font-size: 13px;
+      font-size: 14px;
     }
     #ub-boot-error {
       display: none;
@@ -168,24 +202,24 @@
       border-radius: 4px;
       color: #991b1b;
       font-family: sans-serif;
-      font-size: 12px;
+      font-size: 13px;
       line-height: 1.4;
     }
     #ub-boot-retry {
       display: inline-block;
       margin-top: 8px;
-      padding: 8px 16px;
+      padding: 10px 18px;
       background: #16a34a;
       color: #ffffff;
       border: 2px solid #14532d;
       border-radius: 4px;
       font-family: sans-serif;
-      font-size: 13px;
+      font-size: 14px;
       font-weight: 700;
       cursor: pointer;
     }
 
-    /* On-Screen Runtime Error Diagnostic Overlay (Hidden unless an error occurs) */
+    /* On-Screen Runtime Error Diagnostic Overlay */
     #ub-error-hud {
       display: none;
       position: fixed;
@@ -197,7 +231,7 @@
       padding: 14px;
       color: #f8fafc;
       font-family: monospace;
-      font-size: 12px;
+      font-size: 13px;
       overflow: auto;
       user-select: text;
       -webkit-user-select: text;
@@ -299,12 +333,29 @@
     })();
 
     (function setupViewportController() {
-      const targetRatio = 984 / 621;
+      const DESKTOP_W = 984;
+      const DESKTOP_H = 621;
+      const DESKTOP_RATIO = DESKTOP_W / DESKTOP_H;
+      const PORTRAIT_BASE_W = 540; // Narrower logical width enlarges all canvas UI & fonts ~1.8x on mobile
+
+      function isNonDesktopDevice() {
+        const vv = window.visualViewport;
+        const vw = vv ? vv.width : (window.innerWidth || document.documentElement.clientWidth || DESKTOP_W);
+        const vh = vv ? vv.height : (window.innerHeight || document.documentElement.clientHeight || DESKTOP_H);
+        const isTouch = navigator.maxTouchPoints > 0 || window.matchMedia("(pointer: coarse)").matches;
+        const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || "");
+        return isTouch || isMobileUA || vh > vw;
+      }
+
+      window.isNonDesktopDevice = isNonDesktopDevice;
+      window.isPortraitViewport = function() {
+        return isNonDesktopDevice();
+      };
 
       function apply() {
         const vv = window.visualViewport;
-        const rawW = vv ? vv.width : (window.innerWidth || document.documentElement.clientWidth || 984);
-        const rawH = vv ? vv.height : (window.innerHeight || document.documentElement.clientHeight || 621);
+        const rawW = vv ? vv.width : (window.innerWidth || document.documentElement.clientWidth || DESKTOP_W);
+        const rawH = vv ? vv.height : (window.innerHeight || document.documentElement.clientHeight || DESKTOP_H);
         const vw = Math.max(1, Math.floor(rawW));
         const vh = Math.max(1, Math.floor(rawH));
 
@@ -320,25 +371,68 @@
         wrap.style.width = vw + "px";
         wrap.style.height = vh + "px";
 
-        if (typeof syncViewportMode === "function") {
-          syncViewportMode();
-        } else if (vh > vw) {
-          canvas.style.width = vw + "px";
-          canvas.style.height = vh + "px";
-        } else {
-          const cs = getComputedStyle(wrap);
-          const availW = Math.max(120, vw - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
-          const availH = Math.max(120, vh - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
+        const usePortrait = isNonDesktopDevice();
 
-          let drawW = availW;
-          let drawH = drawW / targetRatio;
-          if (drawH > availH) {
-            drawH = availH;
-            drawW = drawH * targetRatio;
+        if (usePortrait) {
+          // Rescale logical canvas to portrait (540px wide) so intro, char-select, and scoreboard are large & legible
+          const screenAspect = vh >= vw ? (vh / vw) : (16 / 9);
+          const logicalW = PORTRAIT_BASE_W;
+          const logicalH = Math.max(780, Math.min(1180, Math.round(PORTRAIT_BASE_W * screenAspect)));
+
+          if (canvas.width !== logicalW) canvas.width = logicalW;
+          if (canvas.height !== logicalH) canvas.height = logicalH;
+          if (typeof W !== "undefined") window.W = logicalW;
+          if (typeof H !== "undefined") window.H = logicalH;
+
+          if (typeof GAME_CAMERA !== "undefined" && GAME_CAMERA) {
+            GAME_CAMERA.isPortrait = true;
+            GAME_CAMERA.viewW = logicalW;
+            GAME_CAMERA.viewH = logicalH;
           }
 
-          canvas.style.width = Math.floor(drawW) + "px";
-          canvas.style.height = Math.floor(drawH) + "px";
+          if (vh >= vw) {
+            canvas.style.width = vw + "px";
+            canvas.style.height = vh + "px";
+          } else {
+            const portraitRatio = logicalW / logicalH;
+            const drawH = vh;
+            const drawW = Math.floor(drawH * portraitRatio);
+            canvas.style.width = drawW + "px";
+            canvas.style.height = drawH + "px";
+          }
+
+          if (typeof syncViewportMode === "function") {
+            syncViewportMode();
+          }
+        } else {
+          if (canvas.width !== DESKTOP_W) canvas.width = DESKTOP_W;
+          if (canvas.height !== DESKTOP_H) canvas.height = DESKTOP_H;
+          if (typeof W !== "undefined") window.W = DESKTOP_W;
+          if (typeof H !== "undefined") window.H = DESKTOP_H;
+
+          if (typeof GAME_CAMERA !== "undefined" && GAME_CAMERA) {
+            GAME_CAMERA.isPortrait = false;
+            GAME_CAMERA.viewW = DESKTOP_W;
+            GAME_CAMERA.viewH = DESKTOP_H;
+          }
+
+          if (typeof syncViewportMode === "function") {
+            syncViewportMode();
+          } else {
+            const cs = getComputedStyle(wrap);
+            const availW = Math.max(120, vw - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+            const availH = Math.max(120, vh - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
+
+            let drawW = availW;
+            let drawH = drawW / DESKTOP_RATIO;
+            if (drawH > availH) {
+              drawH = availH;
+              drawW = drawH * DESKTOP_RATIO;
+            }
+
+            canvas.style.width = Math.floor(drawW) + "px";
+            canvas.style.height = Math.floor(drawH) + "px";
+          }
         }
 
         if (window.scrollY !== 0 || window.scrollX !== 0) {
@@ -347,8 +441,7 @@
       }
 
       async function tryEnterMobileFullscreen(e) {
-        const isTouch = navigator.maxTouchPoints > 0 || window.matchMedia("(pointer: coarse)").matches;
-        if (!isTouch) return;
+        if (!isNonDesktopDevice()) return;
         if (e && e.target && e.target.closest("#ub-sb-overlay, #ub-boot-loader, #ub-error-hud")) return;
 
         const root = document.documentElement;
@@ -361,8 +454,8 @@
         } catch (_) {}
 
         try {
-          if (screen.orientation && screen.orientation.lock && window.innerWidth >= window.innerHeight) {
-            await screen.orientation.lock("landscape");
+          if (screen.orientation && screen.orientation.lock) {
+            await screen.orientation.lock("portrait");
           }
         } catch (_) {}
 
