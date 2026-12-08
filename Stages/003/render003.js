@@ -1,4 +1,4 @@
-// Stages/003/render003.js // Updated: 2026-12-08 (Row-First 3x4 Scorpion Slicer + Unclipped Poison Thrust)
+// Stages/003/render003.js // Updated: 2026-12-08 (Direct scorpion.jpg Reference + 3-Column Island Slicer + 1s Death)
 "use strict";
 
 const STAGE003_BASE_URL = (() => {
@@ -18,6 +18,13 @@ function resolveStage003AssetUrl(relPath) {
   }
 }
 
+function trackStage003Image(img) {
+  if (img && typeof window !== "undefined" && window.StageLoadGate) {
+    window.StageLoadGate.track(img);
+  }
+  return img;
+}
+
 // ============================================================================
 // SUBTERRANEAN SHAFT BACKGROUND IMAGES (Stages/003/bg/)
 // ============================================================================
@@ -34,9 +41,12 @@ function getDirectStage003Bg(key) {
 
   if (!entry.img && !entry.failed) {
     const img = new Image();
-    img.onerror = () => { entry.failed = true; };
+    img.onerror = () => {
+      entry.failed = true;
+      img._loadFailed = true;
+    };
     img.src = entry.src;
-    entry.img = img;
+    entry.img = trackStage003Image(img);
   }
 
   if (entry.img && entry.img.complete && entry.img.naturalWidth > 0) {
@@ -162,9 +172,12 @@ function getCleanCoinsSprite003() {
 
   if (!entry.img) {
     const img = new Image();
-    img.onerror = () => { entry.failed = true; };
+    img.onerror = () => {
+      entry.failed = true;
+      img._loadFailed = true;
+    };
     img.src = entry.src;
-    entry.img = img;
+    entry.img = trackStage003Image(img);
   }
 
   if (entry.img.complete && entry.img.naturalWidth > 0) {
@@ -172,6 +185,7 @@ function getCleanCoinsSprite003() {
       entry.canvas = cleanWhiteBgAndTrimCoins003(entry.img);
     } catch (_) {
       entry.failed = true;
+      entry.img._loadFailed = true;
     }
   }
   return entry.canvas;
@@ -378,9 +392,12 @@ function getSnakeFrames003() {
         return;
       }
       const img = new Image();
-      img.onerror = () => tryLoad(idx + 1);
+      img.onerror = () => {
+        img._loadFailed = true;
+        tryLoad(idx + 1);
+      };
       img.src = entry.candidates[idx];
-      entry.img = img;
+      entry.img = trackStage003Image(img);
     };
     tryLoad(0);
   }
@@ -390,6 +407,7 @@ function getSnakeFrames003() {
       entry.frames = sliceSnakeSheet003(entry.img);
     } catch (_) {
       entry.failed = true;
+      entry.img._loadFailed = true;
     }
   }
   return entry.frames;
@@ -459,16 +477,13 @@ function drawSnakeEnemy003(e) {
 }
 
 // ============================================================================
-// BOOK 003 3-COLUMN x 4-ROW SCORPION SPRITE SHEET (Stages/003/scorpion.png)
-// Row-first slicer so Row 2 Col 1's extended poison stinger never clips against Col 2
-// Col 1: 4 walking frames | Col 2: 4 poison strike frames | Col 3: Dead look
+// BOOK 003 3-COLUMN SCORPION SPRITE SHEET (Stages/003/scorpion.jpg)
+// Column 1 (top->bottom): 4 walking frames
+// Column 2 (top->bottom): 4 attacking + recovery frames (with green poison stinger)
+// Column 3 (top-right):   Death appearance (shown for 1.0 sec then vanishes)
 // ============================================================================
 const STAGE003_SCORPION_SPRITE = {
-  candidates: [
-    resolveStage003AssetUrl("scorpion.png"),
-    resolveStage003AssetUrl("scorpion.jpeg"),
-    resolveStage003AssetUrl("scorpion.jpg")
-  ],
+  src: resolveStage003AssetUrl("scorpion.jpg"),
   img: null,
   slices: null, // { walk: [4], strike: [4], dead: canvas }
   failed: false
@@ -495,7 +510,7 @@ function sliceScorpionSheet003(img) {
     if (d[p4 + 3] < 24) return true;
     const minC = Math.min(d[p4], d[p4 + 1], d[p4 + 2]);
     const maxC = Math.max(d[p4], d[p4 + 1], d[p4 + 2]);
-    return minC >= 220 && (maxC - minC) <= 28;
+    return minC >= 224 && (maxC - minC) <= 28;
   };
 
   for (let x = 0; x < w; x++) {
@@ -528,18 +543,17 @@ function sliceScorpionSheet003(img) {
     }
   }
 
-  // Clear faint grey JPEG/shadow lines in gutters so they never merge rows
+  // Clear faint near-white JPEG compression artifacts and feather anti-aliased edge pixels
   for (let i = 0; i < w * h; i++) {
     const p4 = i * 4;
     if (d[p4 + 3] === 0) continue;
     const minC = Math.min(d[p4], d[p4 + 1], d[p4 + 2]);
     const maxC = Math.max(d[p4], d[p4 + 1], d[p4 + 2]);
-    if (minC >= 198 && (maxC - minC) <= 28) {
+    if (minC >= 208 && (maxC - minC) <= 24) {
       d[p4 + 3] = 0;
     }
   }
 
-  // Feather 1px anti-aliased fringe around sprite edges
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const idx = y * w + x;
@@ -552,8 +566,8 @@ function sliceScorpionSheet003(img) {
         d[(idx + w) * 4 + 3] === 0;
       const minC = Math.min(d[p4], d[p4 + 1], d[p4 + 2]);
       const maxC = Math.max(d[p4], d[p4 + 1], d[p4 + 2]);
-      if (touchesTransparent && minC >= 176 && (maxC - minC) <= 34) {
-        const keep = Math.max(0, Math.min(1, (206 - minC) / 30));
+      if (touchesTransparent && minC >= 182 && (maxC - minC) <= 34) {
+        const keep = Math.max(0, Math.min(1, (214 - minC) / 32));
         d[p4 + 3] = Math.round(d[p4 + 3] * keep);
       }
     }
@@ -561,165 +575,172 @@ function sliceScorpionSheet003(img) {
 
   octx.putImageData(imgData, 0, 0);
 
-  // 1) Detect the 4 horizontal row bands across the full sheet width first
-  const rowActive = new Uint8Array(h);
+  // 2D Connected-Component Island Extraction (isolates each scorpion frame cleanly without
+  // clipping Col 2 Row 3's extended poison stinger against Col 3 Row 1's dead scorpion)
+  const fg = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const p4 = i * 4;
+    if (d[p4 + 3] > 64 && Math.min(d[p4], d[p4 + 1], d[p4 + 2]) < 204) {
+      fg[i] = 1;
+    }
+  }
+
+  const seen = new Uint8Array(w * h);
+  const blobs = [];
+  const q = [];
+
   for (let y = 0; y < h; y++) {
-    let count = 0;
     for (let x = 0; x < w; x++) {
-      const p4 = (y * w + x) * 4;
-      if (d[p4 + 3] > 128 && Math.min(d[p4], d[p4 + 1], d[p4 + 2]) < 192) {
-        count++;
-      }
-    }
-    if (count >= 8) rowActive[y] = 1;
-  }
+      const start = y * w + x;
+      if (!fg[start] || seen[start]) continue;
 
-  const rawRowBands = [];
-  let inRow = false;
-  let rowStart = 0;
-  for (let y = 0; y < h; y++) {
-    if (rowActive[y] && !inRow) {
-      inRow = true;
-      rowStart = y;
-    } else if (!rowActive[y] && inRow) {
-      rawRowBands.push({ y0: rowStart, y1: y - 1 });
-      inRow = false;
-    }
-  }
-  if (inRow) rawRowBands.push({ y0: rowStart, y1: h - 1 });
+      seen[start] = 1;
+      q.length = 0;
+      q.push(start);
 
-  // Merge tiny vertical gaps (< 6px) inside a single sprite, then keep substantive rows (>= 18px)
-  const mergedRows = [];
-  for (const b of rawRowBands) {
-    const prev = mergedRows[mergedRows.length - 1];
-    if (prev && b.y0 - prev.y1 <= 6) {
-      prev.y1 = b.y1;
-    } else {
-      mergedRows.push({ y0: b.y0, y1: b.y1 });
-    }
-  }
-  const filteredRows = mergedRows.filter(b => (b.y1 - b.y0 + 1) >= 18);
+      let minX = x, maxX = x, minY = y, maxY = y, area = 0;
+      while (q.length > 0) {
+        const cur = q.pop();
+        area++;
+        const cx = cur % w;
+        const cy = (cur - cx) / w;
+        if (cx < minX) minX = cx;
+        if (cx > maxX) maxX = cx;
+        if (cy < minY) minY = cy;
+        if (cy > maxY) maxY = cy;
 
-  const rowBands = filteredRows.length === 4
-    ? filteredRows
-    : [0, 1, 2, 3].map(i => ({
-        y0: Math.floor((i * h) / 4),
-        y1: Math.floor(((i + 1) * h) / 4) - 1
-      }));
-
-  // 2) Within each row independently, cluster sprites horizontally so Row 2 Col 1 never clips
-  const extractRowClusters = ({ y0, y1 }) => {
-    const colActive = new Uint8Array(w);
-    for (let x = 0; x < w; x++) {
-      let count = 0;
-      for (let y = y0; y <= y1; y++) {
-        const p4 = (y * w + x) * 4;
-        if (d[p4 + 3] > 128 && Math.min(d[p4], d[p4 + 1], d[p4 + 2]) < 192) {
-          count++;
-        }
-      }
-      if (count >= 2) colActive[x] = 1;
-    }
-
-    const rawClusters = [];
-    let inCluster = false;
-    let cStart = 0;
-    for (let x = 0; x < w; x++) {
-      if (colActive[x] && !inCluster) {
-        inCluster = true;
-        cStart = x;
-      } else if (!colActive[x] && inCluster) {
-        rawClusters.push({ x0: cStart, x1: x - 1 });
-        inCluster = false;
-      }
-    }
-    if (inCluster) rawClusters.push({ x0: cStart, x1: w - 1 });
-
-    // Merge gaps < 16px so broken claws/legs of the dead scorpion stay in one cluster
-    const mergedClusters = [];
-    for (const c of rawClusters) {
-      const prev = mergedClusters[mergedClusters.length - 1];
-      if (prev && c.x0 - prev.x1 <= 16) {
-        prev.x1 = c.x1;
-      } else {
-        mergedClusters.push({ x0: c.x0, x1: c.x1 });
-      }
-    }
-
-    return mergedClusters
-      .filter(c => (c.x1 - c.x0 + 1) >= 24)
-      .map(({ x0, x1 }) => {
-        let minX = x1, minY = y1, maxX = x0, maxY = y0;
-        for (let y = y0; y <= y1; y++) {
-          for (let x = x0; x <= x1; x++) {
-            if (d[(y * w + x) * 4 + 3] > 28) {
-              if (x < minX) minX = x;
-              if (x > maxX) maxX = x;
-              if (y < minY) minY = y;
-              if (y > maxY) maxY = y;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = cy + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = cx + dx;
+            if (nx < 0 || nx >= w) continue;
+            const nIdx = ny * w + nx;
+            if (fg[nIdx] && !seen[nIdx]) {
+              seen[nIdx] = 1;
+              q.push(nIdx);
             }
           }
         }
-        if (maxX < minX || maxY < minY) {
-          minX = x0; maxX = x1; minY = y0; maxY = y1;
+      }
+
+      if (area >= 4) {
+        blobs.push({ minX, minY, maxX, maxY });
+      }
+    }
+  }
+
+  // Merge nearby fragments (venom droplets, broken claws/legs, motion ticks) into parent scorpion
+  const maxGapX = Math.max(14, Math.round(w * 0.032));
+  const maxGapY = Math.max(12, Math.round(h * 0.032));
+  let merged = true;
+  while (merged) {
+    merged = false;
+    for (let i = 0; i < blobs.length; i++) {
+      for (let j = i + 1; j < blobs.length; j++) {
+        const a = blobs[i];
+        const b = blobs[j];
+        const gapX = Math.max(0, Math.max(a.minX - b.maxX, b.minX - a.maxX));
+        const gapY = Math.max(0, Math.max(a.minY - b.maxY, b.minY - a.maxY));
+        if (gapX <= maxGapX && gapY <= maxGapY) {
+          a.minX = Math.min(a.minX, b.minX);
+          a.minY = Math.min(a.minY, b.minY);
+          a.maxX = Math.max(a.maxX, b.maxX);
+          a.maxY = Math.max(a.maxY, b.maxY);
+          blobs.splice(j, 1);
+          merged = true;
+          break;
         }
-        const cw = Math.max(1, maxX - minX + 1);
-        const ch = Math.max(1, maxY - minY + 1);
-        const canvas = document.createElement("canvas");
-        canvas.width = cw;
-        canvas.height = ch;
-        canvas.getContext("2d").drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
-        return canvas;
-      });
+      }
+      if (merged) break;
+    }
+  }
+
+  const cropBox = ({ minX, minY, maxX, maxY }) => {
+    const x0 = Math.max(0, minX - 1);
+    const y0 = Math.max(0, minY - 1);
+    const x1 = Math.min(w - 1, maxX + 1);
+    const y1 = Math.min(h - 1, maxY + 1);
+    const cw = Math.max(1, x1 - x0 + 1);
+    const ch = Math.max(1, y1 - y0 + 1);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = cw;
+    canvas.height = ch;
+    canvas.getContext("2d").drawImage(off, x0, y0, cw, ch, 0, 0, cw, ch);
+
+    // Compute horizontal center of the lower body/legs so extended tail thrusts anchor cleanly
+    let sumX = 0;
+    let weight = 0;
+    const legStartY = y0 + Math.floor(ch * 0.45);
+    for (let py = legStartY; py <= y1; py++) {
+      for (let px = x0; px <= x1; px++) {
+        if (d[(py * w + px) * 4 + 3] > 64) {
+          sumX += (px - x0);
+          weight++;
+        }
+      }
+    }
+    canvas._bodyAnchorX = weight > 0 ? (sumX / weight) / cw : 0.5;
+    return canvas;
   };
 
-  const r0 = extractRowClusters(rowBands[0]);
-  const r1 = extractRowClusters(rowBands[1]);
-  const r2 = extractRowClusters(rowBands[2]);
-  const r3 = extractRowClusters(rowBands[3]);
+  // Partition into Column 1 (left: walk), Column 2 (middle: attack+recovery), Column 3 (right: death)
+  const scorpions = blobs.filter(b => (b.maxX - b.minX + 1) >= w * 0.08 && (b.maxY - b.minY + 1) >= h * 0.06);
 
-  const walkFrames = [r0[0], r1[0], r2[0], r3[0]].filter(Boolean);
-  const strikeFrames = [
-    r0[1] || walkFrames[0],
-    r1[1] || r0[1] || walkFrames[0],
-    r2[1] || r1[1] || walkFrames[0],
-    r3[1] || r0[1] || walkFrames[0]
-  ];
-  const deadFrame = r0[2] || walkFrames[0];
+  const col1Boxes = scorpions
+    .filter(b => (b.minX + b.maxX) * 0.5 < w * 0.30)
+    .sort((a, b) => a.minY - b.minY);
+  const col2Boxes = scorpions
+    .filter(b => {
+      const cx = (b.minX + b.maxX) * 0.5;
+      return cx >= w * 0.30 && cx < w * 0.66;
+    })
+    .sort((a, b) => a.minY - b.minY);
+  const col3Boxes = scorpions
+    .filter(b => (b.minX + b.maxX) * 0.5 >= w * 0.66)
+    .sort((a, b) => a.minY - b.minY);
+
+  const walkFrames = col1Boxes.map(cropBox);
+  const strikeFrames = col2Boxes.map(cropBox);
+  const deadFrames = col3Boxes.map(cropBox);
 
   if (walkFrames.length === 0) return null;
 
   return {
     walk: walkFrames,
-    strike: strikeFrames,
-    dead: deadFrame
+    strike: [
+      strikeFrames[0] || walkFrames[0],
+      strikeFrames[1] || strikeFrames[0] || walkFrames[0],
+      strikeFrames[2] || strikeFrames[1] || walkFrames[0],
+      strikeFrames[3] || strikeFrames[0] || walkFrames[0]
+    ],
+    dead: deadFrames[0] || walkFrames[0]
   };
 }
 
 function getScorpionSlices003() {
   const entry = STAGE003_SCORPION_SPRITE;
-  if (entry.failed) return null;
+  if (!entry || entry.failed) return null;
   if (entry.slices) return entry.slices;
 
   if (!entry.img) {
-    const tryLoad = (idx) => {
-      if (idx >= entry.candidates.length) {
-        entry.failed = true;
-        return;
-      }
-      const img = new Image();
-      img.onerror = () => tryLoad(idx + 1);
-      img.src = entry.candidates[idx];
-      entry.img = img;
+    const img = new Image();
+    img.onerror = () => {
+      entry.failed = true;
+      img._loadFailed = true;
     };
-    tryLoad(0);
+    img.src = entry.src;
+    entry.img = trackStage003Image(img);
   }
 
-  if (entry.img && entry.img.complete && entry.img.naturalWidth > 0) {
+  if (entry.img.complete && entry.img.naturalWidth > 0) {
     try {
       entry.slices = sliceScorpionSheet003(entry.img);
     } catch (_) {
       entry.failed = true;
+      entry.img._loadFailed = true;
     }
   }
   return entry.slices;
@@ -729,36 +750,69 @@ getScorpionSlices003();
 
 function drawScorpionEnemy003(e) {
   const slices = getScorpionSlices003();
+  const now = typeof game !== "undefined" ? game.elapsedTime : performance.now() * 0.001;
   const isDead = !e.alive || e.hp <= 0 || e.state === "DEAD";
-  if (isDead && (e.deadTimer || 0) <= 0) return true;
+
+  // Keep death appearance visible for 1.0 second, then vanish
+  let deadAlpha = 1.0;
+  if (isDead) {
+    if (!Number.isFinite(e._deathStartTime003)) {
+      e._deathStartTime003 = now;
+    }
+    const deadElapsed = Math.max(0, now - e._deathStartTime003);
+    if (deadElapsed >= 1.0) {
+      e.deadTimer = 0;
+      return true;
+    }
+    e.deadTimer = Math.max(e.deadTimer || 0, 1.0 - deadElapsed);
+    if (deadElapsed > 0.78) {
+      deadAlpha = Math.max(0, (1.0 - deadElapsed) / 0.22);
+    }
+  }
 
   const facing = e.facing === -1 ? -1 : 1;
   const st = e.state || "PATROL";
   let frame = null;
-  let targetH = 38; // 80% scale relative to standard ~48px enemy height
-  let offsetX = 0;
+  let targetH = 38;
 
   const isReady = st === "STRIKE_READY";
   const isWindup = st === "STRIKE_WINDUP" || st === "WINDUP" || st === "CHARGE";
   const isThrust = st === "STRIKE_THRUST" || st === "STRIKE" || st === "ATTACK";
   const isRecover = st === "STRIKE_RECOVER" || st === "RECOVER";
+  const isGenericAttack = !isDead && (st === "ATTACK" || (e.attackTimer || 0) > 0 || (e.strikeTimer || 0) > 0);
+
+  let activeAttackPhase = null; // 0: ready, 1: windup, 2: thrust, 3: recover
+  if (!isDead) {
+    if (isReady) activeAttackPhase = 0;
+    else if (isWindup) activeAttackPhase = 1;
+    else if (isThrust && st !== "ATTACK") activeAttackPhase = 2;
+    else if (isRecover) activeAttackPhase = 3;
+    else if (isGenericAttack) {
+      if (!Number.isFinite(e._attackStartTime003)) e._attackStartTime003 = now;
+      const tAtk = now - e._attackStartTime003;
+      if (tAtk < 0.14) activeAttackPhase = 0;
+      else if (tAtk < 0.44) activeAttackPhase = 1;
+      else if (tAtk < 0.74) activeAttackPhase = 2;
+      else activeAttackPhase = 3;
+    } else {
+      e._attackStartTime003 = NaN;
+    }
+  }
 
   if (slices) {
     if (isDead) {
       frame = slices.dead;
-      targetH = 30;
-    } else if (isReady) {
+      targetH = 31;
+    } else if (activeAttackPhase === 0) {
       frame = slices.strike[0];
       targetH = 34;
-    } else if (isWindup) {
+    } else if (activeAttackPhase === 1) {
       frame = slices.strike[1];
-      targetH = 39;
-      offsetX = -5; // Coiled tail with glowing green stinger curls above rear
-    } else if (isThrust) {
+      targetH = 38;
+    } else if (activeAttackPhase === 2) {
       frame = slices.strike[2];
-      targetH = 30;
-      offsetX = 24; // Keep legs planted on hitbox while horizontal tail & venom thrust forward
-    } else if (isRecover) {
+      targetH = 29;
+    } else if (activeAttackPhase === 3) {
       frame = slices.strike[3];
       targetH = 37;
     } else {
@@ -770,7 +824,7 @@ function drawScorpionEnemy003(e) {
 
   ctx.save();
   if (isDead) {
-    ctx.globalAlpha = Math.min(1, Math.max(0.15, (e.deadTimer || 0) / 0.65));
+    ctx.globalAlpha = deadAlpha;
   }
 
   const centerX = e.x + e.w * 0.5;
@@ -779,10 +833,10 @@ function drawScorpionEnemy003(e) {
   ctx.translate(centerX, floorY);
   if (facing === -1) ctx.scale(-1, 1);
 
-  let drawnW = 52;
   if (frame) {
-    drawnW = Math.round(targetH * (frame.width / Math.max(1, frame.height)));
-    const drawX = Math.round(-drawnW * 0.5 + offsetX);
+    const drawnW = Math.round(targetH * (frame.width / Math.max(1, frame.height)));
+    const anchorRatio = Number.isFinite(frame._bodyAnchorX) ? frame._bodyAnchorX : 0.5;
+    const drawX = Math.round(-drawnW * anchorRatio);
     const drawY = -targetH + 1;
 
     ctx.imageSmoothingEnabled = false;
@@ -793,19 +847,20 @@ function drawScorpionEnemy003(e) {
     }
     ctx.imageSmoothingEnabled = true;
 
-    // Bright green venom glow & droplets on the stinger during windup and thrust
-    if (!isDead && (isWindup || isThrust)) {
-      const tipX = isThrust ? (drawX + drawnW - 7) : (drawX + Math.round(drawnW * 0.16));
-      const tipY = isThrust ? (drawY + Math.round(targetH * 0.44)) : (drawY + 7);
-      const pulse = 0.7 + 0.3 * Math.sin(((typeof game !== "undefined" ? game.elapsedTime : 0) || 0) * 28);
+    // Vivid green venom aura at the stinger tip during Col 2 Row 2 (wind-up) & Row 3 (thrust)
+    if (!isDead && (activeAttackPhase === 1 || activeAttackPhase === 2)) {
+      const isStrikeThrust = activeAttackPhase === 2;
+      const tipX = isStrikeThrust ? (drawX + drawnW - 6) : (drawX + Math.round(drawnW * 0.16));
+      const tipY = isStrikeThrust ? (drawY + Math.round(targetH * 0.44)) : (drawY + 7);
+      const pulse = 0.75 + 0.25 * Math.sin(now * 28);
 
-      const aura = ctx.createRadialGradient(tipX, tipY, 1, tipX, tipY, isThrust ? 13 : 9);
-      aura.addColorStop(0.0, `rgba(134, 239, 172, ${0.85 * pulse})`);
-      aura.addColorStop(0.5, `rgba(34, 197, 94, ${0.48 * pulse})`);
+      const aura = ctx.createRadialGradient(tipX, tipY, 1, tipX, tipY, isStrikeThrust ? 13 : 9);
+      aura.addColorStop(0.0, `rgba(134, 239, 172, ${0.88 * pulse})`);
+      aura.addColorStop(0.5, `rgba(34, 197, 94, ${0.50 * pulse})`);
       aura.addColorStop(1.0, "rgba(22, 163, 74, 0)");
       ctx.fillStyle = aura;
       ctx.beginPath();
-      ctx.arc(tipX, tipY, isThrust ? 13 : 9, 0, Math.PI * 2);
+      ctx.arc(tipX, tipY, isStrikeThrust ? 13 : 9, 0, Math.PI * 2);
       ctx.fill();
     }
   } else {
@@ -816,14 +871,15 @@ function drawScorpionEnemy003(e) {
   }
   ctx.restore();
 
-  // Health bar while alive
   if (!isDead && (e.hp < e.maxHp || e.state !== "PATROL")) {
     const barW = 48;
     const barX = Math.round(e.x + (e.w - barW) * 0.5);
     const barY = Math.round(e.y - 10);
     ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
     ctx.fillRect(barX, barY, barW, 4);
-    ctx.fillStyle = (e.stunTimer || 0) > 0 ? "#fde047" : (isWindup || isThrust ? "#4ade80" : "#f59e0b");
+    ctx.fillStyle = (e.stunTimer || 0) > 0
+      ? "#fde047"
+      : (activeAttackPhase !== null ? "#4ade80" : "#f59e0b");
     ctx.fillRect(barX, barY, barW * Math.max(0, e.hp / Math.max(1, e.maxHp)), 4);
   }
 
@@ -831,7 +887,7 @@ function drawScorpionEnemy003(e) {
     drawEnemyStunStars(e);
   }
 
-  e._drawnTime003 = typeof game !== "undefined" ? game.elapsedTime : 0;
+  e._drawnTime003 = now;
   return true;
 }
 
@@ -923,9 +979,12 @@ function getCleanPathSprite003() {
 
   if (!entry.img) {
     const img = new Image();
-    img.onerror = () => { entry.failed = true; };
+    img.onerror = () => {
+      entry.failed = true;
+      img._loadFailed = true;
+    };
     img.src = entry.src;
-    entry.img = img;
+    entry.img = trackStage003Image(img);
   }
 
   if (entry.img.complete && entry.img.naturalWidth > 0) {
@@ -933,6 +992,7 @@ function getCleanPathSprite003() {
       entry.canvas = cleanWhiteBgAndTrim003(entry.img);
     } catch (_) {
       entry.failed = true;
+      entry.img._loadFailed = true;
     }
   }
   return entry.canvas;
@@ -984,6 +1044,36 @@ function drawWoodenBridgeShelf003(s) {
 }
 
 // ============================================================================
+// BOOK 003 READINESS CHECK (Backgrounds, Coins JPEG, Bridge, Snake, Scorpion JPG)
+// ============================================================================
+function areStage003AssetsReady(scr) {
+  const bgKey = scr?.bgTemplate || "bg001";
+  const bgEntry = STAGE003_BG_CACHE[bgKey] || STAGE003_BG_CACHE.bg001;
+  const bgOk = !bgEntry || bgEntry.failed || (bgEntry.img && bgEntry.img.complete && bgEntry.img.naturalWidth > 0);
+
+  const coinsCanvas = getCleanCoinsSprite003();
+  const coinsOk = Boolean(coinsCanvas) || STAGE003_PICKUP_CACHE.coins.failed;
+
+  const pathCanvas = getCleanPathSprite003();
+  const pathOk = Boolean(pathCanvas) || STAGE003_PATH_CACHE.path002.failed;
+
+  const snakeFrames = getSnakeFrames003();
+  const snakeOk = Boolean(snakeFrames) || STAGE003_SNAKE_SPRITE.failed;
+
+  const scorpSlices = getScorpionSlices003();
+  const scorpOk = Boolean(scorpSlices) || STAGE003_SCORPION_SPRITE.failed;
+
+  return bgOk && coinsOk && pathOk && snakeOk && scorpOk;
+}
+
+if (typeof window !== "undefined" && window.StageLoadGate) {
+  window.StageLoadGate.registerCheck((scr) => {
+    if (!scr || (typeof game !== "undefined" && game.book !== 3 && game.stage !== "003")) return true;
+    return areStage003AssetsReady(scr);
+  });
+}
+
+// ============================================================================
 // BACKGROUND & CAMERA HELPERS
 // ============================================================================
 function getStage003BgDrawable(scr) {
@@ -1019,7 +1109,7 @@ function syncVerticalCamera003(scr) {
   const focusY = hero.y + (hero.h || 54) * 0.5 + 48;
   const targetY = Math.max(0, Math.min(worldH - viewH, focusY - viewH * 0.45));
 
-  if (!Number.isFinite(scr._camY003)) {
+  if (!Number.isFinite(scr._camY003) || (scr._settledFrames003 || 0) < 2) {
     scr._camY003 = targetY;
   } else {
     scr._camY003 += (targetY - scr._camY003) * 0.14;
@@ -1095,6 +1185,11 @@ const stage003Renderer = {
   },
 
   drawBack(scr) {
+    if (scr && !Number.isFinite(scr._loadStartMs003)) {
+      scr._loadStartMs003 = performance.now();
+      scr._settledFrames003 = 0;
+    }
+
     const camY = syncVerticalCamera003(scr);
     const worldW = scr?.worldW || (typeof W === "number" ? W : 984);
     const worldH = scr?.worldH || (typeof H === "number" ? H : 621);
@@ -1114,7 +1209,6 @@ const stage003Renderer = {
       ctx.save();
       ctx.globalAlpha = 0.96;
       ctx.drawImage(bgDrawable, shaftX, 0, shaftW, worldH);
-      // Darken all bg00x background images by 20% + subtle subterranean tint
       ctx.globalAlpha = 1.0;
       ctx.fillStyle = "rgba(0, 0, 0, 0.20)";
       ctx.fillRect(shaftX, 0, shaftW, worldH);
@@ -1217,10 +1311,10 @@ const stage003Renderer = {
   },
 
   drawFront(scr) {
-    // Ensure defeated scorpions render their broken-claw dead sprite even if core render skips !e.alive
-    const now = typeof game !== "undefined" ? game.elapsedTime : 0;
+    // Render defeated scorpions using Column 3 for 1.0 second, then vanish
+    const now = typeof game !== "undefined" ? game.elapsedTime : performance.now() * 0.001;
     for (const e of (scr?.enemies || [])) {
-      if (e && e.kind === "scorpion" && (!e.alive || e.hp <= 0) && (e.deadTimer || 0) > 0) {
+      if (e && e.kind === "scorpion" && (!e.alive || e.hp <= 0 || e.state === "DEAD")) {
         if (Math.abs(now - (e._drawnTime003 || -999)) > 0.005) {
           drawScorpionEnemy003(e);
         }
@@ -1243,7 +1337,6 @@ const stage003Renderer = {
     const camY = Math.round(GAME_CAMERA.y || 0);
     const viewW = GAME_CAMERA.viewW || 984;
 
-    // Active Poison Status Indicator (3 HP every 15s until floor transition)
     if (typeof hero !== "undefined" && hero && hero.poisoned && game.state === "PLAY") {
       const rem = Math.max(0, Number(hero.poisonTimer ?? 15));
       const boxW = 220;
@@ -1280,6 +1373,34 @@ const stage003Renderer = {
       ctx.textAlign = "center";
       ctx.fillText("POISON HEALED • 毒素已解除 • 毒解除", camX + viewW * 0.5, camY + 84);
       ctx.restore();
+    }
+
+    if (scr) {
+      if (!Number.isFinite(scr._loadStartMs003)) {
+        scr._loadStartMs003 = performance.now();
+        scr._settledFrames003 = 0;
+      }
+      const elapsedMs = performance.now() - scr._loadStartMs003;
+      const assetsReady = areStage003AssetsReady(scr);
+      if (assetsReady) {
+        scr._settledFrames003 = (scr._settledFrames003 || 0) + 1;
+      } else {
+        scr._settledFrames003 = 0;
+      }
+
+      if (elapsedMs <= 1200 && (!assetsReady || scr._settledFrames003 < 2)) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.fillStyle = "#080604";
+        ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        if (elapsedMs > 160) {
+          ctx.fillStyle = "rgba(254, 243, 199, 0.72)";
+          ctx.font = "bold 13px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("LOADING...", ctx.canvas.width * 0.5, ctx.canvas.height * 0.5);
+        }
+        ctx.restore();
+      }
     }
   }
 };
