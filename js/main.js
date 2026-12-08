@@ -1,4 +1,4 @@
-// js/main.js // Updated: 2026-12-06 (Resolve Per-Book BGM & Metadata via UBStagePaths)
+// js/main.js // Updated: 2026-12-08 (Full-Screen Portrait Menus + 1:1 Touch Hitboxes)
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
@@ -46,9 +46,10 @@ function syncViewportMode() {
     PORTRAIT_VIEW.playH = playH;
     PORTRAIT_VIEW.deckH = deckH;
 
-    PORTRAIT_VIEW.menuScale = cw / W;
+    // Render menus natively at 520 x ch (1:1 scale) so fonts are crisp and touch hitboxes match 1:1
+    PORTRAIT_VIEW.menuScale = 1;
     PORTRAIT_VIEW.menuOffsetX = 0;
-    PORTRAIT_VIEW.menuOffsetY = Math.max(0, (ch - H * PORTRAIT_VIEW.menuScale) * 0.5);
+    PORTRAIT_VIEW.menuOffsetY = 0;
     PORTRAIT_VIEW.hudScale = 1;
   } else {
     PORTRAIT_VIEW.canvasW = W;
@@ -246,12 +247,12 @@ function drawPortraitHUD() {
 
   if (game.state === "GAMEOVER" || game.state === "VICTORY") {
     const isWin = game.state === "VICTORY";
-    const cardW = cw - 56;
-    const cardH = 220;
-    const cardX = 28;
-    const cardY = Math.max(112, (PORTRAIT_VIEW.playH - cardH) * 0.5);
+    const cardW = cw - 40;
+    const cardH = 236;
+    const cardX = 20;
+    const cardY = Math.max(108, (PORTRAIT_VIEW.playH - cardH) * 0.5);
 
-    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+    ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
     ctx.strokeStyle = isWin ? "#facc15" : "#ef4444";
     ctx.lineWidth = 2.5;
     ctx.fillRect(cardX, cardY, cardW, cardH);
@@ -263,7 +264,7 @@ function drawPortraitHUD() {
     ctx.fillText(isWin ? "STAGE CLEAR! 通關" : "GAME OVER 任務失敗", cw * 0.5, cardY + 38);
 
     ctx.fillStyle = "#e2e8f0";
-    ctx.font = 'bold 15px "Courier New", monospace';
+    ctx.font = 'bold 16px "Courier New", monospace';
     const subText = isWin
       ? `FINAL SCORE: ${Math.floor(game.score || 0)}`
       : (game.deathReason === "TIME_UP" ? "TIME UP! 限時已過" : `SCORE: ${Math.floor(game.score || 0)}  |  RM: ${game.transitions}`);
@@ -271,19 +272,19 @@ function drawPortraitHUD() {
 
     const btnW = (cardW - 36) * 0.5;
     addPill(
-      cardX + 12, cardY + 112, btnW, 42,
+      cardX + 12, cardY + 112, btnW, 46,
       "RETRY 重玩 [R]",
       "#16a34a", "#bbf7d0", "#ffffff",
       () => startNewRun()
     );
     addPill(
-      cardX + 24 + btnW, cardY + 112, btnW, 42,
+      cardX + 24 + btnW, cardY + 112, btnW, 46,
       "RANKING 排行 [L]",
       "#1d4ed8", "#bfdbfe", "#ffffff",
       () => openGlobalScoreboardBrowser()
     );
     addPill(
-      cardX + 12, cardY + 164, cardW - 24, 38,
+      cardX + 12, cardY + 170, cardW - 24, 44,
       "CHARACTER SELECT 選擇角色",
       "#334155", "#94a3b8", "#f8fafc",
       () => returnToCharSelect()
@@ -499,7 +500,7 @@ function drawScoreboardShortcutButton(targetList, x, y, w, h) {
   ctx.save();
   ctx.fillStyle = "#0f172a";
   ctx.strokeStyle = "#facc15";
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
   if (typeof ctx.roundRect === "function") {
     ctx.roundRect(x, y, w, h, 4);
@@ -510,7 +511,7 @@ function drawScoreboardShortcutButton(targetList, x, y, w, h) {
   ctx.stroke();
 
   ctx.fillStyle = "#facc15";
-  ctx.font = 'bold 12px "Courier New", monospace';
+  ctx.font = 'bold 12.5px "Courier New", monospace';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText("RANKING [L]", x + w * 0.5, y + h * 0.5 + 0.5);
@@ -661,6 +662,7 @@ function advanceToNextScreen() {
 
 function returnToCharSelect() {
   game.state = "SELECT";
+  game.activeScreen = null;
   game.screenIdx = 0;
   game.transitions = 0;
   game.roomType = "START";
@@ -805,39 +807,23 @@ function renderFrame() {
   syncViewportMode();
 
   if (game.state === "BOOK_SELECT") {
+    drawBookSelectScreen();
     if (PORTRAIT_VIEW.isPortrait) {
-      ctx.fillStyle = "#0f172a";
-      ctx.fillRect(0, 0, PORTRAIT_VIEW.canvasW, PORTRAIT_VIEW.canvasH);
-      ctx.save();
-      ctx.translate(PORTRAIT_VIEW.menuOffsetX, PORTRAIT_VIEW.menuOffsetY);
-      ctx.scale(PORTRAIT_VIEW.menuScale, PORTRAIT_VIEW.menuScale);
-      drawBookSelectScreen();
-      drawScoreboardShortcutButton(setup.uiBoxes, W - 128, 12, 110, 26);
-      ctx.restore();
+      drawScoreboardShortcutButton(setup.uiBoxes, PORTRAIT_VIEW.canvasW - 126, 18, 108, 30);
     } else {
-      drawBookSelectScreen();
-      drawScoreboardShortcutButton(setup.uiBoxes, W - 128, 12, 110, 26);
+      drawScoreboardShortcutButton(setup.uiBoxes, W - 134, 18, 114, 28);
     }
     if (typeof drawTouchDebugRipples === "function") drawTouchDebugRipples();
     return;
   }
 
   if (game.state === "SELECT") {
-    if (PORTRAIT_VIEW.isPortrait) {
-      ctx.fillStyle = "#0f172a";
-      ctx.fillRect(0, 0, PORTRAIT_VIEW.canvasW, PORTRAIT_VIEW.canvasH);
-      ctx.save();
-      ctx.translate(PORTRAIT_VIEW.menuOffsetX, PORTRAIT_VIEW.menuOffsetY);
-      ctx.scale(PORTRAIT_VIEW.menuScale, PORTRAIT_VIEW.menuScale);
-      drawSelectScreen();
-      if (typeof setup !== "undefined" && setup.showIntroScreen === false) {
-        drawScoreboardShortcutButton(setup.uiBoxes, W - 128, 12, 110, 26);
-      }
-      ctx.restore();
-    } else {
-      drawSelectScreen();
-      if (typeof setup !== "undefined" && setup.showIntroScreen === false) {
-        drawScoreboardShortcutButton(setup.uiBoxes, W - 128, 12, 110, 26);
+    drawSelectScreen();
+    if (typeof setup !== "undefined" && setup.showIntroScreen === false) {
+      if (PORTRAIT_VIEW.isPortrait) {
+        drawScoreboardShortcutButton(setup.uiBoxes, PORTRAIT_VIEW.canvasW - 126, 18, 108, 30);
+      } else {
+        drawScoreboardShortcutButton(setup.uiBoxes, W - 134, 18, 114, 28);
       }
     }
     if (typeof drawTouchDebugRipples === "function") drawTouchDebugRipples();
@@ -896,7 +882,7 @@ function renderFrame() {
   } else {
     drawHUD();
     if (game.state === "VICTORY" || game.state === "GAMEOVER") {
-      drawScoreboardShortcutButton(game.hudButtons, W - 128, 44, 110, 26);
+      drawScoreboardShortcutButton(game.hudButtons, W - 134, 44, 114, 28);
     }
   }
 
