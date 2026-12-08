@@ -1,4 +1,4 @@
-// Stages/003/procgen003.js // Updated: 2026-12-07 (Armored Scorpion Spawns + Narrow-Edge Snakes)
+// Stages/003/procgen003.js // Updated: 2026-12-08 (Start Room Alien-Only + Armored Scorpion & Narrow-Edge Snakes)
 "use strict";
 
 // ============================================================================
@@ -767,8 +767,10 @@ function populateLandscapePickups003(scr, rng, stageIndex = 0) {
     });
   }
 
-  spawnSnakesOnNarrowEdges003(scr, rng);
-  spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex);
+  if (scr.roomType !== "START") {
+    spawnSnakesOnNarrowEdges003(scr, rng);
+    spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex);
+  }
 }
 
 // ============================================================================
