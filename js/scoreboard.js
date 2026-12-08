@@ -171,8 +171,20 @@ const ScoreboardUI = (() => {
     return toSheetBoardKey(activeStageId, activeBaseKey);
   }
 
+  function isPortraitMode() {
+    return window.innerHeight > window.innerWidth || window.innerWidth < 760;
+  }
+
   function applyResponsiveScale() {
     if (!cardEl || !isOpen()) return;
+    const portrait = isPortraitMode();
+    cardEl.classList.toggle("ub-sb-portrait", portrait);
+
+    if (portrait) {
+      cardEl.style.transform = "none";
+      return;
+    }
+
     const availW = Math.max(300, window.innerWidth - 16);
     const availH = Math.max(240, window.innerHeight - 16);
     const scale = Math.min(1, availW / CARD_BASE_W, availH / CARD_BASE_H);
@@ -217,11 +229,13 @@ const ScoreboardUI = (() => {
         position: fixed;
         inset: 0;
         z-index: 9999;
-        background: rgba(15, 23, 42, 0.86);
+        background: rgba(15, 23, 42, 0.88);
         display: none;
         align-items: center;
         justify-content: center;
         overflow: hidden;
+        padding: 8px;
+        box-sizing: border-box;
         font-family: "Courier New", Consolas, monospace;
         color: #f8fafc;
       }
@@ -250,6 +264,13 @@ const ScoreboardUI = (() => {
         display: flex;
         align-items: center;
         gap: 6px;
+        flex: 1;
+        min-width: 0;
+      }
+      #ub-sb-title-badge {
+        color: #facc15;
+        font-size: 14px;
+        white-space: nowrap;
       }
       .ub-sb-select {
         background: #0f172a;
@@ -270,6 +291,7 @@ const ScoreboardUI = (() => {
         font-weight: bold;
         cursor: pointer;
         border-radius: 4px;
+        white-space: nowrap;
       }
       #ub-sb-submit-box {
         background: #0f172a;
@@ -283,11 +305,13 @@ const ScoreboardUI = (() => {
       #ub-sb-run-summary {
         font-size: 12px;
         color: #e2e8f0;
+        line-height: 1.35;
       }
       #ub-sb-submit-row {
         display: flex;
         align-items: center;
         gap: 8px;
+        flex-wrap: wrap;
       }
       #ub-sb-name-input {
         width: 136px;
@@ -299,6 +323,7 @@ const ScoreboardUI = (() => {
         font-family: inherit;
         font-size: 14px;
         font-weight: bold;
+        box-sizing: border-box;
       }
       #ub-sb-submit-btn {
         background: #16a34a;
@@ -310,10 +335,15 @@ const ScoreboardUI = (() => {
         font-size: 13px;
         font-weight: bold;
         cursor: pointer;
+        white-space: nowrap;
       }
       #ub-sb-submit-btn:disabled {
         opacity: 0.5;
         cursor: not-allowed;
+      }
+      #ub-sb-submit-msg {
+        font-size: 12px;
+        color: #facc15;
       }
       #ub-sb-scroll {
         flex: 1;
@@ -362,8 +392,14 @@ const ScoreboardUI = (() => {
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: 8px;
         font-size: 12px;
         color: #94a3b8;
+      }
+      #ub-sb-foot-actions {
+        display: flex;
+        gap: 6px;
+        flex-shrink: 0;
       }
       .ub-sb-foot-btn {
         background: #334155;
@@ -374,6 +410,126 @@ const ScoreboardUI = (() => {
         font-family: inherit;
         font-size: 11px;
         cursor: pointer;
+        white-space: nowrap;
+      }
+
+      /* Native Mobile Portrait Reflow (avoids 0.42x desktop shrink on 540w/390w screens) */
+      #ub-sb-card.ub-sb-portrait {
+        width: calc(100vw - 16px);
+        max-width: 540px;
+        height: calc(100dvh - 20px);
+        max-height: 920px;
+        padding: 12px;
+        gap: 9px;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-header {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        grid-template-rows: auto auto auto;
+        gap: 7px;
+        align-items: center;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-controls {
+        display: contents;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-title-badge {
+        grid-column: 1;
+        grid-row: 1;
+        font-size: 17px;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-close {
+        grid-column: 2;
+        grid-row: 1;
+        min-height: 38px;
+        padding: 8px 14px;
+        font-size: 14px;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-stage-select,
+      #ub-sb-card.ub-sb-portrait #ub-sb-tier-select {
+        min-height: 38px;
+        font-size: 13.5px;
+        padding: 6px 8px;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-stage-select {
+        grid-column: 1;
+        grid-row: 2;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-tier-select {
+        grid-column: 2;
+        grid-row: 2;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-board-select {
+        grid-column: 1 / -1;
+        grid-row: 3;
+        min-height: 40px;
+        font-size: 14px;
+        padding: 7px 9px;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-submit-box {
+        padding: 10px;
+        gap: 8px;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-run-summary {
+        font-size: 13px;
+        word-break: break-word;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-name-input {
+        flex: 1;
+        min-width: 132px;
+        height: 42px;
+        font-size: 16px;
+        padding: 6px 10px;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-submit-btn {
+        height: 42px;
+        padding: 0 16px;
+        font-size: 14px;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-submit-msg {
+        flex-basis: 100%;
+        font-size: 12.5px;
+        line-height: 1.35;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-scroll {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-table {
+        width: 720px;
+        font-size: 14px;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-table th {
+        padding: 9px 6px;
+        font-size: 13px;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-table td {
+        padding: 9px 6px;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-table .col-rank  { width: 54px; }
+      #ub-sb-card.ub-sb-portrait #ub-sb-table .col-name  { width: 118px; }
+      #ub-sb-card.ub-sb-portrait #ub-sb-table .col-score { width: 108px; }
+      #ub-sb-card.ub-sb-portrait #ub-sb-table .col-floor { width: 64px; }
+      #ub-sb-card.ub-sb-portrait #ub-sb-table .col-os    { width: 84px; }
+      #ub-sb-card.ub-sb-portrait #ub-sb-table .col-site  { width: 84px; }
+      #ub-sb-card.ub-sb-portrait #ub-sb-table .col-time  { width: 208px; }
+      #ub-sb-card.ub-sb-portrait #ub-sb-footer {
+        flex-wrap: wrap;
+        font-size: 12.5px;
+        gap: 6px;
+      }
+      #ub-sb-card.ub-sb-portrait #ub-sb-status {
+        order: 3;
+        flex-basis: 100%;
+        font-size: 12px;
+      }
+      #ub-sb-card.ub-sb-portrait .ub-sb-foot-btn {
+        min-height: 36px;
+        padding: 6px 12px;
+        font-size: 13px;
       }
     `;
     document.head.appendChild(style);
@@ -384,7 +540,7 @@ const ScoreboardUI = (() => {
       <div id="ub-sb-card">
         <div id="ub-sb-header">
           <div id="ub-sb-controls">
-            <strong style="color:#facc15;font-size:14px;">TOP 5,000</strong>
+            <strong id="ub-sb-title-badge">TOP 5,000</strong>
             <select id="ub-sb-stage-select" class="ub-sb-select">
               ${SCOREBOARD_STAGES.map(s => `<option value="${s.id}">${s.label}</option>`).join("")}
             </select>
@@ -404,7 +560,7 @@ const ScoreboardUI = (() => {
           <div id="ub-sb-submit-row">
             <input id="ub-sb-name-input" type="text" maxlength="10" autocomplete="off" spellcheck="false" placeholder="Name (10 max)" />
             <button id="ub-sb-submit-btn" type="button">POST SCORE</button>
-            <span id="ub-sb-submit-msg" style="font-size:12px;color:#facc15;"></span>
+            <span id="ub-sb-submit-msg"></span>
           </div>
         </div>
 
@@ -428,7 +584,7 @@ const ScoreboardUI = (() => {
         <div id="ub-sb-footer">
           <span id="ub-sb-count-info">0 players</span>
           <span id="ub-sb-status">Scroll down to load more</span>
-          <div style="display:flex;gap:6px;">
+          <div id="ub-sb-foot-actions">
             <button id="ub-sb-refresh-btn" class="ub-sb-foot-btn" type="button">REFRESH</button>
             <button id="ub-sb-top-btn" class="ub-sb-foot-btn" type="button">TOP ^</button>
           </div>
@@ -723,7 +879,9 @@ const ScoreboardUI = (() => {
     };
 
     selectBoard(baseKey, { stageId });
-    setTimeout(() => nameInput.focus(), 50);
+    if (!isPortraitMode()) {
+      setTimeout(() => nameInput.focus(), 50);
+    }
   }
 
   function openBrowser(initialBoardKey = "E_BLIND", initialStageId = null) {
