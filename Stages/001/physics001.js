@@ -1,12 +1,76 @@
-// Stages/001/physics001.js // Book 001 (Ink Ruins) Enemy AI & Line-of-Sight
+// Stages/001/physics001.js // Book 001 (Ink Ruins) Enemy AI, Line-of-Sight & Eager Asset Decode
 "use strict";
 
 const GIANT_POST_HIT_IDLE_SEC_001 = 2.0;
 const BLADE_POST_HIT_IDLE_SEC_001 = 4.0;
 const KNIFER_POST_HIT_IDLE_SEC_001 = 4.0;
 
+const BOOK001_IMAGE_CACHE = (typeof window !== "undefined" && window.UB_IMAGE_CACHE)
+  ? window.UB_IMAGE_CACHE
+  : {};
+if (typeof window !== "undefined") {
+  window.UB_IMAGE_CACHE = BOOK001_IMAGE_CACHE;
+}
+
+function prewarmBook001Assets() {
+  const paths = [
+    "./Stages/001/coin.jpg",
+    "./Stages/001/chicken.jpg",
+    "./Stages/001/treasure.jpg",
+    "./Stages/001/chest.jpg",
+    "./Stages/001/bone.jpg",
+    "./Stages/001/hat.jpg",
+    "./Stages/001/giant.jpg",
+    "./Stages/001/blade.jpg",
+    "./Stages/001/knifer.jpg",
+    "./Stages/001/alien.jpg",
+    "./coin.jpg",
+    "./chicken.jpg",
+    "./treasure.jpg",
+    "./chest.jpg",
+    "./bone.jpg",
+    "./hat.jpg",
+    "./alien.jpg"
+  ];
+  for (const src of paths) {
+    if (BOOK001_IMAGE_CACHE[src]) continue;
+    const img = new Image();
+    img.decoding = "sync";
+    img.src = src;
+    if (typeof img.decode === "function") {
+      img.decode().then(() => {
+        if (typeof createImageBitmap === "function" && img.naturalWidth > 0) {
+          createImageBitmap(img).then((bmp) => {
+            img._decodedBitmap = bmp;
+          }).catch(() => {});
+        }
+      }).catch(() => {});
+    }
+    BOOK001_IMAGE_CACHE[src] = img;
+  }
+}
+
+// Pre-decode Book 001 JPGs immediately on script load
+prewarmBook001Assets();
+
+function ensureRoomZoomSnapped001(scr) {
+  if (!scr || scr._zoomSnapped001) return;
+  scr._zoomSnapped001 = true;
+  prewarmBook001Assets();
+  if (typeof snapCameraZoomAndPosition === "function") {
+    snapCameraZoomAndPosition(scr);
+  }
+}
+
+function stepWeather001(scr) {
+  ensureRoomZoomSnapped001(scr);
+  if (typeof enforceRoomBounds === "function") {
+    enforceRoomBounds(scr);
+  }
+}
+
 /**
-- Transitions a Book 001 `giant` axeman into an alerted pursuit state facing the hero.
+ * Transitions a Book 001 `giant` axeman into an alerted pursuit state facing the hero.
  */
 function alertGiantAxeman001(enemy) {
   if (!enemy || enemy.kind !== "giant") return;
@@ -28,7 +92,7 @@ function alertGiantAxeman001(enemy) {
 }
 
 /**
-- Checks unobstructed horizontal line-of-sight on the same tier for Book 001 enemies.
+ * Checks unobstructed horizontal line-of-sight on the same tier for Book 001 enemies.
  */
 function hasLineOfSight001(scr, g) {
   const gx = g.x + g.w * 0.5;
@@ -57,7 +121,7 @@ function hasLineOfSight001(scr, g) {
 }
 
 /**
-- Alerts Book 001 enemies (`giant`, `blade`, `knifer`) upon taking damage.
+ * Alerts Book 001 enemies (`giant`, `blade`, `knifer`) upon taking damage.
  */
 function onEnemyDamaged001(enemy) {
   if (!enemy) return;
@@ -74,10 +138,11 @@ function onEnemyDamaged001(enemy) {
 }
 
 /**
-- Steps Book 001 exclusive enemies (`giant` / Vault Warden, `blade`, and `knifer`),
-- returning `true` if `e` was handled by this stage module.
+ * Steps Book 001 exclusive enemies (`giant` / Vault Warden, `blade`, and `knifer`),
+ * returning `true` if `e` was handled by this stage module.
  */
 function stepEnemy001(e, scr, atkMult, playerSawEnemy) {
+  ensureRoomZoomSnapped001(scr);
   const isSnowBook = typeof isSnowStageActive002 === "function" && isSnowStageActive002(scr);
 
   // 1. Giant Axeman & Book 001 Boss (The Vault Warden)
