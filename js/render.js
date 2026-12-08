@@ -1,10 +1,10 @@
-// js/render.js // Updated: 2026-12-06 (Stage Pickup Override Priority + Left/Right Exit Arrows)
+// js/render.js // Updated: 2026-12-08 (Unified Portrait 540x780..1180 Camera & Menu Viewport)
 "use strict";
 
 window.STAGE_RENDERERS = window.STAGE_RENDERERS || {};
 
 /**
-- Unwraps an asset entry (`{ canvas, img }` or raw `HTMLImageElement`/`HTMLCanvasElement`).
+ * Unwraps an asset entry (`{ canvas, img }` or raw `HTMLImageElement`/`HTMLCanvasElement`).
  */
 function unwrapRenderDrawable(entry) {
   if (!entry) return null;
@@ -15,8 +15,8 @@ function unwrapRenderDrawable(entry) {
 }
 
 /**
-- Records the active world-to-canvas `DOMMatrix` so post-world overlays
-- (such as the `blind` trait sight mask) align 1:1 with camera pan and zoom.
+ * Records the active world-to-canvas `DOMMatrix` so post-world overlays
+ * (such as the `blind` trait sight mask) align 1:1 with camera pan and zoom.
  */
 function captureWorldTransformMatrix() {
   if (typeof ctx !== "undefined" && ctx && typeof ctx.getTransform === "function") {
@@ -37,10 +37,10 @@ const GAME_CAMERA = {
 };
 
 /**
-- Syncs the camera viewport and canvas resolution to the current orientation and game state.
-- Menus stay zoomed out to the full 984x621 notebook spread; active gameplay zooms into a
-- portrait-friendly horizontal window on portrait screens and preserves vertical scroll for
-- tall rooms (such as Book 3).
+ * Syncs the camera viewport and canvas resolution to the current orientation and game state.
+ * In portrait orientation, both menus and gameplay use `viewW = 540` and `viewH = 780..1180`
+ * (matching `render_ui.js` and `intro.js`), while active gameplay pans horizontally across
+ * the room and vertically for tall rooms (such as Book 3).
  */
 function syncCameraViewport() {
   const scr = typeof game !== "undefined" ? game.activeScreen : null;
@@ -54,26 +54,28 @@ function syncCameraViewport() {
     game.worldH = worldH;
   }
 
-  GAME_CAMERA.isPortrait = window.innerHeight > window.innerWidth;
+  GAME_CAMERA.isPortrait = typeof window !== "undefined" && (
+    window.innerHeight > window.innerWidth ||
+    (typeof window.isPortraitViewport === "function" && window.isPortraitViewport())
+  );
 
   const baseH = typeof H === "number" ? H : 621;
   let targetW = worldW;
   let targetH = Math.min(worldH, baseH);
 
-  if (GAME_CAMERA.isPortrait && inGameplay && typeof canvas !== "undefined" && canvas) {
+  if (GAME_CAMERA.isPortrait && typeof canvas !== "undefined" && canvas) {
     const rect = canvas.getBoundingClientRect();
-    const aspect = rect.width > 0 && rect.height > 0
-      ? rect.width / rect.height
+    const rawAspect = (rect.width > 0 && rect.height > 0)
+      ? (rect.width / rect.height)
       : (window.innerWidth / Math.max(1, window.innerHeight));
 
-    const minPlayableW = 460;
-    if (aspect >= minPlayableW / baseH) {
-      targetH = baseH;
-      targetW = Math.max(minPlayableW, Math.min(worldW, Math.round(baseH * aspect)));
-    } else {
-      targetW = minPlayableW;
-      targetH = Math.min(920, Math.round(minPlayableW / Math.max(0.45, aspect)));
-    }
+    const portraitW = 540;
+    const minAspect = portraitW / 1180;
+    const maxAspect = portraitW / 780;
+    const clampedAspect = Math.max(minAspect, Math.min(maxAspect, rawAspect));
+
+    targetW = portraitW;
+    targetH = Math.round(portraitW / clampedAspect);
   }
 
   GAME_CAMERA.viewW = targetW;
@@ -102,26 +104,38 @@ function syncCameraViewport() {
 }
 
 /**
-- Smoothly tracks the hero horizontally with a slight look-ahead in their facing direction.
+ * Smoothly tracks the hero horizontally with a slight look-ahead in their facing direction,
+ * and vertically when `worldH > viewH` (e.g., tall Book 3 rooms).
  */
 function updateCameraFollow(dt = 1 / 60) {
   const worldW = (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
+  const worldH = (typeof game !== "undefined" && game.worldH) || (typeof H === "number" ? H : 621);
   const viewW = GAME_CAMERA.viewW;
+  const viewH = GAME_CAMERA.viewH;
+  const lerp = 1 - Math.pow(0.0012, Math.max(0.001, dt));
 
   if (viewW >= worldW || typeof hero === "undefined" || !hero || !Number.isFinite(hero.x)) {
     GAME_CAMERA.x = 0;
-    return;
+  } else {
+    const lookAhead = (hero.facing === -1 ? -1 : 1) * 44;
+    const focusX = hero.x + (hero.w || 36) * 0.5 + lookAhead;
+    const targetX = Math.max(0, Math.min(worldW - viewW, focusX - viewW * 0.5));
+    GAME_CAMERA.x += (targetX - GAME_CAMERA.x) * lerp;
   }
 
-  const lookAhead = (hero.facing === -1 ? -1 : 1) * 44;
-  const focusX = hero.x + (hero.w || 36) * 0.5 + lookAhead;
-  const targetX = Math.max(0, Math.min(worldW - viewW, focusX - viewW * 0.5));
-  const lerp = 1 - Math.pow(0.0012, Math.max(0.001, dt));
-  GAME_CAMERA.x += (targetX - GAME_CAMERA.x) * lerp;
+  if (viewH > worldH) {
+    GAME_CAMERA.y = -Math.round((viewH - worldH) * 0.5);
+  } else if (worldH > viewH && typeof hero !== "undefined" && hero && Number.isFinite(hero.y)) {
+    const focusY = hero.y + (hero.h || 54) * 0.45;
+    const targetY = Math.max(0, Math.min(worldH - viewH, focusY - viewH * 0.52));
+    GAME_CAMERA.y += (targetY - GAME_CAMERA.y) * lerp;
+  } else {
+    GAME_CAMERA.y = 0;
+  }
 }
 
 /**
-- Begins world-space camera translation. Call before drawing background, terrain, and entities.
+ * Begins world-space camera translation. Call before drawing background, terrain, and entities.
  */
 function beginWorldCamera() {
   syncCameraViewport();
@@ -135,7 +149,7 @@ function beginWorldCamera() {
 }
 
 /**
-- Ends world-space camera translation so HUD overlays draw in fixed screen coordinates.
+ * Ends world-space camera translation so HUD overlays draw in fixed screen coordinates.
  */
 function endWorldCamera() {
   captureWorldTransformMatrix();
@@ -143,8 +157,8 @@ function endWorldCamera() {
 }
 
 /**
-- Converts a mouse/touch client position on `canvas` into world-space `(x, y)` coordinates,
-- accounting for portrait camera panning.
+ * Converts a mouse/touch client position on `canvas` into world-space `(x, y)` coordinates,
+ * accounting for portrait camera panning.
  */
 function screenToWorldPoint(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
@@ -157,7 +171,7 @@ function screenToWorldPoint(clientX, clientY) {
 }
 
 /**
-- Resolves the registered stage renderer module for `scr` (defaulting to stage `"001"`).
+ * Resolves the registered stage renderer module for `scr` (defaulting to stage `"001"`).
  */
 function getActiveStageRenderer(scr) {
   const id = String((scr && scr.stageId) || (typeof game !== "undefined" && game.stageId) || "001").padStart(3, "0");
@@ -166,7 +180,7 @@ function getActiveStageRenderer(scr) {
 }
 
 /**
-- Invokes the active stage renderer's background pass (`drawBack`).
+ * Invokes the active stage renderer's background pass (`drawBack`).
  */
 function drawStageBack(scr) {
   captureWorldTransformMatrix();
@@ -180,7 +194,7 @@ function drawStageBack(scr) {
 }
 
 /**
-- Invokes the active stage renderer's terrain and mid-ground pass (`drawLandscape`).
+ * Invokes the active stage renderer's terrain and mid-ground pass (`drawLandscape`).
  */
 function drawStageLandscape(scr) {
   captureWorldTransformMatrix();
@@ -193,7 +207,7 @@ function drawStageLandscape(scr) {
 }
 
 /**
-- Invokes the active stage renderer's foreground weather/overlay pass (`drawFront`).
+ * Invokes the active stage renderer's foreground weather/overlay pass (`drawFront`).
  */
 function drawStageFront(scr) {
   captureWorldTransformMatrix();
@@ -202,7 +216,7 @@ function drawStageFront(scr) {
 }
 
 /**
-- Draws both the background and landscape layers for the active screen.
+ * Draws both the background and landscape layers for the active screen.
  */
 function drawActiveScreenBackground(scr) {
   drawStageBack(scr);
@@ -214,14 +228,17 @@ function drawActiveScreenBackground(scr) {
 // ============================================================================
 
 /**
-- Renders the two-page open notebook spread with optional custom background art, color tint,
-- ruled page lines, page numbers, and center spine crease.
+ * Renders the two-page open notebook spread with optional custom background art, color tint,
+ * ruled page lines, page numbers, and center spine crease. Extends cleanly across tall
+ * portrait menu viewports (`540 × 780..1180`).
  */
 function drawNotebookPaperBase(scr, isDarkDungeon, customBg, opts = {}) {
   const worldW = (typeof game !== "undefined" && game.worldW) || W;
   const worldH = (typeof game !== "undefined" && game.worldH) || H;
+  const coverW = Math.max(worldW, (typeof canvas !== "undefined" && canvas && canvas.width) || 0);
+  const coverH = Math.max(worldH, (typeof canvas !== "undefined" && canvas && canvas.height) || 0);
 
-  const grad = ctx.createLinearGradient(0, 0, worldW, 0);
+  const grad = ctx.createLinearGradient(0, 0, coverW, 0);
   if (Array.isArray(opts.fallbackStops)) {
     for (const [stop, color] of opts.fallbackStops) {
       grad.addColorStop(stop, color);
@@ -234,45 +251,45 @@ function drawNotebookPaperBase(scr, isDarkDungeon, customBg, opts = {}) {
     grad.addColorStop(1.00, "#ede7d8");
   }
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, worldW, worldH);
+  ctx.fillRect(0, 0, coverW, coverH);
 
   const bgDrawable = unwrapRenderDrawable(customBg);
   if (bgDrawable) {
     ctx.save();
     ctx.globalAlpha = opts.alpha ?? 0.72;
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(bgDrawable, 0, 0, worldW, worldH);
+    ctx.drawImage(bgDrawable, 0, 0, coverW, coverH);
     ctx.imageSmoothingEnabled = true;
 
     if (opts.tintRgba) {
       ctx.globalAlpha = 1.0;
       ctx.fillStyle = opts.tintRgba;
-      ctx.fillRect(0, 0, worldW, worldH);
+      ctx.fillRect(0, 0, coverW, coverH);
     }
     ctx.restore();
   }
 
-  drawRuledPage(0, 0, scr?.pageLeft, true, isDarkDungeon);
-  drawRuledPage(HALF_W, 0, scr?.pageRight, false, isDarkDungeon);
+  drawRuledPage(0, 0, scr?.pageLeft, true, isDarkDungeon, coverH);
+  drawRuledPage(HALF_W, 0, scr?.pageRight, false, isDarkDungeon, coverH);
 
   ctx.save();
   ctx.strokeStyle = isDarkDungeon ? "rgba(15, 23, 42, 0.48)" : "rgba(80, 75, 65, 0.45)";
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(HALF_W, 0);
-  ctx.lineTo(HALF_W, worldH);
+  ctx.lineTo(HALF_W, coverH);
   ctx.stroke();
   ctx.restore();
 }
 
 /**
-- Draws horizontal ruled notebook lines, vertical red margin rule, and footer page number
-- on either the left or right half-page.
+ * Draws horizontal ruled notebook lines, vertical red margin rule, and footer page number
+ * on either the left or right half-page.
  */
-function drawRuledPage(px, py, pageNum, isLeft, isDarkDungeon = false) {
+function drawRuledPage(px, py, pageNum, isLeft, isDarkDungeon = false, totalH = H) {
   const padX = 28;
   const headerY = py + 52;
-  const footerY = py + H - 28;
+  const footerY = py + Math.max(H, totalH) - 28;
   const lineGap = 24;
 
   ctx.save();
@@ -302,8 +319,9 @@ function drawRuledPage(px, py, pageNum, isLeft, isDarkDungeon = false) {
 }
 
 /**
-- Renders the top notebook header banner pinned to the active camera viewport so DATE,
-- stage/floor title, and TIME remain readable in both landscape and portrait views.
+ * Renders the top notebook header banner pinned to the active camera viewport so DATE,
+ * stage/floor title, and TIME remain readable in both landscape and portrait views without
+ * overlapping the 58px portrait HUD bar.
  */
 function drawNotebookHeaderOverlay(
   isDarkDungeon = false,
@@ -323,41 +341,45 @@ function drawNotebookHeaderOverlay(
   const roomTag = `${stageTitle} — ${floorLabel}`;
 
   const camX = Math.round(GAME_CAMERA.x || 0);
+  const camY = Math.round(GAME_CAMERA.y || 0);
   const viewW = GAME_CAMERA.viewW || W;
   const compact = viewW < 640;
   const boxMargin = compact ? 12 : 24;
   const textInset = compact ? 18 : 34;
+  const boxTopY = compact ? Math.max(30, camY + 64) : 30;
+  const boxH = compact ? 26 : 22;
+  const textBaseY = boxTopY + (compact ? 17 : 15);
 
   ctx.save();
   if (isDarkDungeon) {
     ctx.fillStyle = opts.boxFill || "rgba(15, 23, 42, 0.58)";
-    ctx.fillRect(camX + boxMargin, 30, viewW - boxMargin * 2, 22);
+    ctx.fillRect(camX + boxMargin, boxTopY, viewW - boxMargin * 2, boxH);
     ctx.strokeStyle = opts.boxStroke || "rgba(250, 204, 21, 0.35)";
     ctx.lineWidth = 1;
-    ctx.strokeRect(camX + boxMargin, 30, viewW - boxMargin * 2, 22);
+    ctx.strokeRect(camX + boxMargin, boxTopY, viewW - boxMargin * 2, boxH);
   }
 
   ctx.fillStyle = isDarkDungeon ? "rgba(226, 232, 240, 0.92)" : "rgba(45, 55, 72, 0.88)";
-  ctx.font = compact ? "bold 9.5px sans-serif" : "bold 11px sans-serif";
+  ctx.font = compact ? "bold 11.5px sans-serif" : "bold 11px sans-serif";
 
   ctx.textAlign = "left";
-  ctx.fillText(compact ? `DATE: ${dateStr}` : `DATE 日付: ${dateStr}`, camX + textInset, 45);
+  ctx.fillText(compact ? `DATE: ${dateStr}` : `DATE 日付: ${dateStr}`, camX + textInset, textBaseY);
 
   ctx.textAlign = "center";
   ctx.fillStyle = isDarkDungeon ? accentColor : "#1e293b";
-  ctx.font = compact ? "bold 10.5px sans-serif" : "bold 12px sans-serif";
-  ctx.fillText(roomTag, camX + viewW * 0.5, 45);
+  ctx.font = compact ? "bold 12.5px sans-serif" : "bold 12px sans-serif";
+  ctx.fillText(roomTag, camX + viewW * 0.5, textBaseY);
 
   ctx.textAlign = "right";
   ctx.fillStyle = isDarkDungeon ? "rgba(226, 232, 240, 0.92)" : "rgba(45, 55, 72, 0.88)";
-  ctx.font = compact ? "bold 9.5px sans-serif" : "bold 11px sans-serif";
-  ctx.fillText(compact ? `TIME: ${timeStr}` : `TIME 時刻: ${timeStr}`, camX + viewW - textInset, 45);
+  ctx.font = compact ? "bold 11.5px sans-serif" : "bold 11px sans-serif";
+  ctx.fillText(compact ? `TIME: ${timeStr}` : `TIME 時刻: ${timeStr}`, camX + viewW - textInset, textBaseY);
   ctx.restore();
 }
 
 /**
-- Draws solid blocks (including hatched ladder-top blocks), one-way platforms, and climbable
-- ladders using either light notebook ink or dark dungeon/snow palette styling.
+ * Draws solid blocks (including hatched ladder-top blocks), one-way platforms, and climbable
+ * ladders using either light notebook ink or dark dungeon/snow palette styling.
  */
 function drawSharedSolidsAndLadders(scr, opts = {}) {
   const isDarkDungeon = Boolean(opts.dark);
@@ -476,8 +498,8 @@ function drawSharedSolidsAndLadders(scr, opts = {}) {
 // ============================================================================
 
 /**
-- Draws the pulsing exit chevron (`• >` on right exits, `< •` on left exits) or the
-- trilingual `FINISH` banner once unlocked.
+ * Draws the pulsing exit chevron (`• >` on right exits, `< •` on left exits) or the
+ * trilingual `FINISH` banner once unlocked.
  */
 function drawSubtleExitMark(scr) {
   const exit = scr?.exit;
@@ -491,11 +513,12 @@ function drawSubtleExitMark(scr) {
   if (isLocked) return;
 
   const worldW = (scr && scr.worldW) || (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
+  const worldH = (scr && scr.worldH) || (typeof game !== "undefined" && game.worldH) || (typeof H === "number" ? H : 621);
   const isVault = Boolean(scr.isFinal || exit.label === "VAULT");
   const pulse = 0.65 + Math.sin(game.elapsedTime * 5) * 0.30;
   const wobble = Math.sin(game.elapsedTime * 5) * 3;
   const cx = exit.x + exit.w / 2;
-  const isUp = exit.dir === "up" || exit.side === "up" || (exit.w >= exit.h && exit.y < H * 0.72);
+  const isUp = exit.dir === "up" || exit.side === "up" || (exit.w >= exit.h && exit.y < worldH * 0.72);
   const isLeft = !isUp && (
     exit.dir === "left" ||
     exit.side === "left" ||
@@ -565,8 +588,8 @@ function drawSubtleExitMark(scr) {
 }
 
 /**
-- Renders a coin or crown pickup with a pulsing radial glow, diagonal specular sheen sweep,
-- and twinkling four-point sparkles.
+ * Renders a coin or crown pickup with a pulsing radial glow, diagonal specular sheen sweep,
+ * and twinkling four-point sparkles.
  */
 function drawShinyCoinPickup(p, bob) {
   const cleanCoins = typeof getStageCoinsCanvas === "function" ? getStageCoinsCanvas() : null;
@@ -680,7 +703,7 @@ function drawShinyCoinPickup(p, bob) {
 }
 
 /**
-- Draws three orbiting yellow stun stars above an enemy while `e.stunTimer > 0`.
+ * Draws three orbiting yellow stun stars above an enemy while `e.stunTimer > 0`.
  */
 function drawEnemyStunStars(e) {
   if (!e || !e.alive || (e.stunTimer || 0) <= 0) return;
@@ -704,8 +727,8 @@ function drawEnemyStunStars(e) {
 }
 
 /**
-- Renders a roast chicken pickup, flood-filling and trimming any opaque white background
-- on first draw if needed.
+ * Renders a roast chicken pickup, flood-filling and trimming any opaque white background
+ * on first draw if needed.
  */
 function drawChickenPickup(p, bob) {
   const spr = typeof EXTRA_SPRITES !== "undefined" ? EXTRA_SPRITES.chicken : null;
@@ -812,17 +835,21 @@ function drawChickenPickup(p, bob) {
 }
 
 /**
-- Draws subtle directional edge markers in portrait mode when alerted enemies
-- are just outside the horizontal camera bounds.
+ * Draws subtle directional edge markers in portrait mode when alerted enemies
+ * are just outside the horizontal camera bounds.
  */
 function drawOffscreenThreatIndicators(scr) {
-  const worldW = (typeof game !== "undefined" && game.worldW) || W;
+  const worldW = (scr && scr.worldW) || (typeof game !== "undefined" && game.worldW) || W;
+  const worldH = (scr && scr.worldH) || (typeof game !== "undefined" && game.worldH) || H;
   const viewW = GAME_CAMERA.viewW;
+  const viewH = GAME_CAMERA.viewH;
   if (viewW >= worldW) return;
 
   const renderer = getActiveStageRenderer(scr);
   const leftEdge = GAME_CAMERA.x;
   const rightEdge = GAME_CAMERA.x + viewW;
+  const topClamp = Math.max(66, GAME_CAMERA.y + 66);
+  const botClamp = Math.min(worldH - 24, GAME_CAMERA.y + viewH - 24);
   const pulse = 0.55 + 0.45 * Math.sin((typeof game !== "undefined" ? game.elapsedTime : 0) * 9);
 
   ctx.save();
@@ -834,21 +861,21 @@ function drawOffscreenThreatIndicators(scr) {
 
     const ex = e.x + (e.w || 30) * 0.5;
     if (ex < leftEdge - 8) {
-      const y = Math.max(66, Math.min(H - 24, e.y + (e.h || 40) * 0.5));
+      const y = Math.max(topClamp, Math.min(botClamp, e.y + (e.h || 40) * 0.5));
       ctx.fillStyle = `rgba(239, 68, 68, ${pulse})`;
       ctx.beginPath();
       ctx.moveTo(leftEdge + 6, y);
-      ctx.lineTo(leftEdge + 15, y - 6);
-      ctx.lineTo(leftEdge + 15, y + 6);
+      ctx.lineTo(leftEdge + 16, y - 7);
+      ctx.lineTo(leftEdge + 16, y + 7);
       ctx.closePath();
       ctx.fill();
     } else if (ex > rightEdge + 8) {
-      const y = Math.max(66, Math.min(H - 24, e.y + (e.h || 40) * 0.5));
+      const y = Math.max(topClamp, Math.min(botClamp, e.y + (e.h || 40) * 0.5));
       ctx.fillStyle = `rgba(239, 68, 68, ${pulse})`;
       ctx.beginPath();
       ctx.moveTo(rightEdge - 6, y);
-      ctx.lineTo(rightEdge - 15, y - 6);
-      ctx.lineTo(rightEdge - 15, y + 6);
+      ctx.lineTo(rightEdge - 16, y - 7);
+      ctx.lineTo(rightEdge - 16, y + 7);
       ctx.closePath();
       ctx.fill();
     }
@@ -857,9 +884,9 @@ function drawOffscreenThreatIndicators(scr) {
 }
 
 /**
-- Draws the room exit marker, active pickups, and living enemies, delegating stage-custom
-- items and enemies to the active stage renderer first with per-entity fault isolation so a
-- stage asset/renderer error never aborts `drawHero()` or `drawHUD()`.
+ * Draws the room exit marker, active pickups, and living enemies, delegating stage-custom
+ * items and enemies to the active stage renderer first with per-entity fault isolation so a
+ * stage asset/renderer error never aborts `drawHero()` or `drawHUD()`.
  */
 function drawScreenEntities(scr) {
   if (!scr) return;
@@ -975,7 +1002,7 @@ function drawScreenEntities(scr) {
 // ============================================================================
 
 /**
-- Renders the Start-Screen Hat Alien enemy, its health bar, trilingual label, and wind-up alert.
+ * Renders the Start-Screen Hat Alien enemy, its health bar, trilingual label, and wind-up alert.
  */
 function drawAlienEnemy(e, isDarkDungeon = false) {
   ctx.save();
@@ -1018,8 +1045,8 @@ function drawAlienEnemy(e, isDarkDungeon = false) {
 }
 
 /**
-- Draws a character sprite layer with pixel-art nearest-neighbor filtering and optional
-- normalized `[rx, ry, rw, rh]` rectangular clipping.
+ * Draws a character sprite layer with pixel-art nearest-neighbor filtering and optional
+ * normalized `[rx, ry, rw, rh]` rectangular clipping.
  */
 function drawSpriteLayer(layer, dx, dy, dw, dh, clipZone = null) {
   if (!layer || !layer.loaded) return false;
@@ -1043,8 +1070,8 @@ function drawSpriteLayer(layer, dx, dy, dw, dh, clipZone = null) {
 }
 
 /**
-- Draws the lower-body leg sprite slice with alternating stride offsets during `RUN`, `CLIMB`,
-- and `JUMP` states.
+ * Draws the lower-body leg sprite slice with alternating stride offsets during `RUN`, `CLIMB`,
+ * and `JUMP` states.
  */
 function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer) {
   const src = unwrapRenderDrawable(legLayer);
@@ -1084,7 +1111,7 @@ function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer
 }
 
 /**
-- Draws the hunter's aiming arm, machine gun, recoil kickback, and muzzle flash at the shoulder.
+ * Draws the hunter's aiming arm, machine gun, recoil kickback, and muzzle flash at the shoulder.
  */
 function drawAimingGunArm(localAimAngle, hasGunRecoil, isTremor) {
   const clampedAngle = Math.max(-1.25, Math.min(1.25, localAimAngle));
@@ -1121,7 +1148,7 @@ function drawAimingGunArm(localAimAngle, hasGunRecoil, isTremor) {
 }
 
 /**
-- Draws the equipped Super Cannon top hat perched above the character's head.
+ * Draws the equipped Super Cannon top hat perched above the character's head.
  */
 function drawEquippedCannonHat(topHeadY) {
   ctx.save();
@@ -1140,8 +1167,8 @@ function drawEquippedCannonHat(topHeadY) {
 }
 
 /**
-- Composites the modular layered hunter character (torso, animated legs, active physical trait
-- overlays, tilting head, Cannon Hat, and aiming gun arm) for both gameplay and roster previews.
+ * Composites the modular layered hunter character (torso, animated legs, active physical trait
+ * overlays, tilting head, Cannon Hat, and aiming gun arm) for both gameplay and roster previews.
  */
 function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, opts = {}) {
   const spriteW = 54;
@@ -1220,9 +1247,9 @@ function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, 
 }
 
 /**
-- Renders the player hunter with invulnerability blinking, movement bob/tilt, and the overhead
-- asthma fatigue meter when applicable. Also caches the exact world transform and screen-space
-- center of the hunter for post-world overlays (such as the `blind` trait sight mask).
+ * Renders the player hunter with invulnerability blinking, movement bob/tilt, and the overhead
+ * asthma fatigue meter when applicable. Also caches the exact world transform and screen-space
+ * center of the hunter for post-world overlays (such as the `blind` trait sight mask).
  */
 function drawHero() {
   if (typeof hero === "undefined" || !hero) return;
@@ -1297,7 +1324,7 @@ function drawHero() {
 }
 
 /**
-- Renders a spinning Super Cannon bomb projectile `m`.
+ * Renders a spinning Super Cannon bomb projectile `m`.
  */
 function drawCannonBallSprite(m) {
   const r = m.r || 11;
@@ -1326,7 +1353,7 @@ function drawCannonBallSprite(m) {
 }
 
 /**
-- Draws an enemy arrow projectile aligned along its velocity vector.
+ * Draws an enemy arrow projectile aligned along its velocity vector.
  */
 function drawFallbackEnemyArrow(proj) {
   const rawArrow =
@@ -1372,8 +1399,8 @@ function drawFallbackEnemyArrow(proj) {
 }
 
 /**
-- Renders all active player bullets, thrown bones, cannonballs, enemy projectiles, blast
-- shockwaves, particles, and the world-space aiming reticle during `PLAY`.
+ * Renders all active player bullets, thrown bones, cannonballs, enemy projectiles, blast
+ * shockwaves, particles, and the world-space aiming reticle during `PLAY`.
  */
 function drawProjectilesAndAimMark() {
   const renderer = getActiveStageRenderer(game.activeScreen);
