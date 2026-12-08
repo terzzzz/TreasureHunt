@@ -1,5 +1,55 @@
-// Stages/002/physics002.js // Book 002 (Snow Peak) Slopes, Weather & Enemy AI
+// Stages/002/physics002.js // Book 002 (Snow Peak) Slopes, Weather, Eager Asset Decode & Enemy AI
 "use strict";
+
+const BOOK002_IMAGE_CACHE = (typeof window !== "undefined" && window.UB_IMAGE_CACHE)
+  ? window.UB_IMAGE_CACHE
+  : {};
+if (typeof window !== "undefined") {
+  window.UB_IMAGE_CACHE = BOOK002_IMAGE_CACHE;
+}
+
+function prewarmBook002Assets() {
+  const paths = [
+    "./Stages/002/coin.jpg",
+    "./Stages/002/chicken.jpg",
+    "./Stages/002/treasure.jpg",
+    "./Stages/002/chest.jpg",
+    "./Stages/002/bone.jpg",
+    "./Stages/002/hat.jpg",
+    "./Stages/002/wolf.jpg",
+    "./Stages/002/alpha_wolf.jpg",
+    "./Stages/002/bowman.jpg",
+    "./Stages/002/yeti.jpg",
+    "./Stages/002/yeti_hand.jpg",
+    "./Stages/002/alien.jpg",
+    "./coin.jpg",
+    "./chicken.jpg",
+    "./treasure.jpg",
+    "./chest.jpg",
+    "./bone.jpg",
+    "./hat.jpg",
+    "./alien.jpg"
+  ];
+  for (const src of paths) {
+    if (BOOK002_IMAGE_CACHE[src]) continue;
+    const img = new Image();
+    img.decoding = "sync";
+    img.src = src;
+    if (typeof img.decode === "function") {
+      img.decode().then(() => {
+        if (typeof createImageBitmap === "function" && img.naturalWidth > 0) {
+          createImageBitmap(img).then((bmp) => {
+            img._decodedBitmap = bmp;
+          }).catch(() => {});
+        }
+      }).catch(() => {});
+    }
+    BOOK002_IMAGE_CACHE[src] = img;
+  }
+}
+
+// Pre-decode Book 002 JPGs immediately on script load
+prewarmBook002Assets();
 
 // Bowman Crossbow Tuning (Book 002 — Snow Peak)
 const BOWMAN_SIGHT_RANGE = 350;
@@ -32,7 +82,7 @@ const YETI_MELEE_FRAME_DURATIONS_002 = [0.12, 0.14, 0.11, 0.16, 0.13, 0.13];
 const YETI_SUMMON_FRAME_DURATIONS_002 = [0.16, 0.18, 0.42, 0.18];
 
 /**
-- Returns `true` when the active room or selected book belongs to Book `002` (Snow Peak).
+ * Returns `true` when the active room or selected book belongs to Book `002` (Snow Peak).
  */
 function isSnowStageActive002(scr) {
   const s = scr || game.activeScreen;
@@ -40,7 +90,7 @@ function isSnowStageActive002(scr) {
 }
 
 /**
-- Identifies whether enemy entity `e` is Snow Peak's Abominable Yeti boss.
+ * Identifies whether enemy entity `e` is Snow Peak's Abominable Yeti boss.
  */
 function isSnowPeakYetiBoss002(e, scr) {
   if (!e) return false;
@@ -49,7 +99,7 @@ function isSnowPeakYetiBoss002(e, scr) {
 }
 
 /**
-- Evaluates the highest slope surface Y coordinate at horizontal position `x`, or `null` if none.
+ * Evaluates the highest slope surface Y coordinate at horizontal position `x`, or `null` if none.
  */
 function sampleSlopeFloorY002(scr, x) {
   if (!scr || !Array.isArray(scr.slopes) || scr.slopes.length === 0) return null;
@@ -65,8 +115,8 @@ function sampleSlopeFloorY002(scr, x) {
 }
 
 /**
-- Probes the hero's center and foot edges against `scr.slopes`, returning `{ y, grade }`
-- for the highest contacting slope or `null` if not on a slope.
+ * Probes the hero's center and foot edges against `scr.slopes`, returning `{ y, grade }`
+ * for the highest contacting slope or `null` if not on a slope.
  */
 function getHeroFootSlopeInfo002(scr) {
   if (!scr || !Array.isArray(scr.slopes) || scr.slopes.length === 0) return null;
@@ -93,8 +143,8 @@ function getHeroFootSlopeInfo002(scr) {
 }
 
 /**
-- Applies Book 002 snow-physics acceleration, ice-friction deceleration, and slope grade assist
-- to `hero.vx`.
+ * Applies Book 002 snow-physics acceleration, ice-friction deceleration, and slope grade assist
+ * to `hero.vx`.
  */
 function applyHeroMovement002(scr, moveDir, walkSpeed) {
   if (hero.grounded) {
@@ -121,18 +171,29 @@ function applyHeroMovement002(scr, moveDir, walkSpeed) {
 }
 
 /**
-- Advances Book 002 falling snow weather particles.
+ * Advances Book 002 falling snow weather particles, asset pre-decoding, and instant room zoom snap.
  */
 function stepWeather002(scr) {
-  if (!isSnowStageActive002(scr) || typeof SNOW_SYSTEM === "undefined") return;
+  if (!isSnowStageActive002(scr)) return;
+  if (scr && !scr._zoomSnapped002) {
+    scr._zoomSnapped002 = true;
+    prewarmBook002Assets();
+    if (typeof snapCameraZoomAndPosition === "function") {
+      snapCameraZoomAndPosition(scr);
+    }
+  }
+  if (typeof enforceRoomBounds === "function") {
+    enforceRoomBounds(scr);
+  }
+  if (typeof SNOW_SYSTEM === "undefined") return;
   const bgName = scr?.bgTemplate || "bg001";
   const wind = (bgName === "bg003" || bgName === "bg004") ? -18 : -6;
   SNOW_SYSTEM.step(DT, game.worldW, game.worldH, wind);
 }
 
 /**
-- Transitions a dormant `yeti_hand` hazard from `"IDLE"` into its `"EMERGE"` wind-up state
-- facing `sourceX`.
+ * Transitions a dormant `yeti_hand` hazard from `"IDLE"` into its `"EMERGE"` wind-up state
+ * facing `sourceX`.
  */
 function wakeYetiHand002(e, sourceX) {
   if (!e || !e.alive || e.kind !== "yeti_hand") return false;
@@ -149,8 +210,8 @@ function wakeYetiHand002(e, sourceX) {
 }
 
 /**
-- Finds the solid ground segment (`{ minX, maxX, y }`) underneath `targetX` near `fallbackY`
-- so Yeti-summoned hands never spawn floating over chasm gaps.
+ * Finds the solid ground segment (`{ minX, maxX, y }`) underneath `targetX` near `fallbackY`
+ * so Yeti-summoned hands never spawn floating over chasm gaps.
  */
 function findOuterFloorSegmentAt002(scr, targetX, fallbackY) {
   let bestSeg = null;
@@ -170,8 +231,8 @@ function findOuterFloorSegmentAt002(scr, targetX, fallbackY) {
 }
 
 /**
-- Spawns up to three staggered `yeti_hand` ambushes directly beneath the player's outer-platform
-- position up to `YETI_MAX_ACTIVE_HANDS`.
+ * Spawns up to three staggered `yeti_hand` ambushes directly beneath the player's outer-platform
+ * position up to `YETI_MAX_ACTIVE_HANDS`.
  */
 function summonThreeYetiHandsUnderHero002(yeti, scr) {
   if (!scr || !Array.isArray(scr.enemies)) return;
@@ -227,8 +288,8 @@ function summonThreeYetiHandsUnderHero002(yeti, scr) {
 }
 
 /**
-- Spawns up to two alerted Frost Wolf reinforcements on valid supporting ground around a
-- howling Silver Alpha Wolf (capped at 6 total active wolves).
+ * Spawns up to two alerted Frost Wolf reinforcements on valid supporting ground around a
+ * howling Silver Alpha Wolf (capped at 6 total active wolves).
  */
 function summonAlphaWolfPack002(alpha, scr) {
   const existingWolves = (scr.enemies || []).filter(
@@ -305,8 +366,8 @@ function summonAlphaWolfPack002(alpha, scr) {
 }
 
 /**
-- Fires a gravity-free crossbow bolt from bowman `e` aimed directly at the hero's center mass
-- within a clamped pitch cone.
+ * Fires a gravity-free crossbow bolt from bowman `e` aimed directly at the hero's center mass
+ * within a clamped pitch cone.
  */
 function fireBowmanAimedArrow002(e, atkMult) {
   const originX = e.x + e.w * 0.5;
@@ -351,8 +412,8 @@ function fireBowmanAimedArrow002(e, atkMult) {
 }
 
 /**
-- Applies Super Cannon knockback velocity to non-boss Snow Peak enemies and alerts the Yeti boss,
-- Crossbowman, or Wolves when hit.
+ * Applies Super Cannon knockback velocity to non-boss Snow Peak enemies and alerts the Yeti boss,
+ * Crossbowman, or Wolves when hit.
  */
 function onEnemyDamaged002(enemy, hitX, isCannonBlast) {
   if (!enemy) return;
@@ -384,8 +445,8 @@ function onEnemyDamaged002(enemy, hitX, isCannonBlast) {
 }
 
 /**
-- Steps Book 002 (Snow Peak) exclusive enemies—the Abominable Yeti boss, Yeti Hand ambushes,
-- Frost/Silver Alpha Wolves, and Snow Crossbowmen—returning `true` if `e` was handled.
+ * Steps Book 002 (Snow Peak) exclusive enemies—the Abominable Yeti boss, Yeti Hand ambushes,
+ * Frost/Silver Alpha Wolves, and Snow Crossbowmen—returning `true` if `e` was handled.
  */
 function stepEnemy002(e, scr, atkMult, playerSawEnemy) {
   // 1. Snow Peak Final Boss: The Abominable Yeti
@@ -629,7 +690,6 @@ function stepEnemy002(e, scr, atkMult, playerSawEnemy) {
       if (state === "EMERGE") {
         e.aiTimer -= DT;
         const progress = Math.max(0, Math.min(1, 1 - (e.aiTimer || 0) / windup));
-        // Start active hitbox one frame earlier (on the rising "reach" frame at progress >= 0.70)
         if (progress >= 0.70) {
           hitboxActive = true;
           if (!e._reachTelegraphed) {
