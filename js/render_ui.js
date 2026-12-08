@@ -21,6 +21,18 @@ let _iosBlurCanvasA = null;
 let _iosBlurCtxA = null;
 let _iosBlurCanvasB = null;
 let _iosBlurCtxB = null;
+let _howToPlayLangTab = "EN";
+
+/**
+ * Returns live logical canvas dimensions and portrait state so UI layouts never
+ * rely on stale desktop-only constants.
+ */
+function getUiViewport() {
+  const cw = (typeof canvas !== "undefined" && canvas && canvas.width) ? canvas.width : (typeof W !== "undefined" ? W : 984);
+  const ch = (typeof canvas !== "undefined" && canvas && canvas.height) ? canvas.height : (typeof H !== "undefined" ? H : 621);
+  const isPortrait = cw < 760 || (typeof window !== "undefined" && typeof window.isPortraitViewport === "function" && window.isPortraitViewport());
+  return { cw, ch, halfW: cw * 0.5, isPortrait };
+}
 
 /**
  * Returns a safe fallback screen descriptor for menu backdrops (`BOOK_SELECT`,
@@ -141,8 +153,7 @@ function drawBlindSightMask() {
   if (typeof hero === "undefined" || !hero || !hero.traits?.blind || game.state === "VICTORY_WALK") return;
   if (typeof blurCanvas === "undefined" || !blurCanvas || typeof blurCtx === "undefined" || !blurCtx) return;
 
-  const cw = canvas.width || W;
-  const ch = canvas.height || H;
+  const { cw, ch, isPortrait } = getUiViewport();
   if (cw <= 0 || ch <= 0) return;
 
   const camX = (typeof GAME_CAMERA !== "undefined" && Number.isFinite(GAME_CAMERA.x))
@@ -180,7 +191,7 @@ function drawBlindSightMask() {
   blurCtx.fill();
   blurCtx.restore();
 
-  const hudTopH = cw < 820 ? 44 : 26;
+  const hudTopH = isPortrait ? 58 : 26;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.beginPath();
@@ -200,18 +211,17 @@ function drawRoomTimerHUD() {
     : (game.state === "PLAY" && game.roomType !== "BOSS" && game.roomType !== "TREASURE");
   if (!active) return;
 
-  const hudW = (typeof canvas !== "undefined" && canvas && canvas.width) ? canvas.width : W;
-  const compact = hudW < 820;
+  const { isPortrait } = getUiViewport();
   const limit = typeof ROOM_TIME_LIMIT === "number" ? ROOM_TIME_LIMIT : 100;
   const secLeft = Math.max(0, Number.isFinite(game.roomTimer) ? game.roomTimer : limit);
   const isCritical = secLeft <= 10;
   const isWarning = !isCritical && secLeft <= 25;
   const pulse = isCritical ? (0.65 + 0.35 * Math.sin(game.elapsedTime * 14)) : 1.0;
 
-  const bx = compact ? 12 : 24;
-  const by = compact ? 58 : 56;
-  const bw = compact ? 168 : 186;
-  const bh = 24;
+  const bx = isPortrait ? 12 : 24;
+  const by = isPortrait ? 66 : 56;
+  const bw = isPortrait ? 216 : 186;
+  const bh = isPortrait ? 32 : 24;
 
   ctx.save();
   ctx.fillStyle = isCritical
@@ -220,13 +230,13 @@ function drawRoomTimerHUD() {
   ctx.fillRect(bx, by, bw, bh);
 
   ctx.strokeStyle = isCritical ? "#ef4444" : (isWarning ? "#facc15" : "#38bdf8");
-  ctx.lineWidth = isCritical ? 2 : 1.4;
+  ctx.lineWidth = isCritical ? 2 : 1.5;
   ctx.strokeRect(bx, by, bw, bh);
 
   ctx.fillStyle = isCritical ? "#fca5a5" : (isWarning ? "#fde047" : "#e0f2fe");
-  ctx.font = "bold 11.5px monospace";
+  ctx.font = isPortrait ? "bold 15.5px monospace" : "bold 11.5px monospace";
   ctx.textAlign = "left";
-  ctx.fillText(`TIME 時限: ${secLeft.toFixed(1)}s`, bx + 10, by + 16);
+  ctx.fillText(`TIME 時限: ${secLeft.toFixed(1)}s`, bx + 10, by + (isPortrait ? 21 : 16));
   ctx.restore();
 }
 
@@ -238,81 +248,89 @@ function drawRoomTimerHUD() {
 function drawHUD() {
   game.hudButtons.length = 0;
 
-  const hudW = (typeof canvas !== "undefined" && canvas && canvas.width) ? canvas.width : W;
-  const hudH = (typeof canvas !== "undefined" && canvas && canvas.height) ? canvas.height : H;
-  const compact = hudW < 820;
+  const { cw: hudW, ch: hudH, halfW, isPortrait } = getUiViewport();
   const atkMult = getCompoundAttackMultiplier(game.transitions);
   const stageBadge = game.roomType === "BOSS"
     ? "BOSS首領"
     : (game.roomType === "TREASURE" ? "VAULT寶庫" : `RM層:${game.transitions}`);
 
-  if (compact) {
-    // Portrait / narrow mobile 2-row top HUD bar (44px tall)
-    ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
-    ctx.fillRect(0, 0, hudW, 44);
+  if (isPortrait) {
+    // Portrait 2-row top HUD bar (58px tall, enlarged legible mobile typography)
+    ctx.fillStyle = "rgba(15, 23, 42, 0.95)";
+    ctx.fillRect(0, 0, hudW, 58);
+    ctx.strokeStyle = "rgba(250, 204, 21, 0.32)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, 58);
+    ctx.lineTo(hudW, 58);
+    ctx.stroke();
 
+    // Row 1: Identity, HP bar, Score, [ESC] & [M] touch controls
     ctx.fillStyle = "#facc15";
-    ctx.font = "bold 11px sans-serif";
+    ctx.font = "bold 15px sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText(`${hero.identity.zhName} (${hero.identity.anchors})`, 8, 15);
+    ctx.fillText(`${hero.identity.zhName} (${hero.identity.anchors})`, 10, 21);
 
     ctx.fillStyle = "#ef4444";
-    ctx.fillText("HP:", 126, 15);
+    ctx.font = "bold 14px sans-serif";
+    ctx.fillText("HP:", 154, 21);
+    const maxHp = Math.max(1, hero.maxHp || 100);
+    const hpRatio = Math.max(0, Math.min(1, hero.hp / maxHp));
     ctx.fillStyle = "#334155";
-    ctx.fillRect(148, 6, 52, 10);
+    ctx.fillRect(184, 9, 66, 14);
     ctx.fillStyle = "#22c55e";
-    ctx.fillRect(148, 6, Math.max(0, hero.hp * 0.52), 10);
+    ctx.fillRect(184, 9, Math.round(66 * hpRatio), 14);
 
     ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 11px monospace";
-    ctx.fillText(`${game.score.toString().padStart(6, "0")}`, 208, 15);
+    ctx.font = "bold 15px monospace";
+    ctx.fillText(`${game.score.toString().padStart(6, "0")}`, 260, 21);
 
-    ctx.font = "bold 10.5px sans-serif";
+    ctx.font = "bold 13.5px sans-serif";
     ctx.fillStyle = "#cbd5e1";
     ctx.textAlign = "right";
-    ctx.fillText("[M]音", hudW - 8, 15);
+    ctx.fillText("[M]音", hudW - 10, 21);
     game.hudButtons.push({
-      x: hudW - 48, y: 0, w: 48, h: 22,
+      x: hudW - 64, y: 0, w: 64, h: 29,
       onClick: () => { if (typeof SFX.toggleMute === "function") SFX.toggleMute(); }
     });
 
-    ctx.fillText("[ESC]選角", hudW - 54, 15);
+    ctx.fillText("[ESC]選角", hudW - 72, 21);
     game.hudButtons.push({
-      x: hudW - 116, y: 0, w: 66, h: 22,
+      x: hudW - 158, y: 0, w: 86, h: 29,
       onClick: () => returnToCharSelect()
     });
 
     // Row 2: Weapon / Ammo / Floor / ATK
     ctx.textAlign = "left";
-    ctx.font = "bold 10.5px sans-serif";
+    ctx.font = "bold 14px sans-serif";
     if (hero.gunReloadTimer > 0) {
       ctx.fillStyle = "#fb923c";
-      ctx.fillText("GUN:RLD", 8, 35);
+      ctx.fillText("GUN:RLD", 10, 47);
     } else {
       ctx.fillStyle = "#38bdf8";
       const roundsLeft = hero.gunBurstRemaining > 0 ? hero.gunBurstRemaining : GUN_BURST_COUNT;
-      ctx.fillText(`GUN:${roundsLeft}/${GUN_BURST_COUNT}`, 8, 35);
+      ctx.fillText(`GUN:${roundsLeft}/${GUN_BURST_COUNT}`, 10, 47);
     }
 
     ctx.fillStyle = "#fef08a";
-    ctx.fillText(`BN:${hero.bones}`, 78, 35);
+    ctx.fillText(`BN:${hero.bones}`, 110, 47);
 
     if (!hero.hasMissileHat) {
       ctx.fillStyle = "#94a3b8";
-      ctx.fillText("HAT:--", 126, 35);
+      ctx.fillText("HAT:--", 178, 47);
     } else if (hero.hatAmmo > 0) {
       ctx.fillStyle = "#facc15";
-      ctx.fillText(`HAT:${hero.hatAmmo}/${CANNON_ROUNDS_PER_ROOM}`, 126, 35);
+      ctx.fillText(`HAT:${hero.hatAmmo}/${CANNON_ROUNDS_PER_ROOM}`, 178, 47);
     } else {
       ctx.fillStyle = "#fb923c";
-      ctx.fillText(`HAT:0/${CANNON_ROUNDS_PER_ROOM}`, 126, 35);
+      ctx.fillText(`HAT:0/${CANNON_ROUNDS_PER_ROOM}`, 178, 47);
     }
 
     ctx.fillStyle = "#38bdf8";
-    ctx.fillText(stageBadge, 194, 35);
+    ctx.fillText(stageBadge, 276, 47);
 
     ctx.fillStyle = atkMult >= 1.5 ? "#f87171" : "#fbbf24";
-    ctx.fillText(`ATK:x${atkMult.toFixed(2)}`, 264, 35);
+    ctx.fillText(`ATK:x${atkMult.toFixed(2)}`, 382, 47);
   } else {
     // Standard landscape 984px single-row HUD bar
     ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
@@ -378,38 +396,41 @@ function drawHUD() {
     const boss = (game.activeScreen.enemies || []).find(e => e.isBoss && e.alive);
     if (boss) {
       const bw = Math.min(460, hudW - 24);
-      const bx = Math.round(hudW * 0.5 - bw * 0.5);
-      const by = compact ? 54 : 34;
+      const bx = Math.round(halfW - bw * 0.5);
+      const by = isPortrait ? 66 : 34;
+      const boxH = isPortrait ? 36 : 26;
       ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-      ctx.fillRect(bx - 6, by - 4, bw + 12, 26);
+      ctx.fillRect(bx - 6, by - 4, bw + 12, boxH);
       ctx.strokeStyle = "#facc15";
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(bx - 6, by - 4, bw + 12, 26);
+      ctx.strokeRect(bx - 6, by - 4, bw + 12, boxH);
 
+      const barY = isPortrait ? (by + 16) : (by + 10);
+      const barH = isPortrait ? 10 : 8;
       ctx.fillStyle = "#7f1d1d";
-      ctx.fillRect(bx, by + 10, bw, 8);
+      ctx.fillRect(bx, barY, bw, barH);
       ctx.fillStyle = "#ef4444";
-      ctx.fillRect(bx, by + 10, bw * Math.max(0, boss.hp / Math.max(1, boss.maxHp)), 8);
+      ctx.fillRect(bx, barY, bw * Math.max(0, boss.hp / Math.max(1, boss.maxHp)), barH);
 
       ctx.fillStyle = "#facc15";
-      ctx.font = compact ? "bold 10px sans-serif" : "bold 11px sans-serif";
+      ctx.font = isPortrait ? "bold 13.5px sans-serif" : "bold 11px sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(
-        compact
-          ? `BOSS: ${boss.name} (${boss.hp}/${boss.maxHp})`
+        isPortrait
+          ? `BOSS 首領: ${boss.name} (${boss.hp}/${boss.maxHp})`
           : `BOSS 首領 ボス: ${boss.name}  (${boss.hp}/${boss.maxHp} HP | +${boss.scoreValue} PTS/分/点)`,
-        hudW * 0.5,
-        by + 7
+        halfW,
+        by + (isPortrait ? 11 : 7)
       );
       ctx.textAlign = "left";
     }
   }
 
   if (game.state === "PLAY" && game.roomType === "RANDOM" && game.transitions >= 10) {
-    const btnW = Math.min(356, hudW - 24);
-    const btnH = 32;
-    const btnX = compact ? Math.round(hudW * 0.5 - btnW * 0.5) : (hudW - btnW - 14);
-    const btnY = compact ? 88 : 34;
+    const btnW = isPortrait ? (hudW - 24) : 356;
+    const btnH = isPortrait ? 40 : 32;
+    const btnX = isPortrait ? 12 : (hudW - btnW - 14);
+    const btnY = isPortrait ? 106 : 34;
 
     ctx.fillStyle = game.bossArmed ? "rgba(22, 163, 74, 0.95)" : "rgba(185, 28, 28, 0.94)";
     ctx.fillRect(btnX, btnY, btnW, btnH);
@@ -418,14 +439,14 @@ function drawHUD() {
     ctx.strokeRect(btnX, btnY, btnW, btnH);
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = compact ? "bold 10.5px sans-serif" : "bold 11.5px sans-serif";
+    ctx.font = isPortrait ? "bold 14.5px sans-serif" : "bold 11.5px sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(
       game.bossArmed
         ? "[B] BOSS ARMED | 首領已鎖定 | ボス戦準備完了"
         : "[B] FACE BOSS | 挑戰首領 | ボスに挑む",
       btnX + btnW / 2,
-      btnY + 20
+      btnY + (isPortrait ? 25 : 20)
     );
     ctx.textAlign = "left";
 
@@ -440,71 +461,142 @@ function drawHUD() {
 
   if (game.state === "GAMEOVER" || game.state === "VICTORY") {
     const isTimeUp = game.state === "GAMEOVER" && game.deathReason === "TIME_UP";
-
-    ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
-    ctx.fillRect(0, 0, hudW, hudH);
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = game.state === "VICTORY" ? "#facc15" : "#f87171";
-    ctx.font = "bold 32px sans-serif";
-    ctx.fillText(
-      game.state === "VICTORY"
-        ? "CONGRATZ! TREASURE CLAIMED!  |  恭喜成功尋獲秘寶！"
-        : (isTimeUp
-            ? "TIME'S UP! UNABLE TO ASCEND!  |  時間到！未能及時登頂！"
-            : "YOU FELL IN THE DEPTHS!  |  勇者倒於深淵之中！"),
-      hudW / 2, hudH / 2 - 84
-    );
-
-    ctx.font = "bold 22px sans-serif";
-    ctx.fillText(
-      game.state === "VICTORY"
-        ? "おめでとう！お宝を獲得した！"
-        : (isTimeUp ? "時間切れ！制限時間内に登れなかった…" : "ダンジョンの深淵に倒れた…"),
-      hudW / 2, hudH / 2 - 48
-    );
-
     const diffLabel = UI_I18N.difficulty[setup.difficulty] || setup.difficulty;
-    ctx.fillStyle = "#38bdf8";
-    ctx.font = "bold 18px sans-serif";
-    ctx.fillText(`${hero.identity.zhName} — ${hero.identity.enName} (${hero.identity.anchors})  [${diffLabel}]`, hudW / 2, hudH / 2 - 8);
 
-    ctx.fillStyle = "#facc15";
-    ctx.font = "bold 23px sans-serif";
-    ctx.fillText(`FINAL SCORE  最終得分  最終スコア: ${game.score}`, hudW / 2, hudH / 2 + 30);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+    ctx.fillRect(0, 0, hudW, hudH);
+    ctx.textAlign = "center";
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "14px sans-serif";
-    ctx.fillText(`ROOMS 關卡 階層: ${game.transitions}   |   ENEMY ATK 敵攻: x${atkMult.toFixed(2)}   |   SEED: ${game.runSeed}`, hudW / 2, hudH / 2 + 64);
+    if (isPortrait) {
+      const cy = hudH * 0.5;
+      ctx.fillStyle = game.state === "VICTORY" ? "#facc15" : "#f87171";
+      ctx.font = "bold 26px sans-serif";
+      ctx.fillText(
+        game.state === "VICTORY"
+          ? "CONGRATZ! TREASURE CLAIMED!"
+          : (isTimeUp ? "TIME'S UP! UNABLE TO ASCEND!" : "YOU FELL IN THE DEPTHS!"),
+        halfW, cy - 176
+      );
 
-    const retryX = hudW / 2 - 330;
-    const retryY = hudH / 2 + 88;
-    const retryW = 310;
-    const retryH = 42;
-    ctx.fillStyle = "#16a34a";
-    ctx.fillRect(retryX, retryY, retryW, retryH);
-    ctx.strokeStyle = "#86efac";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(retryX, retryY, retryW, retryH);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 14px sans-serif";
-    ctx.fillText("[R] NEW RUN  重新開始  もう一度", retryX + retryW / 2, retryY + 26);
+      ctx.font = "bold 25px sans-serif";
+      ctx.fillText(
+        game.state === "VICTORY"
+          ? "恭喜成功尋獲秘寶！"
+          : (isTimeUp ? "時間到！未能及時登頂！" : "勇者倒於深淵之中！"),
+        halfW, cy - 138
+      );
 
-    const charX = hudW / 2 + 20;
-    const charY = hudH / 2 + 88;
-    const charW = 310;
-    const charH = 42;
-    ctx.fillStyle = "#1d4ed8";
-    ctx.fillRect(charX, charY, charW, charH);
-    ctx.strokeStyle = "#93c5fd";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(charX, charY, charW, charH);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText("[ESC] SELECT  更換角色  キャラ選択", charX + charW / 2, charY + 26);
-    ctx.textAlign = "left";
+      ctx.font = "bold 19px sans-serif";
+      ctx.fillText(
+        game.state === "VICTORY"
+          ? "おめでとう！お宝を獲得した！"
+          : (isTimeUp ? "時間切れ！制限時間内に登れなかった…" : "ダンジョンの深淵に倒れた…"),
+        halfW, cy - 102
+      );
 
-    game.hudButtons.push({ x: retryX, y: retryY, w: retryW, h: retryH, onClick: () => startNewRun() });
-    game.hudButtons.push({ x: charX, y: charY, w: charW, h: charH, onClick: () => returnToCharSelect() });
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "bold 18px sans-serif";
+      ctx.fillText(`${hero.identity.zhName} — ${hero.identity.enName} (${hero.identity.anchors})`, halfW, cy - 58);
+
+      ctx.font = "bold 15.5px sans-serif";
+      ctx.fillText(`[${diffLabel}]`, halfW, cy - 32);
+
+      ctx.fillStyle = "#facc15";
+      ctx.font = "bold 24px sans-serif";
+      ctx.fillText(`FINAL SCORE 最終得分: ${game.score}`, halfW, cy + 12);
+
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "15px sans-serif";
+      ctx.fillText(`ROOMS 階層: ${game.transitions}  |  ATK 敵攻: x${atkMult.toFixed(2)}`, halfW, cy + 44);
+      ctx.fillText(`SEED: ${game.runSeed}`, halfW, cy + 68);
+
+      const btnW = hudW - 48;
+      const btnH = 54;
+      const btnX = 24;
+
+      const retryY = cy + 94;
+      ctx.fillStyle = "#16a34a";
+      ctx.fillRect(btnX, retryY, btnW, btnH);
+      ctx.strokeStyle = "#86efac";
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(btnX, retryY, btnW, btnH);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 17.5px sans-serif";
+      ctx.fillText("[R] NEW RUN  重新開始  もう一度", halfW, retryY + 33);
+
+      const charY = retryY + btnH + 16;
+      ctx.fillStyle = "#1d4ed8";
+      ctx.fillRect(btnX, charY, btnW, btnH);
+      ctx.strokeStyle = "#93c5fd";
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(btnX, charY, btnW, btnH);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText("[ESC] SELECT  更換角色  キャラ選択", halfW, charY + 33);
+
+      ctx.textAlign = "left";
+      game.hudButtons.push({ x: btnX, y: retryY, w: btnW, h: btnH, onClick: () => startNewRun() });
+      game.hudButtons.push({ x: btnX, y: charY, w: btnW, h: btnH, onClick: () => returnToCharSelect() });
+    } else {
+      ctx.fillStyle = game.state === "VICTORY" ? "#facc15" : "#f87171";
+      ctx.font = "bold 32px sans-serif";
+      ctx.fillText(
+        game.state === "VICTORY"
+          ? "CONGRATZ! TREASURE CLAIMED!  |  恭喜成功尋獲秘寶！"
+          : (isTimeUp
+              ? "TIME'S UP! UNABLE TO ASCEND!  |  時間到！未能及時登頂！"
+              : "YOU FELL IN THE DEPTHS!  |  勇者倒於深淵之中！"),
+        halfW, hudH / 2 - 84
+      );
+
+      ctx.font = "bold 22px sans-serif";
+      ctx.fillText(
+        game.state === "VICTORY"
+          ? "おめでとう！お宝を獲得した！"
+          : (isTimeUp ? "時間切れ！制限時間内に登れなかった…" : "ダンジョンの深淵に倒れた…"),
+        halfW, hudH / 2 - 48
+      );
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "bold 18px sans-serif";
+      ctx.fillText(`${hero.identity.zhName} — ${hero.identity.enName} (${hero.identity.anchors})  [${diffLabel}]`, halfW, hudH / 2 - 8);
+
+      ctx.fillStyle = "#facc15";
+      ctx.font = "bold 23px sans-serif";
+      ctx.fillText(`FINAL SCORE  最終得分  最終スコア: ${game.score}`, halfW, hudH / 2 + 30);
+
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "14px sans-serif";
+      ctx.fillText(`ROOMS 關卡 階層: ${game.transitions}   |   ENEMY ATK 敵攻: x${atkMult.toFixed(2)}   |   SEED: ${game.runSeed}`, halfW, hudH / 2 + 64);
+
+      const retryX = halfW - 330;
+      const retryY = hudH / 2 + 88;
+      const retryW = 310;
+      const retryH = 42;
+      ctx.fillStyle = "#16a34a";
+      ctx.fillRect(retryX, retryY, retryW, retryH);
+      ctx.strokeStyle = "#86efac";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(retryX, retryY, retryW, retryH);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillText("[R] NEW RUN  重新開始  もう一度", retryX + retryW / 2, retryY + 26);
+
+      const charX = halfW + 20;
+      const charY = hudH / 2 + 88;
+      const charW = 310;
+      const charH = 42;
+      ctx.fillStyle = "#1d4ed8";
+      ctx.fillRect(charX, charY, charW, charH);
+      ctx.strokeStyle = "#93c5fd";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(charX, charY, charW, charH);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText("[ESC] SELECT  更換角色  キャラ選択", charX + charW / 2, charY + 26);
+      ctx.textAlign = "left";
+
+      game.hudButtons.push({ x: retryX, y: retryY, w: retryW, h: retryH, onClick: () => startNewRun() });
+      game.hudButtons.push({ x: charX, y: charY, w: charW, h: charH, onClick: () => returnToCharSelect() });
+    }
   }
 }
 
@@ -559,11 +651,11 @@ function drawProceduralExerciseBookCover(book, x, y, w, h) {
   ctx.stroke();
 
   ctx.fillStyle = pal.text;
-  ctx.font = `bold ${Math.max(11, Math.round(w * 0.09))}px sans-serif`;
+  ctx.font = `bold ${Math.max(13, Math.round(w * 0.095))}px sans-serif`;
   ctx.textAlign = "center";
   ctx.fillText(book.bookNo, boxX + boxW * 0.5, boxY + boxH * 0.20);
   ctx.fillText(book.titleZh, boxX + boxW * 0.5, boxY + boxH * 0.45);
-  ctx.font = `bold ${Math.max(9, Math.round(w * 0.065))}px sans-serif`;
+  ctx.font = `bold ${Math.max(11, Math.round(w * 0.072))}px sans-serif`;
   ctx.fillText(book.titleEn, boxX + boxW * 0.5, boxY + boxH * 0.68);
   ctx.fillText("作業簿", boxX + boxW * 0.5, boxY + boxH * 0.91);
   ctx.restore();
@@ -577,42 +669,72 @@ function drawBookSelectScreen() {
   setup.uiBoxes.length = 0;
   drawActiveScreenBackground(getMenuBackdropScreen());
 
+  const { cw, ch, halfW, isPortrait } = getUiViewport();
+  const pad = isPortrait ? 14 : 28;
+  const padY = isPortrait ? 14 : 16;
+
   ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-  ctx.fillRect(28, 16, W - 56, H - 32);
+  ctx.fillRect(pad, padY, cw - pad * 2, ch - padY * 2);
   ctx.strokeStyle = "#facc15";
   ctx.lineWidth = 2.2;
-  ctx.strokeRect(28, 16, W - 56, H - 32);
+  ctx.strokeRect(pad, padY, cw - pad * 2, ch - padY * 2);
 
   ctx.textAlign = "center";
   ctx.fillStyle = "#facc15";
-  ctx.font = "bold 22px sans-serif";
-  const headerTitle = "SELECT EXERCISE BOOK  |  選擇作業簿  |  練習帳を選択";
-  ctx.fillText(headerTitle, HALF_W, 50);
 
-  if (typeof drawGameBadge === "function") {
-    const halfTitleW = ctx.measureText(headerTitle).width * 0.5;
-    drawGameBadge(HALF_W - halfTitleW - 30, 46, 40, 0.95);
+  if (isPortrait) {
+    ctx.font = "bold 22px sans-serif";
+    const line1 = "SELECT EXERCISE BOOK";
+    ctx.fillText(line1, halfW, 48);
+    if (typeof drawGameBadge === "function") {
+      const halfTitleW = ctx.measureText(line1).width * 0.5;
+      drawGameBadge(halfW - halfTitleW - 24, 42, 36, 0.95);
+      drawGameBadge(halfW + halfTitleW + 24, 42, 36, 0.95);
+    }
+
+    ctx.fillStyle = "#fef08a";
+    ctx.font = "bold 19px sans-serif";
+    ctx.fillText("選擇作業簿  |  練習帳を選択", halfW, 76);
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "14.5px sans-serif";
+    ctx.fillText("◀ / ▶ 切換作業簿  •  點擊封面開啟", halfW, 102);
+  } else {
+    ctx.font = "bold 22px sans-serif";
+    const headerTitle = "SELECT EXERCISE BOOK  |  選擇作業簿  |  練習帳を選択";
+    ctx.fillText(headerTitle, halfW, 50);
+
+    if (typeof drawGameBadge === "function") {
+      const halfTitleW = ctx.measureText(headerTitle).width * 0.5;
+      drawGameBadge(halfW - halfTitleW - 30, 46, 40, 0.95);
+    }
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "12px sans-serif";
+    ctx.fillText("◀ / ▶ or A / D: Slide Books 切換作業簿   •   Click Cover or [ENTER]: Open Book 開啟作業簿", halfW, 74);
   }
-
-  ctx.fillStyle = "#cbd5e1";
-  ctx.font = "12px sans-serif";
-  ctx.fillText("◀ / ▶ or A / D: Slide Books 切換作業簿   •   Click Cover or [ENTER]: Open Book 開啟作業簿", HALF_W, 74);
 
   const books = (typeof STAGE_BOOKS !== "undefined" && STAGE_BOOKS.length > 0) ? STAGE_BOOKS : [];
   const total = books.length;
   if (total === 0) return;
 
   const activeIdx = ((game.bookRingIndex % total) + total) % total;
-  const slideShiftPx = (game.bookRingOffset || 0) * 290;
-  const slots = [
-    { rel: -1, scale: 0.68, xOffset: -305, alpha: 0.62 },
-    { rel:  1, scale: 0.68, xOffset:  305, alpha: 0.62 },
-    { rel:  0, scale: 1.00, xOffset:    0, alpha: 1.00 }
-  ];
+  const slideShiftPx = (game.bookRingOffset || 0) * (isPortrait ? 190 : 290);
+  const slots = isPortrait
+    ? [
+        { rel: -1, scale: 0.62, xOffset: -195, alpha: 0.55 },
+        { rel:  1, scale: 0.62, xOffset:  195, alpha: 0.55 },
+        { rel:  0, scale: 1.00, xOffset:    0, alpha: 1.00 }
+      ]
+    : [
+        { rel: -1, scale: 0.68, xOffset: -305, alpha: 0.62 },
+        { rel:  1, scale: 0.68, xOffset:  305, alpha: 0.62 },
+        { rel:  0, scale: 1.00, xOffset:    0, alpha: 1.00 }
+      ];
 
-  const baseBookW = 216;
-  const baseBookH = 292;
-  const centerY = 278;
+  const baseBookW = isPortrait ? 248 : 216;
+  const baseBookH = isPortrait ? Math.min(340, Math.max(264, Math.round(ch * 0.34))) : 292;
+  const centerY = isPortrait ? Math.round(132 + baseBookH * 0.52) : 278;
 
   for (const slot of slots) {
     const idx = (activeIdx + slot.rel + total) % total;
@@ -621,7 +743,7 @@ function drawBookSelectScreen() {
 
     const bw = Math.round(baseBookW * slot.scale);
     const bh = Math.round(baseBookH * slot.scale);
-    const cx = Math.round(HALF_W + slot.xOffset + slideShiftPx * (isCenter ? 1.0 : 0.72));
+    const cx = Math.round(halfW + slot.xOffset + slideShiftPx * (isCenter ? 1.0 : 0.72));
     const bx = Math.round(cx - bw * 0.5);
     const by = Math.round(centerY - bh * 0.5);
 
@@ -654,35 +776,49 @@ function drawBookSelectScreen() {
     if (!isCenter) {
       ctx.save();
       ctx.fillStyle = "#cbd5e1";
-      ctx.font = "bold 12px sans-serif";
+      ctx.font = isPortrait ? "bold 14px sans-serif" : "bold 12px sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(`${book.bookNo}: ${book.titleZh}`, cx, by + bh + 22);
       ctx.restore();
 
       setup.uiBoxes.push({ x: bx - 8, y: by - 8, w: bw + 16, h: bh + 36, onClick: () => shiftBookRing(slot.rel) });
     } else {
-      const infoY = by + bh + 18;
+      const infoY = by + bh + (isPortrait ? 22 : 18);
       ctx.save();
       ctx.textAlign = "center";
       ctx.fillStyle = book.themeColor || "#facc15";
-      ctx.font = "bold 13px monospace";
-      ctx.fillText(`★ ${book.bookNo} ★`, HALF_W, infoY + 8);
+      ctx.font = isPortrait ? "bold 16px monospace" : "bold 13px monospace";
+      ctx.fillText(`★ ${book.bookNo} ★`, halfW, infoY + 8);
 
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 21px sans-serif";
-      ctx.fillText(`${book.titleEn}  |  ${book.titleZh}  |  ${book.titleJp}`, HALF_W, infoY + 34);
+      if (isPortrait) {
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 22px sans-serif";
+        ctx.fillText(book.titleEn, halfW, infoY + 36);
 
-      ctx.fillStyle = "#38bdf8";
-      ctx.font = "bold 12px sans-serif";
-      ctx.fillText(book.subtitle, HALF_W, infoY + 56);
+        ctx.fillStyle = "#fef08a";
+        ctx.font = "bold 20px sans-serif";
+        ctx.fillText(`${book.titleZh}  |  ${book.titleJp}`, halfW, infoY + 64);
+
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = "bold 15px sans-serif";
+        ctx.fillText(book.subtitle, halfW, infoY + 90);
+      } else {
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 21px sans-serif";
+        ctx.fillText(`${book.titleEn}  |  ${book.titleZh}  |  ${book.titleJp}`, halfW, infoY + 34);
+
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = "bold 12px sans-serif";
+        ctx.fillText(book.subtitle, halfW, infoY + 56);
+      }
       ctx.restore();
 
       setup.uiBoxes.push({ x: bx - 6, y: by - 6, w: bw + 12, h: bh + 12, onClick: () => confirmBookSelection(activeIdx) });
 
-      const openW = 460;
-      const openH = 46;
-      const openX = Math.round(HALF_W - openW * 0.5);
-      const openY = H - 82;
+      const openW = isPortrait ? (cw - 48) : 460;
+      const openH = isPortrait ? 56 : 46;
+      const openX = Math.round(halfW - openW * 0.5);
+      const openY = ch - (isPortrait ? 82 : 82);
 
       ctx.save();
       ctx.fillStyle = "#16a34a";
@@ -692,27 +828,34 @@ function drawBookSelectScreen() {
       ctx.strokeRect(openX, openY, openW, openH);
 
       ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 16px sans-serif";
+      ctx.font = isPortrait ? "bold 18px sans-serif" : "bold 16px sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(`OPEN ${book.bookNo}  |  開啟作業簿  |  ノートを開く   [ENTER]`, HALF_W, openY + 29);
+      ctx.fillText(
+        isPortrait
+          ? `OPEN ${book.bookNo}  |  開啟作業簿  |  開く`
+          : `OPEN ${book.bookNo}  |  開啟作業簿  |  ノートを開く   [ENTER]`,
+        halfW,
+        openY + (isPortrait ? 34 : 29)
+      );
       ctx.restore();
 
       setup.uiBoxes.push({ x: openX, y: openY, w: openW, h: openH, onClick: () => confirmBookSelection(activeIdx) });
     }
   }
 
-  const arrowW = 54;
-  const arrowH = 88;
+  const arrowW = isPortrait ? 56 : 54;
+  const arrowH = isPortrait ? 94 : 88;
   const arrowY = Math.round(centerY - arrowH * 0.5);
-  for (const ar of [{ x: 46, label: "◀", delta: -1 }, { x: W - 46 - arrowW, label: "▶", delta: 1 }]) {
+  const arrowMargin = isPortrait ? 20 : 46;
+  for (const ar of [{ x: arrowMargin, label: "◀", delta: -1 }, { x: cw - arrowMargin - arrowW, label: "▶", delta: 1 }]) {
     ctx.save();
     ctx.fillStyle = "rgba(30, 41, 59, 0.94)";
     ctx.fillRect(ar.x, arrowY, arrowW, arrowH);
     ctx.strokeStyle = "#facc15";
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.2;
     ctx.strokeRect(ar.x, arrowY, arrowW, arrowH);
     ctx.fillStyle = "#facc15";
-    ctx.font = "bold 26px sans-serif";
+    ctx.font = isPortrait ? "bold 30px sans-serif" : "bold 26px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(ar.label, ar.x + arrowW * 0.5, arrowY + arrowH * 0.5);
@@ -763,19 +906,21 @@ function drawWrappedGuideLines(lines, x, startY, maxWidth, lineHeight, font, col
 }
 
 /**
- * Renders the three-column trilingual (English, Traditional Chinese, Japanese) How-To-Play guide
- * overlay and its return button.
+ * Renders the trilingual (English, Traditional Chinese, Japanese) How-To-Play guide
+ * overlay (3 columns on desktop, single-column language-tabbed card on portrait)
+ * and its return button.
  */
 function drawHowToPlayScreen() {
   setup.uiBoxes.length = 0;
   drawActiveScreenBackground(getMenuBackdropScreen());
 
-  const panelX = 28;
-  const panelY = 16;
-  const panelW = W - 56;
-  const panelH = H - 32;
+  const { cw, ch, halfW, isPortrait } = getUiViewport();
+  const panelX = isPortrait ? 12 : 28;
+  const panelY = isPortrait ? 12 : 16;
+  const panelW = cw - panelX * 2;
+  const panelH = ch - panelY * 2;
 
-  ctx.fillStyle = "rgba(15, 23, 42, 0.95)";
+  ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
   ctx.fillRect(panelX, panelY, panelW, panelH);
   ctx.strokeStyle = "#facc15";
   ctx.lineWidth = 2.5;
@@ -783,11 +928,12 @@ function drawHowToPlayScreen() {
 
   ctx.textAlign = "center";
   ctx.fillStyle = "#facc15";
-  ctx.font = "bold 20px sans-serif";
-  ctx.fillText("HOW TO PLAY   |   玩法說明   |   遊び方", W / 2, panelY + 30);
+  ctx.font = isPortrait ? "bold 20px sans-serif" : "bold 20px sans-serif";
+  ctx.fillText("HOW TO PLAY  |  玩法說明  |  遊び方", halfW, panelY + (isPortrait ? 32 : 30));
 
   const columns = [
     {
+      id: "EN",
       lang: "ENGLISH",
       accent: "#38bdf8",
       goalTitle: "OBJECTIVE",
@@ -809,6 +955,7 @@ function drawHowToPlayScreen() {
       ]
     },
     {
+      id: "ZH",
       lang: "繁體中文",
       accent: "#facc15",
       goalTitle: "遊戲目標",
@@ -830,6 +977,7 @@ function drawHowToPlayScreen() {
       ]
     },
     {
+      id: "JA",
       lang: "日本語",
       accent: "#4ade80",
       goalTitle: "ゲーム目的",
@@ -852,80 +1000,166 @@ function drawHowToPlayScreen() {
     }
   ];
 
-  const colGap = 12;
-  const innerX = panelX + 14;
-  const innerW = panelW - 28;
-  const colW = Math.floor((innerW - colGap * 2) / 3);
-  const colY = panelY + 46;
-  const colH = panelH - 114;
+  const innerX = panelX + 12;
+  const innerW = panelW - 24;
 
-  columns.forEach((col, idx) => {
-    const cx = innerX + idx * (colW + colGap);
-    ctx.fillStyle = "rgba(30, 41, 59, 0.92)";
-    ctx.fillRect(cx, colY, colW, colH);
-    ctx.strokeStyle = col.accent;
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(cx, colY, colW, colH);
+  if (isPortrait) {
+    // Language Switcher Tabs + Enlarged Single-Column Card
+    const tabY = panelY + 46;
+    const tabH = 42;
+    const tabGap = 8;
+    const tabW = Math.floor((innerW - tabGap * 2) / 3);
 
-    ctx.fillStyle = "rgba(15, 23, 42, 0.95)";
-    ctx.fillRect(cx, colY, colW, 28);
-    ctx.fillStyle = col.accent;
-    ctx.font = "bold 14px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(col.lang, cx + colW / 2, colY + 19);
+    columns.forEach((col, idx) => {
+      const tx = innerX + idx * (tabW + tabGap);
+      const isSelected = _howToPlayLangTab === col.id;
+      ctx.fillStyle = isSelected ? col.accent : "#1e293b";
+      ctx.fillRect(tx, tabY, tabW, tabH);
+      ctx.strokeStyle = isSelected ? "#ffffff" : col.accent;
+      ctx.lineWidth = isSelected ? 2.5 : 1.5;
+      ctx.strokeRect(tx, tabY, tabW, tabH);
 
-    const padX = 10;
-    const textMaxW = colW - padX * 2;
-    let yCursor = colY + 46;
+      ctx.fillStyle = isSelected ? "#0f172a" : col.accent;
+      ctx.font = "bold 16px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(col.lang, tx + tabW * 0.5, tabY + 27);
+
+      setup.uiBoxes.push({
+        x: tx, y: tabY, w: tabW, h: tabH,
+        onClick: () => {
+          _howToPlayLangTab = col.id;
+          SFX.beep(520, 0.06, "triangle", 0.06);
+        }
+      });
+    });
+
+    const activeCol = columns.find(c => c.id === _howToPlayLangTab) || columns[0];
+    const cardY = tabY + tabH + 12;
+    const backBtnH = 54;
+    const cardH = panelH - (cardY - panelY) - backBtnH - 22;
+
+    ctx.fillStyle = "rgba(30, 41, 59, 0.94)";
+    ctx.fillRect(innerX, cardY, innerW, cardH);
+    ctx.strokeStyle = activeCol.accent;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(innerX, cardY, innerW, cardH);
+
+    const padX = 14;
+    const textMaxW = innerW - padX * 2;
+    let yCursor = cardY + 28;
 
     ctx.textAlign = "left";
-    ctx.fillStyle = col.accent;
-    ctx.font = "bold 12px sans-serif";
-    ctx.fillText(`▸ ${col.goalTitle}`, cx + padX, yCursor);
-    yCursor = drawWrappedGuideLines(col.goalLines, cx + padX, yCursor + 16, textMaxW, 15, "11.5px sans-serif", "#f8fafc");
+    ctx.fillStyle = activeCol.accent;
+    ctx.font = "bold 18px sans-serif";
+    ctx.fillText(`▸ ${activeCol.goalTitle}`, innerX + padX, yCursor);
+    yCursor = drawWrappedGuideLines(activeCol.goalLines, innerX + padX, yCursor + 24, textMaxW, 22, "16px sans-serif", "#f8fafc");
 
-    yCursor += 8;
-    ctx.fillStyle = col.accent;
-    ctx.font = "bold 12px sans-serif";
-    ctx.fillText(`▸ ${col.ctrlTitle}`, cx + padX, yCursor);
-    yCursor = drawWrappedGuideLines(col.ctrlLines, cx + padX, yCursor + 16, textMaxW, 16, "11.5px sans-serif", "#e2e8f0");
+    yCursor += 14;
+    ctx.fillStyle = activeCol.accent;
+    ctx.font = "bold 18px sans-serif";
+    ctx.fillText(`▸ ${activeCol.ctrlTitle}`, innerX + padX, yCursor);
+    yCursor = drawWrappedGuideLines(activeCol.ctrlLines, innerX + padX, yCursor + 24, textMaxW, 23, "16px sans-serif", "#e2e8f0");
 
-    yCursor += 8;
-    ctx.fillStyle = col.accent;
-    ctx.font = "bold 12px sans-serif";
-    ctx.fillText(`▸ ${col.tipTitle}`, cx + padX, yCursor);
-    drawWrappedGuideLines(col.tipLines, cx + padX, yCursor + 16, textMaxW, 15, "11.5px sans-serif", "#cbd5e1");
-  });
+    yCursor += 14;
+    ctx.fillStyle = activeCol.accent;
+    ctx.font = "bold 18px sans-serif";
+    ctx.fillText(`▸ ${activeCol.tipTitle}`, innerX + padX, yCursor);
+    drawWrappedGuideLines(activeCol.tipLines, innerX + padX, yCursor + 24, textMaxW, 22, "16px sans-serif", "#cbd5e1");
 
-  const backBtnX = panelX + 14;
-  const backBtnY = panelY + panelH - 56;
-  const backBtnW = panelW - 28;
-  const backBtnH = 44;
+    const backBtnY = panelY + panelH - backBtnH - 12;
+    ctx.fillStyle = "#16a34a";
+    ctx.fillRect(innerX, backBtnY, innerW, backBtnH);
+    ctx.strokeStyle = "#86efac";
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(innerX, backBtnY, innerW, backBtnH);
 
-  ctx.fillStyle = "#16a34a";
-  ctx.fillRect(backBtnX, backBtnY, backBtnW, backBtnH);
-  ctx.strokeStyle = "#86efac";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(backBtnX, backBtnY, backBtnW, backBtnH);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 17.5px sans-serif";
+    ctx.fillText("BACK TO SELECT  |  返回選角  |  戻る", halfW, backBtnY + 33);
+    ctx.textAlign = "left";
 
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 15px sans-serif";
-  ctx.fillText("BACK TO CHARACTER SELECT   |   返回角色選擇   |   キャラクター選択へ戻る   [ESC / CLICK]", W / 2, backBtnY + 27);
-  ctx.textAlign = "left";
+    setup.uiBoxes.push({
+      x: innerX, y: backBtnY, w: innerW, h: backBtnH,
+      onClick: () => {
+        setup.showHowToPlay = false;
+        SFX.beep(420, 0.08, "square", 0.07);
+      }
+    });
+  } else {
+    const colGap = 12;
+    const colW = Math.floor((innerW - colGap * 2) / 3);
+    const colY = panelY + 46;
+    const colH = panelH - 114;
 
-  setup.uiBoxes.push({
-    x: backBtnX, y: backBtnY, w: backBtnW, h: backBtnH,
-    onClick: () => {
-      setup.showHowToPlay = false;
-      SFX.beep(420, 0.08, "square", 0.07);
-    }
-  });
+    columns.forEach((col, idx) => {
+      const cx = innerX + idx * (colW + colGap);
+      ctx.fillStyle = "rgba(30, 41, 59, 0.92)";
+      ctx.fillRect(cx, colY, colW, colH);
+      ctx.strokeStyle = col.accent;
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(cx, colY, colW, colH);
+
+      ctx.fillStyle = "rgba(15, 23, 42, 0.95)";
+      ctx.fillRect(cx, colY, colW, 28);
+      ctx.fillStyle = col.accent;
+      ctx.font = "bold 14px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(col.lang, cx + colW / 2, colY + 19);
+
+      const padX = 10;
+      const textMaxW = colW - padX * 2;
+      let yCursor = colY + 46;
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = col.accent;
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(`▸ ${col.goalTitle}`, cx + padX, yCursor);
+      yCursor = drawWrappedGuideLines(col.goalLines, cx + padX, yCursor + 16, textMaxW, 15, "11.5px sans-serif", "#f8fafc");
+
+      yCursor += 8;
+      ctx.fillStyle = col.accent;
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(`▸ ${col.ctrlTitle}`, cx + padX, yCursor);
+      yCursor = drawWrappedGuideLines(col.ctrlLines, cx + padX, yCursor + 16, textMaxW, 16, "11.5px sans-serif", "#e2e8f0");
+
+      yCursor += 8;
+      ctx.fillStyle = col.accent;
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(`▸ ${col.tipTitle}`, cx + padX, yCursor);
+      drawWrappedGuideLines(col.tipLines, cx + padX, yCursor + 16, textMaxW, 15, "11.5px sans-serif", "#cbd5e1");
+    });
+
+    const backBtnX = panelX + 14;
+    const backBtnY = panelY + panelH - 56;
+    const backBtnW = panelW - 28;
+    const backBtnH = 44;
+
+    ctx.fillStyle = "#16a34a";
+    ctx.fillRect(backBtnX, backBtnY, backBtnW, backBtnH);
+    ctx.strokeStyle = "#86efac";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(backBtnX, backBtnY, backBtnW, backBtnH);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 15px sans-serif";
+    ctx.fillText("BACK TO CHARACTER SELECT   |   返回角色選擇   |   キャラクター選択へ戻る   [ESC / CLICK]", halfW, backBtnY + 27);
+    ctx.textAlign = "left";
+
+    setup.uiBoxes.push({
+      x: backBtnX, y: backBtnY, w: backBtnW, h: backBtnH,
+      onClick: () => {
+        setup.showHowToPlay = false;
+        SFX.beep(420, 0.08, "square", 0.07);
+      }
+    });
+  }
 }
 
 /**
  * Renders the Character & Difficulty Select screen (`SELECT`), including the active Exercise Book
- * button, difficulty selector (`NORMAL`/`HARD`/`ULTIMATE`), five physical-trait cards, live 2.8x
+ * button, difficulty selector (`NORMAL`/`HARD`/`ULTIMATE`), five physical-trait cards, live
  * layered hunter preview, and `START` / `HOW TO PLAY` buttons.
  */
 function drawSelectScreen() {
@@ -942,15 +1176,267 @@ function drawSelectScreen() {
   setup.uiBoxes.length = 0;
   drawActiveScreenBackground(getMenuBackdropScreen());
 
-  ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
-  ctx.fillRect(28, 16, W - 56, H - 32);
-  ctx.strokeStyle = "#facc15";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(28, 16, W - 56, H - 32);
-
+  const { cw, ch, halfW, isPortrait } = getUiViewport();
   const activeBook = (typeof STAGE_BOOKS !== "undefined" && STAGE_BOOKS.length > 0)
     ? (STAGE_BOOKS.find(b => b.id === game.stageId) || STAGE_BOOKS[0])
     : { bookNo: "BOOK 01", titleZh: "墨跡遺跡", themeColor: "#f472b6" };
+
+  const needed = requiredTraitCount();
+  const ready = setup.selected.length === needed;
+  const preview = buildHunterIdentity(setup.selected);
+  const remain = needed - setup.selected.length;
+  const nowSec = performance.now() / 1000;
+  const previewStats = computeHunterStats(setup.selected);
+  const previewBob = Math.sin(nowSec * 3.2) * 1.5;
+
+  if (isPortrait) {
+    // Single-Column Portrait Layout (viewW = 540, viewH = 780..1180)
+    const padX = 12;
+    const padY = 10;
+    const innerX = 20;
+    const innerW = cw - innerX * 2; // 500px on 540w
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+    ctx.fillRect(padX, padY, cw - padX * 2, ch - padY * 2);
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 2.2;
+    ctx.strokeRect(padX, padY, cw - padX * 2, ch - padY * 2);
+
+    // 1. Top Navigation Row: CHANGE BOOK + HOW TO PLAY [?]
+    const topBtnY = 18;
+    const topBtnH = 34;
+    const howW = 196;
+    const bookBtnW = innerW - howW - 8;
+
+    ctx.save();
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(innerX, topBtnY, bookBtnW, topBtnH);
+    ctx.strokeStyle = activeBook.themeColor || "#facc15";
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(innerX, topBtnY, bookBtnW, topBtnH);
+    ctx.fillStyle = activeBook.themeColor || "#facc15";
+    ctx.font = "bold 14.5px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`◀ 換冊: ${activeBook.bookNo} ${activeBook.titleZh}`, innerX + bookBtnW * 0.5, topBtnY + 22);
+    ctx.restore();
+
+    setup.uiBoxes.push({
+      x: innerX, y: topBtnY, w: bookBtnW, h: topBtnH,
+      onClick: () => {
+        game.state = "BOOK_SELECT";
+        game.bookRingOffset = 0;
+        SFX.beep(480, 0.08, "triangle", 0.07);
+      }
+    });
+
+    const howX = innerX + bookBtnW + 8;
+    ctx.save();
+    ctx.fillStyle = "#1d4ed8";
+    ctx.fillRect(howX, topBtnY, howW, topBtnH);
+    ctx.strokeStyle = "#93c5fd";
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(howX, topBtnY, howW, topBtnH);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 14.5px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("HOW TO PLAY [?] 玩法", howX + howW * 0.5, topBtnY + 22);
+    ctx.restore();
+
+    setup.uiBoxes.push({
+      x: howX, y: topBtnY, w: howW, h: topBtnH,
+      onClick: () => {
+        setup.showHowToPlay = true;
+        SFX.beep(540, 0.08, "square", 0.07);
+      }
+    });
+
+    // 2. Title Banner
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#facc15";
+    ctx.font = "bold 20.5px sans-serif";
+    const titleText = "UNBOUND SEEKERS  無界尋寶錄";
+    ctx.fillText(titleText, halfW, 78);
+
+    if (typeof drawGameBadge === "function") {
+      const titleHalfW = ctx.measureText(titleText).width * 0.5;
+      const miniBadgeSize = 32;
+      const badgeOffsetX = titleHalfW + miniBadgeSize * 0.5 + 8;
+      drawGameBadge(halfW - badgeOffsetX, 72, miniBadgeSize, 0.96);
+      drawGameBadge(halfW + badgeOffsetX, 72, miniBadgeSize, 0.96);
+    }
+
+    // 3. Difficulty Selector Row
+    const diffY = 96;
+    const diffH = 44;
+    const diffGap = 8;
+    const diffW = Math.floor((innerW - diffGap * 2) / 3);
+    const diffBtns = [
+      { id: "NORMAL",   label: "NORMAL 普通 (1)",   x: innerX },
+      { id: "HARD",     label: "HARD 困難 (3)",     x: innerX + diffW + diffGap },
+      { id: "ULTIMATE", label: "ULTIMATE 極限 (5)", x: innerX + (diffW + diffGap) * 2 }
+    ];
+
+    for (const b of diffBtns) {
+      const active = setup.difficulty === b.id;
+      ctx.fillStyle = active ? (b.id === "ULTIMATE" ? "#c026d3" : "#eab308") : "#1e293b";
+      ctx.fillRect(b.x, diffY, diffW, diffH);
+      ctx.strokeStyle = active ? "#fef08a" : "#64748b";
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(b.x, diffY, diffW, diffH);
+
+      ctx.fillStyle = active ? (b.id === "ULTIMATE" ? "#ffffff" : "#0f172a") : "#f8fafc";
+      ctx.font = "bold 14.5px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(b.label, b.x + diffW * 0.5, diffY + 27);
+
+      setup.uiBoxes.push({ x: b.x, y: diffY, w: diffW, h: diffH, onClick: () => setDifficulty(b.id) });
+    }
+
+    // 4. Compact Horizontal Hunter Preview Strip
+    const prevX = innerX;
+    const prevY = 148;
+    const prevW = innerW;
+    const prevH = 114;
+
+    ctx.fillStyle = "#f5f1e6";
+    ctx.fillRect(prevX, prevY, prevW, prevH);
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 2.2;
+    ctx.strokeRect(prevX, prevY, prevW, prevH);
+
+    ctx.strokeStyle = "rgba(130, 145, 165, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let ly = prevY + 34; ly < prevY + prevH - 6; ly += 20) {
+      ctx.moveTo(prevX + 8, ly);
+      ctx.lineTo(prevX + 152, ly);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(prevX, prevY, prevW, 24);
+    ctx.fillStyle = "#facc15";
+    ctx.font = "bold 13px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("HUNTER PREVIEW  角色預覽  プレビュー", prevX + prevW * 0.5, prevY + 16);
+
+    const previewFloorY = prevY + 102;
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(prevX + 16, previewFloorY, 128, 5);
+
+    drawLayeredCharacter(prevX + 80, previewFloorY + previewBob, 2.2, previewStats.active, nowSec, {
+      facing: 1,
+      showPuff: previewStats.active.asthma,
+      selectedOrder: previewStats.selectedOrder,
+      showAimGun: true,
+      localAimAngle: 0
+    });
+
+    const statBoxX = prevX + 158;
+    const statBoxY = prevY + 30;
+    const statBoxW = prevW - 166;
+    const statBoxH = prevH - 36;
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(statBoxX, statBoxY, statBoxW, statBoxH);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = ready ? "#facc15" : "#94a3b8";
+    ctx.font = "bold 19px sans-serif";
+    ctx.fillText(
+      ready ? `${preview.zhName} (${preview.anchors})` : `${preview.zhName} / 探索者`,
+      statBoxX + statBoxW * 0.5,
+      statBoxY + 24
+    );
+
+    ctx.fillStyle = ready ? "#38bdf8" : "#94a3b8";
+    ctx.font = "bold 15px sans-serif";
+    ctx.fillText(
+      ready ? `${preview.enName} [${preview.code}]` : `PICK 選 選択: ${remain} MORE`,
+      statBoxX + statBoxW * 0.5,
+      statBoxY + 46
+    );
+
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "bold 14.5px sans-serif";
+    ctx.fillText(
+      `SPD 速度:${Math.round(previewStats.walkSpeed)}   HP 生命:${previewStats.maxHp}`,
+      statBoxX + statBoxW * 0.5,
+      statBoxY + 68
+    );
+
+    // 5. Five Single-Column Physical Trait Cards (auto-sized to fill remaining height)
+    const startBtnH = 54;
+    const startBtnY = ch - padY - startBtnH - 8;
+    const cardsTopY = prevY + prevH + 10;
+    const availCardsH = Math.max(380, startBtnY - cardsTopY - 10);
+    const gapY = availCardsH >= 480 ? 10 : 8;
+    const cardH = Math.min(96, Math.floor((availCardsH - gapY * 4) / 5));
+
+    TRAIT_ORDER.forEach((traitId, idx) => {
+      const t = traitsConfig.traits[traitId];
+      if (!t) return;
+      const cy = cardsTopY + idx * (cardH + gapY);
+      const isSelected = setup.selected.includes(traitId);
+      const i18n = UI_I18N.traits[traitId] || { ja: "", jaAnchor: t.anchor, jaDesc: "" };
+
+      ctx.fillStyle = isSelected ? "rgba(30, 58, 138, 0.95)" : "rgba(30, 41, 59, 0.92)";
+      ctx.fillRect(innerX, cy, innerW, cardH);
+      ctx.strokeStyle = isSelected ? "#facc15" : "#475569";
+      ctx.lineWidth = isSelected ? 2.8 : 1.6;
+      ctx.strokeRect(innerX, cy, innerW, cardH);
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = isSelected ? "#facc15" : "#f8fafc";
+      ctx.font = "bold 18px sans-serif";
+      const jaTag = i18n.ja ? ` / ${i18n.ja}` : "";
+      ctx.fillText(`${t.num}. ${t.zhName} / ${t.en}${jaTag} (${t.anchor})`, innerX + 14, cy + Math.round(cardH * 0.40));
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = isSelected ? "#38bdf8" : "#94a3b8";
+      ctx.font = "bold 14.5px sans-serif";
+      ctx.fillText(isSelected ? "SELECTED 已選" : `[${t.num}]`, innerX + innerW - 14, cy + Math.round(cardH * 0.39));
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "15px sans-serif";
+      const descLine = i18n.jaDesc ? `${t.desc || ""}  |  ${i18n.jaDesc}` : (t.desc || "");
+      ctx.fillText(descLine, innerX + 14, cy + Math.round(cardH * 0.78));
+
+      setup.uiBoxes.push({ x: innerX, y: cy, w: innerW, h: cardH, onClick: () => toggleTraitSelection(traitId) });
+    });
+
+    // 6. Full-Width Bottom START Button
+    ctx.fillStyle = ready ? "#16a34a" : "#334155";
+    ctx.fillRect(innerX, startBtnY, innerW, startBtnH);
+    ctx.strokeStyle = ready ? "#86efac" : "#475569";
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(innerX, startBtnY, innerW, startBtnH);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = ready ? "#ffffff" : "#94a3b8";
+    ctx.font = "bold 18px sans-serif";
+    ctx.fillText(
+      ready
+        ? `START ${activeBook.bookNo}  |  開始尋寶  |  冒険開始`
+        : `SELECT ${needed} TRAIT(S)  |  請選 ${needed} 項特質`,
+      halfW,
+      startBtnY + 34
+    );
+
+    if (ready) {
+      setup.uiBoxes.push({ x: innerX, y: startBtnY, w: innerW, h: startBtnH, onClick: () => startStageWithSelectedTraits() });
+    }
+    ctx.textAlign = "left";
+    return;
+  }
+
+  // Standard Desktop 984 x 621 Landscape Layout
+  ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
+  ctx.fillRect(28, 16, cw - 56, ch - 32);
+  ctx.strokeStyle = "#facc15";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(28, 16, cw - 56, ch - 32);
+
   const bookBtnX = 36;
   const bookBtnY = 20;
   const bookBtnW = 218;
@@ -982,21 +1468,21 @@ function drawSelectScreen() {
   ctx.fillStyle = "#facc15";
   ctx.font = "bold 19px sans-serif";
   const titleText = "UNBOUND SEEKERS  無界尋寶錄  無界のトレジャーハンター";
-  ctx.fillText(titleText, W / 2, 47);
+  ctx.fillText(titleText, halfW, 47);
 
   if (typeof drawGameBadge === "function") {
     const titleHalfW = ctx.measureText(titleText).width * 0.5;
     const miniBadgeSize = 36;
     const badgeOffsetX = titleHalfW + miniBadgeSize * 0.5 + 8;
-    drawGameBadge(HALF_W - badgeOffsetX, 43, miniBadgeSize, 0.96);
-    drawGameBadge(HALF_W + badgeOffsetX, 43, miniBadgeSize, 0.96);
+    drawGameBadge(halfW - badgeOffsetX, 43, miniBadgeSize, 0.96);
+    drawGameBadge(halfW + badgeOffsetX, 43, miniBadgeSize, 0.96);
   }
 
   ctx.fillStyle = "#cbd5e1";
   ctx.font = "11px sans-serif";
   ctx.fillText(
     `ASDW: Move/移動/移動  |  L-Click: ${GUN_BURST_COUNT}-Burst Gun/連發槍/連射銃  |  R-Click: Bone/骨頭/骨  |  F: Cannon/大炮/大砲  |  [?]: Guide/說明/遊び方`,
-    W / 2, 68
+    halfW, 68
   );
 
   const diffBtns = [
@@ -1091,10 +1577,6 @@ function drawSelectScreen() {
   ctx.textAlign = "center";
   ctx.fillText("PREVIEW 預覽 プレビュー (2.8x)", prevX + prevW / 2, prevY + 17);
 
-  const nowSec = performance.now() / 1000;
-  const previewStats = computeHunterStats(setup.selected);
-  const previewBob = Math.sin(nowSec * 3.2) * 1.5;
-
   drawLayeredCharacter(prevX + prevW / 2, previewFloorY + previewBob, 2.8, previewStats.active, nowSec, {
     facing: 1,
     showPuff: previewStats.active.asthma,
@@ -1102,11 +1584,6 @@ function drawSelectScreen() {
     showAimGun: true,
     localAimAngle: 0
   });
-
-  const needed = requiredTraitCount();
-  const ready = setup.selected.length === needed;
-  const preview = buildHunterIdentity(setup.selected);
-  const remain = needed - setup.selected.length;
 
   ctx.fillStyle = "#0f172a";
   ctx.fillRect(prevX + 8, prevY + 266, prevW - 16, 72);
