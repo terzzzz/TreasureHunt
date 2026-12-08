@@ -1,5 +1,27 @@
-// Stages/003/physics003.js // Updated: 2026-12-08 (Shaft Wall/Floor Bounds Clamp + Snake/Scorpion Routing)
+// Stages/003/physics003.js // Updated: 2026-12-08 (Tiny Bite Knockback Clamp + Asset Pre-Decode + Shaft Bounds)
 "use strict";
+
+const BOOK003_IMAGE_CACHE = {};
+
+function prewarmBook003Assets() {
+  const paths = [
+    "./Stages/003/snake.jpg",
+    "./Stages/003/scorpion.jpg",
+    "./Stages/003/coin.jpg",
+    "./Stages/003/chicken.jpg",
+    "./coin.jpg",
+    "./chicken.jpg"
+  ];
+  for (const src of paths) {
+    if (BOOK003_IMAGE_CACHE[src]) continue;
+    const img = new Image();
+    img.src = src;
+    if (typeof img.decode === "function") {
+      img.decode().catch(() => {});
+    }
+    BOOK003_IMAGE_CACHE[src] = img;
+  }
+}
 
 const SAND_DUST_SYSTEM = {
   motes: [],
@@ -110,6 +132,7 @@ function stepWeather003(scr) {
     game.worldW = worldW;
     game.worldH = worldH;
   }
+  prewarmBook003Assets();
   enforceShaftBounds003(scr);
   SAND_DUST_SYSTEM.step(dt, worldW, worldH);
 
@@ -189,19 +212,25 @@ function stepEnemy003(e, scr, atkMult, playerSawEnemy) {
   // Let shared js/physics.js handle the Start-Room Hat Alien AI & hat drop
   if (e.kind === "alien") return false;
 
+  const prevHp = typeof hero !== "undefined" && hero ? hero.hp : 0;
+  let handled = false;
+
   if (e.kind === "snake") {
-    if (typeof stepSnakeEnemy003 === "function") {
-      return stepSnakeEnemy003(e, scr, atkMult, playerSawEnemy);
-    }
-    return true;
+    handled = typeof stepSnakeEnemy003 === "function"
+      ? stepSnakeEnemy003(e, scr, atkMult, playerSawEnemy)
+      : true;
+  } else if (e.kind === "scorpion") {
+    handled = typeof stepScorpionEnemy003 === "function"
+      ? stepScorpionEnemy003(e, scr, atkMult, playerSawEnemy)
+      : true;
   }
 
-  if (e.kind === "scorpion") {
-    if (typeof stepScorpionEnemy003 === "function") {
-      return stepScorpionEnemy003(e, scr, atkMult, playerSawEnemy);
-    }
-    return true;
+  // Clamp snake/scorpion bite & stinger knockback to a tiny flinch
+  if (handled && typeof hero !== "undefined" && hero && hero.hp < prevHp) {
+    const pushDir = hero.x + (hero.w || 36) * 0.5 >= e.x + (e.w || 40) * 0.5 ? 1 : -1;
+    hero.vx = pushDir * 65;
+    hero.vy = Math.max(hero.vy || 0, -55);
   }
 
-  return false;
+  return handled;
 }
