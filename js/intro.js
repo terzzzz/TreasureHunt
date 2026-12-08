@@ -1,4 +1,4 @@
-// js/intro.js // Updated: 2026-12-03d
+// js/intro.js // Updated: 2026-12-08 (Full 984x621 Centered Layout + Enlarged Fonts)
 "use strict";
 
 /**
@@ -90,84 +90,63 @@ function drawGameBadge(cx, cy, diameter, alpha = 1.0) {
 const INTRO_CRAWL_LINES = [
   {
     text: "話說一個人若無夢想，同條鹹魚有咩分別呢？",
-    yRatio: 0.23,
-    portraitYRatio: 0.16,
+    yRatio: 0.205,
     start: 0.25,
     dur: 1.10,
-    font: 'bold 25px "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif',
-    portraitFont: 'bold 28px "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif',
-    portraitLineH: 36,
+    font: 'bold 30px "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif',
     color: "#f8fafc"
   },
   {
     text: "If a person has no dream, how are they different from a salted fish?",
-    yRatio: 0.30,
-    portraitYRatio: 0.27,
+    yRatio: 0.282,
     start: 0.70,
     dur: 1.10,
-    font: "bold 15.5px sans-serif",
-    portraitFont: "bold 19.5px sans-serif",
-    portraitLineH: 25,
+    font: "bold 19.5px sans-serif",
     color: "#cbd5e1"
   },
   {
     text: "夢を持たない人間など、塩漬けの魚と何の違いがあるだろうか？",
-    yRatio: 0.355,
-    portraitYRatio: 0.365,
+    yRatio: 0.346,
     start: 1.10,
     dur: 1.10,
-    font: '15px "Yu Gothic", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif',
-    portraitFont: '18.5px "Yu Gothic", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif',
-    portraitLineH: 25,
+    font: 'bold 18.5px "Yu Gothic", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif',
     color: "#94a3b8"
   },
   {
     text: "咁如果係身體有障礙呢。。。",
-    yRatio: 0.47,
-    portraitYRatio: 0.465,
+    yRatio: 0.462,
     start: 2.15,
     dur: 1.05,
-    font: 'bold 24px "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif',
-    portraitFont: 'bold 27px "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif',
-    portraitLineH: 34,
+    font: 'bold 29px "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif',
     color: "#f8fafc"
   },
   {
     text: "都無礙我地追夢！我要尋寶！",
-    yRatio: 0.545,
-    portraitYRatio: 0.55,
+    yRatio: 0.546,
     start: 2.75,
     dur: 1.15,
-    font: 'bold 29px "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif',
-    portraitFont: 'bold 32px "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif',
-    portraitLineH: 40,
+    font: 'bold 35px "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif',
     color: "#facc15"
   },
   {
     text: "Even with physical barriers... nothing stops us from chasing our dreams! Let's hunt for treasure!",
-    yRatio: 0.625,
-    portraitYRatio: 0.665,
+    yRatio: 0.632,
     start: 3.30,
     dur: 1.10,
-    font: "bold 15px sans-serif",
-    portraitFont: "bold 19px sans-serif",
-    portraitLineH: 25,
+    font: "bold 18px sans-serif",
     color: "#fef08a"
   },
   {
     text: "たとえ身体に障がいがあっても…夢を追う妨げにはならない！お宝を探しに行くぞ！",
-    yRatio: 0.685,
-    portraitYRatio: 0.785,
+    yRatio: 0.698,
     start: 3.75,
     dur: 1.10,
-    font: 'bold 14.5px "Yu Gothic", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif',
-    portraitFont: 'bold 18.5px "Yu Gothic", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif',
-    portraitLineH: 25,
+    font: 'bold 17.5px "Yu Gothic", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif',
     color: "#fde047"
   }
 ];
 
-const INTRO_PROMPT_TEXT = "Press any key   |   按任意鍵繼續   |   いずれかのキーを押してください";
+const INTRO_PROMPT_TEXT = "Tap Screen / Press Any Key   |   點擊螢幕或按任意鍵繼續   |   タップまたはキーで続行";
 const INTRO_PROMPT_START = 4.55;
 const INTRO_TOTAL_DURATION = 4.95;
 
@@ -203,39 +182,6 @@ function advanceIntroScreen() {
   }
 }
 
-/**
- * Wraps and renders multi-line centered text around `(cx, centerY)` within `maxWidth`
- * so enlarged portrait typography never overflows the 540px frame.
- */
-function drawCenteredWrappedIntroBlock(text, cx, centerY, maxWidth, lineHeight) {
-  const lines = [];
-  let line = "";
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    const testLine = line + ch;
-    if (ctx.measureText(testLine).width > maxWidth && line.length > 0) {
-      const lastSpace = line.lastIndexOf(" ");
-      if (lastSpace > 4 && /[A-Za-z0-9]/.test(ch)) {
-        lines.push(line.slice(0, lastSpace));
-        line = line.slice(lastSpace + 1) + ch;
-      } else {
-        lines.push(line);
-        line = ch === " " ? "" : ch;
-      }
-    } else {
-      line = testLine;
-    }
-  }
-  if (line.length > 0) lines.push(line);
-
-  const totalH = (lines.length - 1) * lineHeight;
-  let y = centerY - totalH * 0.5;
-  for (const ln of lines) {
-    ctx.fillText(ln, cx, y);
-    y += lineHeight;
-  }
-}
-
 function drawIntroCrawlScreen() {
   if (typeof setup !== "undefined" && Array.isArray(setup.uiBoxes)) {
     setup.uiBoxes.length = 0;
@@ -247,7 +193,6 @@ function drawIntroCrawlScreen() {
   const cw = (typeof canvas !== "undefined" && canvas && canvas.width) ? canvas.width : (typeof W !== "undefined" ? W : 984);
   const ch = (typeof canvas !== "undefined" && canvas && canvas.height) ? canvas.height : (typeof H !== "undefined" ? H : 621);
   const halfW = cw * 0.5;
-  const isPortrait = cw < 760 || (typeof window !== "undefined" && typeof window.isPortraitViewport === "function" && window.isPortraitViewport());
 
   const now = performance.now() / 1000;
   if (introCrawlState.startTime === null) {
@@ -264,22 +209,17 @@ function drawIntroCrawlScreen() {
 
   const badgeFade = Math.min(1, elapsed / 1.1);
   const badgePulse = 0.20 + 0.025 * Math.sin(now * 2.0);
-  const badgeDiameter = isPortrait ? Math.min(cw * 0.78, ch * 0.44) : 455;
-  drawGameBadge(halfW, ch * 0.48, badgeDiameter, badgeFade * badgePulse);
+  drawGameBadge(halfW, ch * 0.48, Math.min(460, ch * 0.74), badgeFade * badgePulse);
 
-  const vigInnerR = isPortrait ? 90 : 120;
-  const vigOuterR = isPortrait ? Math.max(cw, ch) * 0.65 : cw * 0.62;
-  const vignette = ctx.createRadialGradient(halfW, ch * 0.48, vigInnerR, halfW, ch * 0.48, vigOuterR);
+  const vignette = ctx.createRadialGradient(halfW, ch * 0.48, 120, halfW, ch * 0.48, cw * 0.62);
   vignette.addColorStop(0, "rgba(15, 23, 42, 0.0)");
   vignette.addColorStop(1, "rgba(2, 6, 23, 0.64)");
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, cw, ch);
 
-  const framePadX = isPortrait ? 16 : 28;
-  const framePadY = isPortrait ? 16 : 22;
   ctx.strokeStyle = "rgba(250, 204, 21, 0.45)";
   ctx.lineWidth = 2;
-  ctx.strokeRect(framePadX, framePadY, cw - framePadX * 2, ch - framePadY * 2);
+  ctx.strokeRect(26, 20, cw - 52, ch - 40);
 
   for (let i = 0; i < 18; i++) {
     const px = ((i * 197 + 63) % Math.max(40, cw - 64)) + 32;
@@ -291,29 +231,24 @@ function drawIntroCrawlScreen() {
 
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  const maxTextW = cw - (isPortrait ? 56 : 96);
+  const maxTextW = cw - 76;
 
   for (const item of INTRO_CRAWL_LINES) {
     const rawT = Math.max(0, Math.min(1, (elapsed - item.start) / item.dur));
     if (rawT <= 0) continue;
 
     const ease = 1 - Math.pow(1 - rawT, 3);
-    const riseOffset = (1 - ease) * (isPortrait ? 28 : 38);
-    const targetY = ch * (isPortrait ? item.portraitYRatio : item.yRatio) + riseOffset;
+    const riseOffset = (1 - ease) * 34;
+    const targetY = ch * item.yRatio + riseOffset;
 
     ctx.save();
     ctx.globalAlpha = ease;
-    ctx.font = isPortrait ? item.portraitFont : item.font;
+    ctx.font = item.font;
     ctx.shadowColor = "rgba(0, 0, 0, 0.94)";
     ctx.shadowBlur = 12;
     ctx.shadowOffsetY = 3;
     ctx.fillStyle = item.color;
-
-    if (isPortrait) {
-      drawCenteredWrappedIntroBlock(item.text, halfW, targetY, maxTextW, item.portraitLineH || 26);
-    } else {
-      ctx.fillText(item.text, halfW, targetY);
-    }
+    ctx.fillText(item.text, halfW, targetY, maxTextW);
     ctx.restore();
   }
 
@@ -323,17 +258,10 @@ function drawIntroCrawlScreen() {
     ctx.save();
     ctx.globalAlpha = promptT * pulse;
     ctx.fillStyle = "#38bdf8";
+    ctx.font = "bold 18px sans-serif";
     ctx.shadowColor = "rgba(0, 0, 0, 0.92)";
     ctx.shadowBlur = 8;
-    if (isPortrait) {
-      ctx.font = "bold 19px sans-serif";
-      ctx.fillText("Tap Screen / Press Any Key", halfW, ch * 0.895);
-      ctx.font = "bold 17.5px sans-serif";
-      ctx.fillText("點擊螢幕繼續  |  画面タップで続行", halfW, ch * 0.935);
-    } else {
-      ctx.font = "bold 15px sans-serif";
-      ctx.fillText(INTRO_PROMPT_TEXT, halfW, ch * 0.85);
-    }
+    ctx.fillText(INTRO_PROMPT_TEXT, halfW, ch * 0.855, maxTextW);
     ctx.restore();
   }
 
