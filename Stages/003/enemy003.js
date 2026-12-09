@@ -1,4 +1,4 @@
-// Stages/003/enemy003.js // Updated: 2026-12-09 (Snake + Armored Poison-Tail Scorpion + Blowgun Dartman AI)
+// Stages/003/enemy003.js // Updated: 2026-12-09 (Fixed Knockback + Snake, Scorpion & Dartman AI)
 "use strict";
 
 const BOOK003_SNAKE_CFG = {
@@ -9,7 +9,9 @@ const BOOK003_SNAKE_CFG = {
   alertDuration: 0.26,
   biteCooldown: 1.05,
   mouthW: 22,
-  mouthH: 18
+  mouthH: 18,
+  knockbackVx: 85,
+  knockbackVy: -55
 };
 
 const BOOK003_SCORPION_CFG = {
@@ -26,7 +28,9 @@ const BOOK003_SCORPION_CFG = {
   strikeCooldown: 1.15,
   stingerReachW: 36,
   stingerH: 20,
-  deadDisplayDuration: 1.25
+  deadDisplayDuration: 1.25,
+  knockbackVx: 105,
+  knockbackVy: -70
 };
 
 const BOOK003_DARTMAN_CFG = {
@@ -42,6 +46,28 @@ const BOOK003_DARTMAN_CFG = {
   shootCooldown: 1.65,
   deadDisplayDuration: 1.25
 };
+
+function applyControlledHeroHit003(dmg, kbVx, kbVy, invuln = 0.75) {
+  if (typeof hero === "undefined" || !hero) return;
+
+  if (typeof damageHero === "function") {
+    damageHero(dmg, 0, 0, invuln);
+  } else {
+    hero.hp = Math.max(0, (hero.hp || 0) - dmg);
+    hero.invulnTimer = invuln;
+    if (hero.hp <= 0 && typeof game !== "undefined") {
+      game.state = "GAMEOVER";
+      if (typeof SFX !== "undefined" && typeof SFX.syncBgm === "function") {
+        SFX.syncBgm();
+      }
+    }
+  }
+
+  // Override any internal knockback multiplier from damageHero with gentle shaft-safe velocity
+  hero.vx = kbVx;
+  hero.vy = kbVy;
+  if (kbVy < 0) hero.grounded = false;
+}
 
 function getSnakeMouthHitbox003(e) {
   const mw = BOOK003_SNAKE_CFG.mouthW;
@@ -145,22 +171,14 @@ function stepSnakeEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
   ) {
     e.biteCooldown = BOOK003_SNAKE_CFG.biteCooldown;
     const dmg = Math.max(1, Math.round(BOOK003_SNAKE_CFG.biteDamage * (Number.isFinite(atkMult) ? atkMult : 1)));
-    const kbX = (heroCx < snakeCx ? -1 : 1) * 190;
+    const kbDir = heroCx < snakeCx ? -1 : 1;
 
-    if (typeof damageHero === "function") {
-      damageHero(dmg, kbX, -170, 0.75);
-    } else {
-      hero.hp = Math.max(0, (hero.hp || 0) - dmg);
-      hero.invulnTimer = 0.75;
-      hero.vx = kbX;
-      hero.vy = -170;
-      if (hero.hp <= 0) {
-        game.state = "GAMEOVER";
-        if (typeof SFX !== "undefined" && typeof SFX.syncBgm === "function") {
-          SFX.syncBgm();
-        }
-      }
-    }
+    applyControlledHeroHit003(
+      dmg,
+      kbDir * BOOK003_SNAKE_CFG.knockbackVx,
+      BOOK003_SNAKE_CFG.knockbackVy,
+      0.75
+    );
 
     if (typeof applyPoison003 === "function") {
       applyPoison003();
@@ -198,7 +216,6 @@ function stepScorpionEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
 
   const dt = 1 / 60;
 
-  // Handle death transition so the broken-claw dead frame stays visible briefly
   if (!e.alive || e.hp <= 0 || e.state === "DEAD") {
     if (e.state !== "DEAD") {
       e.state = "DEAD";
@@ -235,7 +252,6 @@ function stepScorpionEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
   const sameFloor = Math.abs(heroFootY - scorpFootY) <= BOOK003_SCORPION_CFG.sameFloorTolY;
   const distX = Math.abs(heroCx - scorpCx);
 
-  // 4-step poison tail strike sequence (Column 2 frames 0 -> 1 -> 2 -> 3)
   if (e.state === "STRIKE_READY") {
     e.vx = 0;
     e.stateTimer -= dt;
@@ -268,22 +284,14 @@ function stepScorpionEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
     ) {
       e.hasStruckThisSwing = true;
       const dmg = Math.max(1, Math.round(BOOK003_SCORPION_CFG.strikeDamage * (Number.isFinite(atkMult) ? atkMult : 1)));
-      const kbX = e.facing * 220;
+      const kbDir = e.facing === -1 ? -1 : 1;
 
-      if (typeof damageHero === "function") {
-        damageHero(dmg, kbX, -185, 0.8);
-      } else {
-        hero.hp = Math.max(0, (hero.hp || 0) - dmg);
-        hero.invulnTimer = 0.8;
-        hero.vx = kbX;
-        hero.vy = -185;
-        if (hero.hp <= 0) {
-          game.state = "GAMEOVER";
-          if (typeof SFX !== "undefined" && typeof SFX.syncBgm === "function") {
-            SFX.syncBgm();
-          }
-        }
-      }
+      applyControlledHeroHit003(
+        dmg,
+        kbDir * BOOK003_SCORPION_CFG.knockbackVx,
+        BOOK003_SCORPION_CFG.knockbackVy,
+        0.8
+      );
 
       if (typeof applyPoison003 === "function") {
         applyPoison003();
@@ -326,7 +334,6 @@ function stepScorpionEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
       e.strikeCooldown = BOOK003_SCORPION_CFG.strikeCooldown;
     }
   } else {
-    // Walking patrol / chase (Column 1 frames 0..3)
     e.animTimer = (e.animTimer || 0) + dt;
 
     if (sameFloor && distX <= BOOK003_SCORPION_CFG.detectRangeX) {
@@ -365,7 +372,6 @@ function stepDartmanEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
 
   const dt = 1 / 60;
 
-  // Handle 3-frame death transition (stagger -> falling -> collapsed on floor)
   if (!e.alive || e.hp <= 0 || e.state === "DEAD") {
     if (e.state !== "DEAD") {
       e.state = "DEAD";
@@ -404,7 +410,6 @@ function stepDartmanEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
   const sameFloor = hasHero && Math.abs(heroFootY - dartmanFootY) <= BOOK003_DARTMAN_CFG.sameFloorTolY;
   const distX = hasHero ? Math.abs(heroCx - dartmanCx) : 9999;
 
-  // 3-step blowgun shooting sequence (Row 2 frames 0 -> 1 -> 2)
   if (e.state === "DART_DRAW") {
     e.vx = 0;
     if (sameFloor && Math.abs(heroCx - dartmanCx) > 6) {
@@ -453,7 +458,6 @@ function stepDartmanEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
       e.shootCooldown = BOOK003_DARTMAN_CFG.shootCooldown;
     }
   } else {
-    // Walking patrol & sight check (Row 1 frames 0..3)
     e.animTimer = (e.animTimer || 0) + dt;
     e.facing = e.facing === -1 ? -1 : 1;
 
@@ -466,7 +470,6 @@ function stepDartmanEnemy003(e, scr, atkMult = 1, playerSawEnemy = false) {
         e.state = "DART_DRAW";
         e.stateTimer = BOOK003_DARTMAN_CFG.drawDuration;
       } else if (distX < BOOK003_DARTMAN_CFG.tooCloseRangeX) {
-        // Backstep slightly along platform while waiting for next dart reload
         const retreatDir = -dirToHero;
         const nextX = e.x + retreatDir * patrolSpeed * 0.85 * dt;
         if (nextX >= minX && nextX <= maxX) {
