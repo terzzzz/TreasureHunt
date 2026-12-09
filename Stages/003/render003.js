@@ -1,5 +1,7 @@
-// Stages/003/render003.js // Updated: 2026-12-08 (Direct scorpion.jpg Reference + 3-Column Island Slicer + 1s Death)
+// Stages/003/render003.js // Updated: 2026-12-09 (Added Dartman 3-Row Sprite Slicer + Poison Dart Renderer)
 "use strict";
+
+const STAGE003_ENEMY_HP_MULT = 2.5; // Increases snake, scorpion & dartman life
 
 const STAGE003_BASE_URL = (() => {
   try {
@@ -23,6 +25,15 @@ function trackStage003Image(img) {
     window.StageLoadGate.track(img);
   }
   return img;
+}
+
+function applyStage003EnemyHpBoost(e) {
+  if (!e || e._hpBoosted003 || !e.alive || !(e.maxHp > 0)) return;
+  e._hpBoosted003 = true;
+  const boostedMax = Math.max(e.maxHp + 25, Math.round(e.maxHp * STAGE003_ENEMY_HP_MULT));
+  const delta = boostedMax - e.maxHp;
+  e.maxHp = boostedMax;
+  if (e.hp > 0) e.hp += delta;
 }
 
 // ============================================================================
@@ -415,17 +426,20 @@ function getSnakeFrames003() {
 
 getSnakeFrames003();
 
-function getSnakeFrameIndex003(e) {
+function getSnakeFrameIndex003(e, now) {
   if (e.state === "COILED") return 0;
   if (e.state === "ALERT") return 1;
   const cycle = [2, 3, 4, 3];
-  const idx = Math.floor((e.animTimer || 0) * 9) % cycle.length;
+  const timer = (e.animTimer || 0) > 0 ? e.animTimer : now;
+  const idx = Math.floor(timer * 9) % cycle.length;
   return cycle[idx];
 }
 
 function drawSnakeEnemy003(e) {
+  applyStage003EnemyHpBoost(e);
+  const now = typeof game !== "undefined" ? game.elapsedTime : performance.now() * 0.001;
   const frames = getSnakeFrames003();
-  const frameIdx = getSnakeFrameIndex003(e);
+  const frameIdx = getSnakeFrameIndex003(e, now);
   const frame = frames && frames[frameIdx] ? frames[frameIdx] : null;
   const facing = e.facing === -1 ? -1 : 1;
 
@@ -478,9 +492,6 @@ function drawSnakeEnemy003(e) {
 
 // ============================================================================
 // BOOK 003 3-COLUMN SCORPION SPRITE SHEET (Stages/003/scorpion.jpg)
-// Column 1 (top->bottom): 4 walking frames
-// Column 2 (top->bottom): 4 attacking + recovery frames (with green poison stinger)
-// Column 3 (top-right):   Death appearance (shown for 1.0 sec then vanishes)
 // ============================================================================
 const STAGE003_SCORPION_SPRITE = {
   src: resolveStage003AssetUrl("scorpion.jpg"),
@@ -520,7 +531,6 @@ function sliceScorpionSheet003(img) {
     stack.push(y * w, y * w + (w - 1));
   }
 
-  // 8-connected flood fill from outer borders
   while (stack.length > 0) {
     const idx = stack.pop();
     if (visited[idx]) continue;
@@ -543,7 +553,6 @@ function sliceScorpionSheet003(img) {
     }
   }
 
-  // Clear faint near-white JPEG compression artifacts and feather anti-aliased edge pixels
   for (let i = 0; i < w * h; i++) {
     const p4 = i * 4;
     if (d[p4 + 3] === 0) continue;
@@ -575,8 +584,6 @@ function sliceScorpionSheet003(img) {
 
   octx.putImageData(imgData, 0, 0);
 
-  // 2D Connected-Component Island Extraction (isolates each scorpion frame cleanly without
-  // clipping Col 2 Row 3's extended poison stinger against Col 3 Row 1's dead scorpion)
   const fg = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) {
     const p4 = i * 4;
@@ -631,9 +638,8 @@ function sliceScorpionSheet003(img) {
     }
   }
 
-  // Merge nearby fragments (venom droplets, broken claws/legs, motion ticks) into parent scorpion
   const maxGapX = Math.max(14, Math.round(w * 0.032));
-  const maxGapY = Math.max(12, Math.round(h * 0.032));
+  const maxGapY = Math.max(10, Math.round(h * 0.024));
   let merged = true;
   while (merged) {
     merged = false;
@@ -670,7 +676,6 @@ function sliceScorpionSheet003(img) {
     canvas.height = ch;
     canvas.getContext("2d").drawImage(off, x0, y0, cw, ch, 0, 0, cw, ch);
 
-    // Compute horizontal center of the lower body/legs so extended tail thrusts anchor cleanly
     let sumX = 0;
     let weight = 0;
     const legStartY = y0 + Math.floor(ch * 0.45);
@@ -686,8 +691,7 @@ function sliceScorpionSheet003(img) {
     return canvas;
   };
 
-  // Partition into Column 1 (left: walk), Column 2 (middle: attack+recovery), Column 3 (right: death)
-  const scorpions = blobs.filter(b => (b.maxX - b.minX + 1) >= w * 0.08 && (b.maxY - b.minY + 1) >= h * 0.06);
+  const scorpions = blobs.filter(b => (b.maxX - b.minX + 1) >= w * 0.08 && (b.maxY - b.minY + 1) >= h * 0.05);
 
   const col1Boxes = scorpions
     .filter(b => (b.minX + b.maxX) * 0.5 < w * 0.30)
@@ -702,7 +706,19 @@ function sliceScorpionSheet003(img) {
     .filter(b => (b.minX + b.maxX) * 0.5 >= w * 0.66)
     .sort((a, b) => a.minY - b.minY);
 
-  const walkFrames = col1Boxes.map(cropBox);
+  let walkFrames = col1Boxes.map(cropBox);
+  if (walkFrames.length < 4) {
+    const col1W = Math.floor(w * 0.28);
+    walkFrames = [0, 1, 2, 3].map(r =>
+      cropBox({
+        minX: 0,
+        maxX: col1W,
+        minY: Math.floor((r * h) / 4),
+        maxY: Math.floor(((r + 1) * h) / 4) - 1
+      })
+    );
+  }
+
   const strikeFrames = col2Boxes.map(cropBox);
   const deadFrames = col3Boxes.map(cropBox);
 
@@ -749,11 +765,11 @@ function getScorpionSlices003() {
 getScorpionSlices003();
 
 function drawScorpionEnemy003(e) {
+  applyStage003EnemyHpBoost(e);
   const slices = getScorpionSlices003();
   const now = typeof game !== "undefined" ? game.elapsedTime : performance.now() * 0.001;
   const isDead = !e.alive || e.hp <= 0 || e.state === "DEAD";
 
-  // Keep death appearance visible for 1.0 second, then vanish
   let deadAlpha = 1.0;
   if (isDead) {
     if (!Number.isFinite(e._deathStartTime003)) {
@@ -781,7 +797,7 @@ function drawScorpionEnemy003(e) {
   const isRecover = st === "STRIKE_RECOVER" || st === "RECOVER";
   const isGenericAttack = !isDead && (st === "ATTACK" || (e.attackTimer || 0) > 0 || (e.strikeTimer || 0) > 0);
 
-  let activeAttackPhase = null; // 0: ready, 1: windup, 2: thrust, 3: recover
+  let activeAttackPhase = null;
   if (!isDead) {
     if (isReady) activeAttackPhase = 0;
     else if (isWindup) activeAttackPhase = 1;
@@ -797,6 +813,30 @@ function drawScorpionEnemy003(e) {
     } else {
       e._attackStartTime003 = NaN;
     }
+  }
+
+  const prevX = Number.isFinite(e._lastX003) ? e._lastX003 : e.x;
+  const dx = Math.abs(e.x - prevX);
+  e._lastX003 = e.x;
+
+  const isMoving = !isDead && activeAttackPhase === null && (
+    dx > 0.05 ||
+    Math.abs(e.vx || 0) > 1 ||
+    st === "PATROL" ||
+    st === "CHASE" ||
+    st === "WALK"
+  );
+
+  if (!Number.isFinite(e._walkClock003)) {
+    e._walkClock003 = 0;
+  }
+  const dtFrame = Number.isFinite(e._lastRenderTime003)
+    ? Math.max(0, Math.min(0.1, now - e._lastRenderTime003))
+    : 0.016;
+  e._lastRenderTime003 = now;
+
+  if (isMoving) {
+    e._walkClock003 += dtFrame * 9.5 + dx * 0.18;
   }
 
   if (slices) {
@@ -815,9 +855,12 @@ function drawScorpionEnemy003(e) {
     } else if (activeAttackPhase === 3) {
       frame = slices.strike[3];
       targetH = 37;
-    } else {
-      const walkIdx = Math.floor((e.animTimer || 0) * 10) % slices.walk.length;
+    } else if (isMoving) {
+      const walkIdx = Math.floor(e._walkClock003) % slices.walk.length;
       frame = slices.walk[walkIdx];
+      targetH = 38;
+    } else {
+      frame = slices.walk[0];
       targetH = 38;
     }
   }
@@ -847,7 +890,6 @@ function drawScorpionEnemy003(e) {
     }
     ctx.imageSmoothingEnabled = true;
 
-    // Vivid green venom aura at the stinger tip during Col 2 Row 2 (wind-up) & Row 3 (thrust)
     if (!isDead && (activeAttackPhase === 1 || activeAttackPhase === 2)) {
       const isStrikeThrust = activeAttackPhase === 2;
       const tipX = isStrikeThrust ? (drawX + drawnW - 6) : (drawX + Math.round(drawnW * 0.16));
@@ -888,6 +930,651 @@ function drawScorpionEnemy003(e) {
   }
 
   e._drawnTime003 = now;
+  return true;
+}
+
+// ============================================================================
+// BOOK 003 3-ROW DARTMAN SPRITE SHEET (Stages/003/dartman.png)
+// Row 1 (top, 4 frames):    Walking frames
+// Row 2 (middle, 3 frames): Unholster blowgun -> Aim -> Shoot poison dart
+// Row 3 (bottom, 3 frames): Stagger/drop blowgun -> Falling -> Collapsed dead
+// ============================================================================
+const STAGE003_DARTMAN_SPRITE = {
+  src: resolveStage003AssetUrl("dartman.png"),
+  img: null,
+  slices: null, // { walk: [4], shoot: [3], dead: [3] }
+  failed: false
+};
+
+const STAGE003_DART_PROJECTILE_SPRITE = {
+  candidates: [
+    resolveStage003AssetUrl("dart.png"),
+    resolveStage003AssetUrl("dart.jpeg"),
+    resolveStage003AssetUrl("dart.jpg")
+  ],
+  img: null,
+  canvas: null,
+  failed: false
+};
+
+function cleanSpriteBgAndTrim003(img, whiteThreshold = 232) {
+  const w = img.naturalWidth || img.width || 0;
+  const h = img.naturalHeight || img.height || 0;
+  if (w <= 0 || h <= 0) return null;
+
+  const off = document.createElement("canvas");
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext("2d");
+  octx.drawImage(img, 0, 0, w, h);
+
+  const imgData = octx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  const visited = new Uint8Array(w * h);
+  const stack = [];
+
+  const isBgWhite = (idx) => {
+    const p4 = idx * 4;
+    if (d[p4 + 3] < 24) return true;
+    const minC = Math.min(d[p4], d[p4 + 1], d[p4 + 2]);
+    const maxC = Math.max(d[p4], d[p4 + 1], d[p4 + 2]);
+    return minC >= whiteThreshold && (maxC - minC) <= 24;
+  };
+
+  for (let x = 0; x < w; x++) {
+    stack.push(x, (h - 1) * w + x);
+  }
+  for (let y = 1; y < h - 1; y++) {
+    stack.push(y * w, y * w + (w - 1));
+  }
+
+  while (stack.length > 0) {
+    const idx = stack.pop();
+    if (visited[idx]) continue;
+    visited[idx] = 1;
+    if (!isBgWhite(idx)) continue;
+
+    d[idx * 4 + 3] = 0;
+    const x = idx % w;
+    const y = (idx - x) / w;
+    if (x > 0 && !visited[idx - 1]) stack.push(idx - 1);
+    if (x < w - 1 && !visited[idx + 1]) stack.push(idx + 1);
+    if (y > 0 && !visited[idx - w]) stack.push(idx - w);
+    if (y < h - 1 && !visited[idx + w]) stack.push(idx + w);
+  }
+
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      const p4 = idx * 4;
+      if (d[p4 + 3] === 0) continue;
+      const touchesTransparent =
+        d[(idx - 1) * 4 + 3] === 0 ||
+        d[(idx + 1) * 4 + 3] === 0 ||
+        d[(idx - w) * 4 + 3] === 0 ||
+        d[(idx + w) * 4 + 3] === 0;
+      const minC = Math.min(d[p4], d[p4 + 1], d[p4 + 2]);
+      const maxC = Math.max(d[p4], d[p4 + 1], d[p4 + 2]);
+      if (touchesTransparent && minC >= 195 && (maxC - minC) <= 32) {
+        const keep = Math.max(0, Math.min(1, (238 - minC) / 43));
+        d[p4 + 3] = Math.round(d[p4 + 3] * keep);
+      }
+    }
+  }
+
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (d[(y * w + x) * 4 + 3] > 20) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  octx.putImageData(imgData, 0, 0);
+  if (maxX >= minX && maxY >= minY) {
+    const cw = maxX - minX + 1;
+    const ch = maxY - minY + 1;
+    const trimmed = document.createElement("canvas");
+    trimmed.width = cw;
+    trimmed.height = ch;
+    trimmed.getContext("2d").drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
+    return trimmed;
+  }
+  return off;
+}
+
+function getCleanDartSprite003() {
+  const entry = STAGE003_DART_PROJECTILE_SPRITE;
+  if (!entry || entry.failed) return null;
+  if (entry.canvas) return entry.canvas;
+
+  if (!entry.img) {
+    const tryLoad = (idx) => {
+      if (idx >= entry.candidates.length) {
+        entry.failed = true;
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => {
+        img._loadFailed = true;
+        tryLoad(idx + 1);
+      };
+      img.src = entry.candidates[idx];
+      entry.img = trackStage003Image(img);
+    };
+    tryLoad(0);
+  }
+
+  if (entry.img && entry.img.complete && entry.img.naturalWidth > 0) {
+    try {
+      entry.canvas = cleanSpriteBgAndTrim003(entry.img, 232);
+    } catch (_) {
+      entry.failed = true;
+      entry.img._loadFailed = true;
+    }
+  }
+  return entry.canvas;
+}
+
+getCleanDartSprite003();
+
+function sliceDartmanSheet003(img) {
+  const w = img.naturalWidth || img.width || 0;
+  const h = img.naturalHeight || img.height || 0;
+  if (w <= 0 || h <= 0) return null;
+
+  const off = document.createElement("canvas");
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext("2d");
+  octx.drawImage(img, 0, 0, w, h);
+
+  const imgData = octx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  const visited = new Uint8Array(w * h);
+  const stack = [];
+
+  const isBgWhite = (idx) => {
+    const p4 = idx * 4;
+    if (d[p4 + 3] < 24) return true;
+    const minC = Math.min(d[p4], d[p4 + 1], d[p4 + 2]);
+    const maxC = Math.max(d[p4], d[p4 + 1], d[p4 + 2]);
+    return minC >= 234 && (maxC - minC) <= 22;
+  };
+
+  for (let x = 0; x < w; x++) {
+    stack.push(x, (h - 1) * w + x);
+  }
+  for (let y = 1; y < h - 1; y++) {
+    stack.push(y * w, y * w + (w - 1));
+  }
+
+  while (stack.length > 0) {
+    const idx = stack.pop();
+    if (visited[idx]) continue;
+    visited[idx] = 1;
+    if (!isBgWhite(idx)) continue;
+
+    d[idx * 4 + 3] = 0;
+    const x = idx % w;
+    const y = (idx - x) / w;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        if (nx < 0 || nx >= w) continue;
+        const nIdx = ny * w + nx;
+        if (!visited[nIdx]) stack.push(nIdx);
+      }
+    }
+  }
+
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      const p4 = idx * 4;
+      if (d[p4 + 3] === 0) continue;
+      const touchesTransparent =
+        d[(idx - 1) * 4 + 3] === 0 ||
+        d[(idx + 1) * 4 + 3] === 0 ||
+        d[(idx - w) * 4 + 3] === 0 ||
+        d[(idx + w) * 4 + 3] === 0;
+      const minC = Math.min(d[p4], d[p4 + 1], d[p4 + 2]);
+      const maxC = Math.max(d[p4], d[p4 + 1], d[p4 + 2]);
+      if (touchesTransparent && minC >= 200 && (maxC - minC) <= 30) {
+        const keep = Math.max(0, Math.min(1, (240 - minC) / 40));
+        d[p4 + 3] = Math.round(d[p4 + 3] * keep);
+      }
+    }
+  }
+
+  octx.putImageData(imgData, 0, 0);
+
+  // 2D Connected-Component Island Extraction
+  const fg = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const p4 = i * 4;
+    if (d[p4 + 3] > 32) {
+      fg[i] = 1;
+    }
+  }
+
+  const seen = new Uint8Array(w * h);
+  const blobs = [];
+  const q = [];
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const start = y * w + x;
+      if (!fg[start] || seen[start]) continue;
+
+      seen[start] = 1;
+      q.length = 0;
+      q.push(start);
+
+      let minX = x, maxX = x, minY = y, maxY = y, area = 0;
+      while (q.length > 0) {
+        const cur = q.pop();
+        area++;
+        const cx = cur % w;
+        const cy = (cur - cx) / w;
+        if (cx < minX) minX = cx;
+        if (cx > maxX) maxX = cx;
+        if (cy < minY) minY = cy;
+        if (cy > maxY) maxY = cy;
+
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = cy + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = cx + dx;
+            if (nx < 0 || nx >= w) continue;
+            const nIdx = ny * w + nx;
+            if (fg[nIdx] && !seen[nIdx]) {
+              seen[nIdx] = 1;
+              q.push(nIdx);
+            }
+          }
+        }
+      }
+
+      if (area >= 4) {
+        blobs.push({ minX, minY, maxX, maxY });
+      }
+    }
+  }
+
+  // Merge green poison mist puffs & dropped blowgun underneath collapsed dartman into parent figure
+  const maxGapX = Math.max(16, Math.round(w * 0.024));
+  const maxGapY = Math.max(14, Math.round(h * 0.022));
+  let merged = true;
+  while (merged) {
+    merged = false;
+    for (let i = 0; i < blobs.length; i++) {
+      for (let j = i + 1; j < blobs.length; j++) {
+        const a = blobs[i];
+        const b = blobs[j];
+        const gapX = Math.max(0, Math.max(a.minX - b.maxX, b.minX - a.maxX));
+        const gapY = Math.max(0, Math.max(a.minY - b.maxY, b.minY - a.maxY));
+        if (gapX <= maxGapX && gapY <= maxGapY) {
+          a.minX = Math.min(a.minX, b.minX);
+          a.minY = Math.min(a.minY, b.minY);
+          a.maxX = Math.max(a.maxX, b.maxX);
+          a.maxY = Math.max(a.maxY, b.maxY);
+          blobs.splice(j, 1);
+          merged = true;
+          break;
+        }
+      }
+      if (merged) break;
+    }
+  }
+
+  const cropBox = ({ minX, minY, maxX, maxY }) => {
+    const x0 = Math.max(0, minX - 1);
+    const y0 = Math.max(0, minY - 1);
+    const x1 = Math.min(w - 1, maxX + 1);
+    const y1 = Math.min(h - 1, maxY + 1);
+    const cw = Math.max(1, x1 - x0 + 1);
+    const ch = Math.max(1, y1 - y0 + 1);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = cw;
+    canvas.height = ch;
+    canvas.getContext("2d").drawImage(off, x0, y0, cw, ch, 0, 0, cw, ch);
+
+    // Compute horizontal center of lower robe/sandals so aiming blowgun extends forward without sliding feet
+    let sumX = 0;
+    let weight = 0;
+    const legStartY = y0 + Math.floor(ch * 0.55);
+    for (let py = legStartY; py <= y1; py++) {
+      for (let px = x0; px <= x1; px++) {
+        if (d[(py * w + px) * 4 + 3] > 64) {
+          sumX += (px - x0);
+          weight++;
+        }
+      }
+    }
+    canvas._bodyAnchorX = weight > 0 ? (sumX / weight) / cw : 0.5;
+    return canvas;
+  };
+
+  // Partition into 3 rows by vertical center: Row 1 (walk), Row 2 (shoot), Row 3 (death)
+  const figures = blobs.filter(b => (b.maxX - b.minX + 1) >= w * 0.06 && (b.maxY - b.minY + 1) >= h * 0.08);
+
+  const row1Boxes = figures
+    .filter(b => (b.minY + b.maxY) * 0.5 < h * 0.34)
+    .sort((a, b) => a.minX - b.minX);
+  const row2Boxes = figures
+    .filter(b => {
+      const cy = (b.minY + b.maxY) * 0.5;
+      return cy >= h * 0.34 && cy < h * 0.67;
+    })
+    .sort((a, b) => a.minX - b.minX);
+  const row3Boxes = figures
+    .filter(b => (b.minY + b.maxY) * 0.5 >= h * 0.67)
+    .sort((a, b) => a.minX - b.minX);
+
+  const walkFrames = row1Boxes.map(cropBox);
+  const shootFrames = row2Boxes.map(cropBox);
+  const deadFrames = row3Boxes.map(cropBox);
+
+  if (walkFrames.length === 0) return null;
+
+  return {
+    walk: walkFrames,
+    shoot: [
+      shootFrames[0] || walkFrames[0],
+      shootFrames[1] || shootFrames[0] || walkFrames[0],
+      shootFrames[2] || shootFrames[1] || walkFrames[0]
+    ],
+    dead: [
+      deadFrames[0] || walkFrames[0],
+      deadFrames[1] || deadFrames[0] || walkFrames[0],
+      deadFrames[2] || deadFrames[1] || deadFrames[0] || walkFrames[0]
+    ]
+  };
+}
+
+function getDartmanSlices003() {
+  const entry = STAGE003_DARTMAN_SPRITE;
+  if (!entry || entry.failed) return null;
+  if (entry.slices) return entry.slices;
+
+  if (!entry.img) {
+    const img = new Image();
+    img.onerror = () => {
+      entry.failed = true;
+      img._loadFailed = true;
+    };
+    img.src = entry.src;
+    entry.img = trackStage003Image(img);
+  }
+
+  if (entry.img.complete && entry.img.naturalWidth > 0) {
+    try {
+      entry.slices = sliceDartmanSheet003(entry.img);
+    } catch (_) {
+      entry.failed = true;
+      entry.img._loadFailed = true;
+    }
+  }
+  return entry.slices;
+}
+
+getDartmanSlices003();
+
+function drawDartmanEnemy003(e) {
+  applyStage003EnemyHpBoost(e);
+  const slices = getDartmanSlices003();
+  const now = typeof game !== "undefined" ? game.elapsedTime : performance.now() * 0.001;
+  const isDead = !e.alive || e.hp <= 0 || e.state === "DEAD";
+
+  // 3-frame death sequence over 1.25 seconds (stagger -> falling -> collapsed on floor), then vanish
+  let deadStage = 0;
+  let deadAlpha = 1.0;
+  if (isDead) {
+    if (!Number.isFinite(e._deathStartTime003)) {
+      e._deathStartTime003 = now;
+    }
+    const deadElapsed = Math.max(0, now - e._deathStartTime003);
+    if (deadElapsed >= 1.25) {
+      e.deadTimer = 0;
+      return true;
+    }
+    e.deadTimer = Math.max(e.deadTimer || 0, 1.25 - deadElapsed);
+    if (deadElapsed < 0.22) deadStage = 0;
+    else if (deadElapsed < 0.44) deadStage = 1;
+    else deadStage = 2;
+
+    if (deadElapsed > 0.98) {
+      deadAlpha = Math.max(0, (1.25 - deadElapsed) / 0.27);
+    }
+  }
+
+  const facing = e.facing === -1 ? -1 : 1;
+  const st = e.state || "PATROL";
+
+  // Determine shooting phase from state or shoot/attack timers:
+  // 0 = unholster blowgun, 1 = aim blowgun, 2 = blow poison dart with green mist
+  let shootPhase = null;
+  if (!isDead) {
+    if (st === "DART_DRAW" || st === "DRAW") {
+      shootPhase = 0;
+    } else if (st === "DART_AIM" || st === "AIM" || st === "WINDUP" || st === "CHARGE") {
+      shootPhase = 1;
+    } else if (st === "DART_FIRE" || st === "FIRE" || st === "SHOOT" || st === "ATTACK") {
+      if (!Number.isFinite(e._shootStartTime003)) e._shootStartTime003 = now;
+      const tShoot = now - e._shootStartTime003;
+      if (tShoot < 0.16) shootPhase = 0;
+      else if (tShoot < 0.46) shootPhase = 1;
+      else shootPhase = 2;
+    } else if ((e.shootTimer || 0) > 0 || (e.attackTimer || 0) > 0) {
+      if (!Number.isFinite(e._shootStartTime003)) e._shootStartTime003 = now;
+      const tShoot = now - e._shootStartTime003;
+      if (tShoot < 0.16) shootPhase = 0;
+      else if (tShoot < 0.46) shootPhase = 1;
+      else shootPhase = 2;
+    } else {
+      e._shootStartTime003 = NaN;
+    }
+  }
+
+  // Advance 4-frame walking cycle continuously while walking/patrolling
+  const prevX = Number.isFinite(e._lastX003) ? e._lastX003 : e.x;
+  const dx = Math.abs(e.x - prevX);
+  e._lastX003 = e.x;
+
+  const isMoving = !isDead && shootPhase === null && (
+    dx > 0.05 ||
+    Math.abs(e.vx || 0) > 1 ||
+    st === "PATROL" ||
+    st === "CHASE" ||
+    st === "WALK"
+  );
+
+  if (!Number.isFinite(e._walkClock003)) {
+    e._walkClock003 = 0;
+  }
+  const dtFrame = Number.isFinite(e._lastRenderTime003)
+    ? Math.max(0, Math.min(0.1, now - e._lastRenderTime003))
+    : 0.016;
+  e._lastRenderTime003 = now;
+
+  if (isMoving) {
+    e._walkClock003 += dtFrame * 8.5 + dx * 0.16;
+  }
+
+  let frame = null;
+  let targetH = 58;
+  if (slices) {
+    if (isDead) {
+      frame = slices.dead[deadStage];
+      targetH = deadStage === 0 ? 56 : (deadStage === 1 ? 43 : 27);
+    } else if (shootPhase !== null) {
+      frame = slices.shoot[shootPhase];
+      targetH = 57;
+    } else if (isMoving) {
+      const walkIdx = Math.floor(e._walkClock003) % slices.walk.length;
+      frame = slices.walk[walkIdx];
+      targetH = 58;
+    } else {
+      frame = slices.walk[0];
+      targetH = 58;
+    }
+  }
+
+  ctx.save();
+  if (isDead) {
+    ctx.globalAlpha = deadAlpha;
+  }
+
+  const centerX = e.x + e.w * 0.5;
+  const floorY = e.y + e.h;
+
+  ctx.translate(centerX, floorY);
+  if (facing === -1) ctx.scale(-1, 1);
+
+  if (frame) {
+    const drawnW = Math.round(targetH * (frame.width / Math.max(1, frame.height)));
+    const anchorRatio = Number.isFinite(frame._bodyAnchorX) ? frame._bodyAnchorX : 0.5;
+    const drawX = Math.round(-drawnW * anchorRatio);
+    const drawY = -targetH + 1;
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(frame, drawX, drawY, drawnW, targetH);
+
+    if (!isDead && e.hurtTimer > 0 && typeof drawRedFlashSprite === "function") {
+      drawRedFlashSprite(frame, drawX, drawY, drawnW, targetH, 0.72);
+    }
+    ctx.imageSmoothingEnabled = true;
+
+    // Subtle green venom glint at the blowgun muzzle during aim & fire (Row 2 Frames 2 & 3)
+    if (!isDead && (shootPhase === 1 || shootPhase === 2)) {
+      const muzzleX = drawX + drawnW - (shootPhase === 2 ? 9 : 2);
+      const muzzleY = drawY + Math.round(targetH * 0.24);
+      const pulse = 0.75 + 0.25 * Math.sin(now * 28);
+      const r = shootPhase === 2 ? 10 : 6;
+      const aura = ctx.createRadialGradient(muzzleX, muzzleY, 1, muzzleX, muzzleY, r);
+      aura.addColorStop(0.0, `rgba(134, 239, 172, ${0.85 * pulse})`);
+      aura.addColorStop(0.55, `rgba(34, 197, 94, ${0.42 * pulse})`);
+      aura.addColorStop(1.0, "rgba(22, 163, 74, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(muzzleX, muzzleY, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    ctx.fillStyle = isDead ? "#57534e" : (e.hurtTimer > 0 ? "#ef4444" : "#a88b6c");
+    ctx.fillRect(-14, -52, 28, 52);
+    ctx.fillStyle = "#1c1917";
+    ctx.fillRect(-12, -48, 24, 5);
+  }
+  ctx.restore();
+
+  if (!isDead && (e.hp < e.maxHp || e.state !== "PATROL")) {
+    const barW = 48;
+    const barX = Math.round(e.x + (e.w - barW) * 0.5);
+    const barY = Math.round(e.y - 12);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+    ctx.fillRect(barX, barY, barW, 4);
+    ctx.fillStyle = (e.stunTimer || 0) > 0
+      ? "#fde047"
+      : (shootPhase !== null ? "#4ade80" : "#f59e0b");
+    ctx.fillRect(barX, barY, barW * Math.max(0, e.hp / Math.max(1, e.maxHp)), 4);
+  }
+
+  if (!isDead && (e.stunTimer || 0) > 0 && typeof drawEnemyStunStars === "function") {
+    drawEnemyStunStars(e);
+  }
+
+  e._drawnTime003 = now;
+  return true;
+}
+
+// ============================================================================
+// BOOK 003 POISON DART PROJECTILE RENDERER (Stages/003/dart.png + Green Trail)
+// ============================================================================
+function drawPoisonDartProjectile003(proj) {
+  if (!proj) return false;
+  const kind = proj.kind || proj.type || "";
+  if (kind && kind !== "dart" && kind !== "poison_dart" && proj.owner !== "dartman") {
+    return false;
+  }
+
+  const now = typeof game !== "undefined" ? game.elapsedTime : performance.now() * 0.001;
+  const dartSprite = getCleanDartSprite003();
+  const cx = proj.x + (proj.w || 18) * 0.5;
+  const cy = proj.y + (proj.h || 6) * 0.5;
+  const vx = Number.isFinite(proj.vx) ? proj.vx : (proj.facing === -1 ? -320 : 320);
+  const vy = Number.isFinite(proj.vy) ? proj.vy : 0;
+  const angle = Math.atan2(vy, vx);
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+
+  // Faint green poison wake behind the dart
+  const trailGrad = ctx.createLinearGradient(-26, 0, 8, 0);
+  trailGrad.addColorStop(0.0, "rgba(34, 197, 94, 0)");
+  trailGrad.addColorStop(0.65, "rgba(74, 222, 128, 0.34)");
+  trailGrad.addColorStop(1.0, "rgba(187, 247, 208, 0.72)");
+  ctx.fillStyle = trailGrad;
+  ctx.beginPath();
+  ctx.moveTo(-26, -3.5);
+  ctx.lineTo(8, -1.2);
+  ctx.lineTo(8, 1.2);
+  ctx.lineTo(-26, 3.5);
+  ctx.closePath();
+  ctx.fill();
+
+  if (dartSprite) {
+    // dart.png has feather fletching on the left and dark-green dart tip on the right
+    const drawW = 24;
+    const drawH = Math.max(7, Math.round(drawW * (dartSprite.height / Math.max(1, dartSprite.width))));
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(dartSprite, Math.round(-drawW * 0.5), Math.round(-drawH * 0.5), drawW, drawH);
+    ctx.imageSmoothingEnabled = true;
+  } else {
+    // Crisp procedural fallback matching dart.png (dark shaft + green poison fletching + venom tip)
+    ctx.fillStyle = "#14532d";
+    ctx.fillRect(-10, -1, 18, 2);
+    ctx.fillStyle = "#4ade80";
+    ctx.beginPath();
+    ctx.moveTo(-11, -3);
+    ctx.lineTo(-4, -1);
+    ctx.lineTo(-4, 1);
+    ctx.lineTo(-11, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#bbf7d0";
+    ctx.beginPath();
+    ctx.moveTo(8, -2);
+    ctx.lineTo(13, 0);
+    ctx.lineTo(8, 2);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Glowing green tip pulse
+  const pulse = 0.7 + 0.3 * Math.sin(now * 32);
+  const tipGlow = ctx.createRadialGradient(10, 0, 0.5, 10, 0, 6);
+  tipGlow.addColorStop(0.0, `rgba(187, 247, 208, ${0.9 * pulse})`);
+  tipGlow.addColorStop(1.0, "rgba(34, 197, 94, 0)");
+  ctx.fillStyle = tipGlow;
+  ctx.beginPath();
+  ctx.arc(10, 0, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+  proj._drawnTime003 = now;
   return true;
 }
 
@@ -1044,7 +1731,7 @@ function drawWoodenBridgeShelf003(s) {
 }
 
 // ============================================================================
-// BOOK 003 READINESS CHECK (Backgrounds, Coins JPEG, Bridge, Snake, Scorpion JPG)
+// BOOK 003 READINESS CHECK (Backgrounds, Coins, Bridge, Snake, Scorpion, Dartman)
 // ============================================================================
 function areStage003AssetsReady(scr) {
   const bgKey = scr?.bgTemplate || "bg001";
@@ -1063,7 +1750,10 @@ function areStage003AssetsReady(scr) {
   const scorpSlices = getScorpionSlices003();
   const scorpOk = Boolean(scorpSlices) || STAGE003_SCORPION_SPRITE.failed;
 
-  return bgOk && coinsOk && pathOk && snakeOk && scorpOk;
+  const dartmanSlices = getDartmanSlices003();
+  const dartmanOk = Boolean(dartmanSlices) || STAGE003_DARTMAN_SPRITE.failed;
+
+  return bgOk && coinsOk && pathOk && snakeOk && scorpOk && dartmanOk;
 }
 
 if (typeof window !== "undefined" && window.StageLoadGate) {
@@ -1181,7 +1871,18 @@ const stage003Renderer = {
     if (e.kind === "scorpion") {
       return drawScorpionEnemy003(e);
     }
+    if (e.kind === "dartman") {
+      return drawDartmanEnemy003(e);
+    }
     return false;
+  },
+
+  drawProjectile(proj) {
+    return drawPoisonDartProjectile003(proj);
+  },
+
+  drawEnemyProjectile(proj) {
+    return drawPoisonDartProjectile003(proj);
   },
 
   drawBack(scr) {
@@ -1311,13 +2012,27 @@ const stage003Renderer = {
   },
 
   drawFront(scr) {
-    // Render defeated scorpions using Column 3 for 1.0 second, then vanish
     const now = typeof game !== "undefined" ? game.elapsedTime : performance.now() * 0.001;
+
+    // Render defeated scorpions & dartmen during their post-death frames before vanishing
     for (const e of (scr?.enemies || [])) {
-      if (e && e.kind === "scorpion" && (!e.alive || e.hp <= 0 || e.state === "DEAD")) {
-        if (Math.abs(now - (e._drawnTime003 || -999)) > 0.005) {
-          drawScorpionEnemy003(e);
-        }
+      if (!e || (e.alive && e.hp > 0 && e.state !== "DEAD")) continue;
+      if (Math.abs(now - (e._drawnTime003 || -999)) <= 0.005) continue;
+      if (e.kind === "scorpion") {
+        drawScorpionEnemy003(e);
+      } else if (e.kind === "dartman") {
+        drawDartmanEnemy003(e);
+      }
+    }
+
+    // Render any active poison darts if not already drawn by the main projectile pass
+    const projLists = [scr?.enemyProjectiles, scr?.projectiles, scr?.darts];
+    for (const list of projLists) {
+      if (!Array.isArray(list)) continue;
+      for (const proj of list) {
+        if (!proj || proj.dead || proj.alive === false) continue;
+        if (Math.abs(now - (proj._drawnTime003 || -999)) <= 0.005) continue;
+        drawPoisonDartProjectile003(proj);
       }
     }
 
