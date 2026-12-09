@@ -1,4 +1,4 @@
-// Stages/003/procgen003.js // Updated: 2026-12-08 (Start Room Alien-Only + Armored Scorpion & Narrow-Edge Snakes)
+// Stages/003/procgen003.js // Updated: 2026-12-09 (Start Room Alien-Only + Snakes, Scorpions & Blowgun Dartmen)
 "use strict";
 
 // ============================================================================
@@ -28,6 +28,7 @@ const BOOK003_CFG = {
   chickenEveryNFloors: 10,
   maxSnakesPerFloor: 2,
   maxScorpionsPerFloor: 2,
+  maxDartmenPerFloor: 2,
 
   // Fixed Treasure Vault
   vaultSeed: 33333,
@@ -49,10 +50,10 @@ function randInt003(rng, min, max) {
 }
 
 /**
- * Returns all valid gap start X coordinates for `gapW` inside `[innerLeft, innerRight]`
- * so every drop from `upperGaps` lands onto an exposed solid wooden bridge section
- * beneath it (with at least `catchMargin` px of solid overhang on each side) and no
- * tiny (< 52px) orphan slivers remain against the shaft walls.
+- Returns all valid gap start X coordinates for `gapW` inside `[innerLeft, innerRight]`
+- so every drop from `upperGaps` lands onto an exposed solid wooden bridge section
+- beneath it (with at least `catchMargin` px of solid overhang on each side) and no
+- tiny (< 52px) orphan slivers remain against the shaft walls.
  */
 function findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, catchMargin) {
   const protectedZones = [];
@@ -103,8 +104,8 @@ function findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, 
 }
 
 /**
- * Verifies via top-down BFS that every solid platform segment across all tiers
- * (`0 .. dropCount`) is accessible from `spawn`.
+- Verifies via top-down BFS that every solid platform segment across all tiers
+- (`0 .. dropCount`) is accessible from `spawn`.
  */
 function verifyMazeReachability003(tiers, spawnX) {
   if (!Array.isArray(tiers) || tiers.length === 0) return false;
@@ -179,8 +180,8 @@ function verifyMazeReachability003(tiers, spawnX) {
 }
 
 /**
- * Carves 1 or 2 drop gaps out of a horizontal shelf `[innerLeft, innerRight]` while
- * guaranteeing that every resulting segment is accessible from the tier above.
+- Carves 1 or 2 drop gaps out of a horizontal shelf `[innerLeft, innerRight]` while
+- guaranteeing that every resulting segment is accessible from the tier above.
  */
 function carveShelfSegments003(rng, tierIdx, shelfY, headroom, upperGaps, isStartRoom, forceSimpleWallDrop = false) {
   const innerLeft = BOOK003_CFG.wallW;
@@ -469,6 +470,7 @@ function buildSandMaze003(rng, opts = {}) {
         solids,
         oneWay: [],
         ladders: [],
+        darts: [],
         tiers,
         canyonProps: [],
         spawn: spawnPos,
@@ -487,7 +489,7 @@ function buildSandMaze003(rng, opts = {}) {
 }
 
 // ============================================================================
-// PASS 2: PICKUPS, NARROW-PLATFORM SNAKES & OPEN-PLATFORM SCORPIONS
+// PASS 2: PICKUPS, NARROW-PLATFORM SNAKES, OPEN-PLATFORM SCORPIONS & DARTMEN
 // ============================================================================
 function getWalkableShelfSpots003(scr, halfItemW = 18) {
   const innerLeft = BOOK003_CFG.wallW;
@@ -512,8 +514,8 @@ function getWalkableShelfSpots003(scr, halfItemW = 18) {
 }
 
 /**
- * Spawns banded snakes ONLY at the far edge of narrow platforms (`isNarrow`)
- * that have another platform directly overhead acting as a ceiling.
+- Spawns banded snakes ONLY at the far edge of narrow platforms (`isNarrow`)
+- that have another platform directly overhead acting as a ceiling.
  */
 function spawnSnakesOnNarrowEdges003(scr, rng) {
   const snakeW = 76;
@@ -632,8 +634,8 @@ function spawnSnakesOnNarrowEdges003(scr, rng) {
 }
 
 /**
- * Spawns armored scorpions (reduced 20% in size -> 56x38, higher HP -> 52) on
- * open-headroom platforms so the player has room to jump or bait their poison tail strike.
+- Spawns armored scorpions (reduced 20% in size -> 56x38, higher HP -> 52) on
+- open-headroom platforms so the player has room to jump or bait their poison tail strike.
  */
 function spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex = 0) {
   const scorpW = 56; // 20% smaller than standard ~70px width
@@ -734,9 +736,112 @@ function spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex = 0) {
   }
 }
 
+/**
+- Spawns Blowgun Dartmen (34x56, 38 HP) on open-headroom platforms that do not
+- already hold a snake or scorpion, aiming across the platform toward the drop-in point.
+ */
+function spawnDartmenOnPlatforms003(scr, rng, stageIndex = 0) {
+  const dartW = 34;
+  const dartH = 56;
+  const innerLeft = BOOK003_CFG.wallW;
+  const exitCx = scr.exit ? scr.exit.x + scr.exit.w * 0.5 : -999;
+  const candidateSites = [];
+
+  for (let t = 1; t < (scr.tiers || []).length; t++) {
+    const tier = scr.tiers[t];
+    if (!tier || tier.isNarrow) continue;
+
+    const aboveTier = scr.tiers[t - 1];
+    const upperGaps = aboveTier ? (aboveTier.gaps || []) : [];
+
+    for (const seg of (tier.segments || [])) {
+      if (seg.w < 175) continue;
+
+      // Avoid sharing a platform segment with an existing snake or scorpion
+      const hasOtherEnemy = (scr.enemies || []).some(
+        en => en.tier === tier.tier && en.x >= seg.x && en.x <= seg.x + seg.w
+      );
+      if (hasOtherEnemy) continue;
+
+      const minX = Math.round(seg.x + 14);
+      const maxX = Math.round(seg.x + seg.w - dartW - 14);
+      if (maxX <= minX + 28) continue;
+
+      const segMid = seg.x + seg.w * 0.5;
+      let dropX = segMid;
+      for (const g of upperGaps) {
+        const overlap = Math.min(g.x + g.w, seg.x + seg.w) - Math.max(g.x, seg.x);
+        if (overlap > 20) {
+          dropX = g.x + g.w * 0.5;
+          break;
+        }
+      }
+
+      // Position Dartman on the opposite side of the drop-in point with clear line of sight
+      let spawnX = dropX <= segMid
+        ? Math.min(maxX, Math.round(seg.x + seg.w * 0.78 - dartW * 0.5))
+        : Math.max(minX, Math.round(seg.x + seg.w * 0.22 - dartW * 0.5));
+
+      if (tier.tier === BOOK003_CFG.dropCount && Math.abs((spawnX + dartW * 0.5) - exitCx) < 105) {
+        spawnX = exitCx > segMid ? minX : maxX;
+      }
+      if (tier.tier === 0 && spawnX < innerLeft + 180) continue;
+
+      candidateSites.push({
+        x: spawnX,
+        y: tier.y - dartH,
+        w: dartW,
+        h: dartH,
+        facing: dropX <= spawnX ? -1 : 1,
+        tier: tier.tier,
+        patrolMinX: seg.x + 8,
+        patrolMaxX: seg.x + seg.w - dartW - 8
+      });
+    }
+  }
+
+  for (let i = candidateSites.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [candidateSites[i], candidateSites[j]] = [candidateSites[j], candidateSites[i]];
+  }
+
+  const maxCount = stageIndex <= 1 ? 1 : BOOK003_CFG.maxDartmenPerFloor;
+  const chosen = candidateSites.slice(0, maxCount);
+
+  for (const site of chosen) {
+    scr.enemies.push({
+      kind: "dartman",
+      x: site.x,
+      y: site.y,
+      w: site.w,
+      h: site.h,
+      vx: 0,
+      vy: 0,
+      hp: 38,
+      maxHp: 38,
+      atk: 7,
+      contactDamage: 0,
+      scoreValue: 400,
+      facing: site.facing,
+      state: "PATROL",
+      stateTimer: 0,
+      animTimer: 0,
+      shootCooldown: 0.45,
+      hurtTimer: 0,
+      stunTimer: 0,
+      deadTimer: 0,
+      alive: true,
+      tier: site.tier,
+      patrolMinX: site.patrolMinX,
+      patrolMaxX: site.patrolMaxX
+    });
+  }
+}
+
 function populateLandscapePickups003(scr, rng, stageIndex = 0) {
   scr.pickups = [];
   scr.enemies = [];
+  scr.darts = [];
 
   const spots = getWalkableShelfSpots003(scr, 18);
   const pool = [...spots];
@@ -770,6 +875,7 @@ function populateLandscapePickups003(scr, rng, stageIndex = 0) {
   if (scr.roomType !== "START") {
     spawnSnakesOnNarrowEdges003(scr, rng);
     spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex);
+    spawnDartmenOnPlatforms003(scr, rng, stageIndex);
   }
 }
 
@@ -827,6 +933,7 @@ function generateBoss003(transitions = 10) {
   scr.roomType = "BOSS";
   scr.enemies = [];
   scr.pickups = [];
+  scr.darts = [];
   scr.exit.lockedUntilBossDead = false;
   return scr;
 }
@@ -838,6 +945,7 @@ function generateVault003() {
   scr.isFinal = true;
   scr.enemies = [];
   scr.pickups = [];
+  scr.darts = [];
   scr.exit.label = "VAULT";
 
   const spots = getWalkableShelfSpots003(scr, 25);
