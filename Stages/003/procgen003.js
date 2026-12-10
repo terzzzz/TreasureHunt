@@ -1,4 +1,4 @@
-// Stages/003/procgen003.js // Updated: 2026-12-09 (Start Room Alien-Only + Snakes, Scorpions & Blowgun Dartmen)
+// Stages/003/procgen003.js // Updated: 2026-12-10 (Book 3 Sand Worm Boss Lair + 70% Larger Boss)
 "use strict";
 
 // ============================================================================
@@ -49,12 +49,6 @@ function randInt003(rng, min, max) {
   return Math.floor(rng() * (max - min + 1)) + min;
 }
 
-/**
-- Returns all valid gap start X coordinates for `gapW` inside `[innerLeft, innerRight]`
-- so every drop from `upperGaps` lands onto an exposed solid wooden bridge section
-- beneath it (with at least `catchMargin` px of solid overhang on each side) and no
-- tiny (< 52px) orphan slivers remain against the shaft walls.
- */
 function findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, catchMargin) {
   const protectedZones = [];
 
@@ -103,10 +97,6 @@ function findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, 
   return candidates;
 }
 
-/**
-- Verifies via top-down BFS that every solid platform segment across all tiers
-- (`0 .. dropCount`) is accessible from `spawn`.
- */
 function verifyMazeReachability003(tiers, spawnX) {
   if (!Array.isArray(tiers) || tiers.length === 0) return false;
 
@@ -179,10 +169,6 @@ function verifyMazeReachability003(tiers, spawnX) {
   return true;
 }
 
-/**
-- Carves 1 or 2 drop gaps out of a horizontal shelf `[innerLeft, innerRight]` while
-- guaranteeing that every resulting segment is accessible from the tier above.
- */
 function carveShelfSegments003(rng, tierIdx, shelfY, headroom, upperGaps, isStartRoom, forceSimpleWallDrop = false) {
   const innerLeft = BOOK003_CFG.wallW;
   const innerRight = BOOK003_CFG.worldW - BOOK003_CFG.wallW;
@@ -471,6 +457,7 @@ function buildSandMaze003(rng, opts = {}) {
         oneWay: [],
         ladders: [],
         darts: [],
+        mucusBalls: [],
         tiers,
         canyonProps: [],
         spawn: spawnPos,
@@ -513,10 +500,6 @@ function getWalkableShelfSpots003(scr, halfItemW = 18) {
   return spots;
 }
 
-/**
-- Spawns banded snakes ONLY at the far edge of narrow platforms (`isNarrow`)
-- that have another platform directly overhead acting as a ceiling.
- */
 function spawnSnakesOnNarrowEdges003(scr, rng) {
   const snakeW = 76;
   const snakeH = 22;
@@ -633,13 +616,9 @@ function spawnSnakesOnNarrowEdges003(scr, rng) {
   }
 }
 
-/**
-- Spawns armored scorpions (reduced 20% in size -> 56x38, higher HP -> 52) on
-- open-headroom platforms so the player has room to jump or bait their poison tail strike.
- */
 function spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex = 0) {
-  const scorpW = 56; // 20% smaller than standard ~70px width
-  const scorpH = 38; // 20% smaller than standard ~48px height
+  const scorpW = 56;
+  const scorpH = 38;
   const innerLeft = BOOK003_CFG.wallW;
   const exitCx = scr.exit ? scr.exit.x + scr.exit.w * 0.5 : -999;
   const candidateSites = [];
@@ -654,7 +633,6 @@ function spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex = 0) {
     for (const seg of (tier.segments || [])) {
       if (seg.w < 190) continue;
 
-      // Avoid placing on a segment that already holds a snake
       const hasSnake = (scr.enemies || []).some(
         en => en.kind === "snake" && en.tier === tier.tier && en.x >= seg.x && en.x <= seg.x + seg.w
       );
@@ -664,7 +642,6 @@ function spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex = 0) {
       const maxX = Math.round(seg.x + seg.w - scorpW - 18);
       if (maxX <= minX + 36) continue;
 
-      // Prefer a patrol center offset from where the player drops down from above
       const segMid = seg.x + seg.w * 0.5;
       let dropX = segMid;
       for (const g of upperGaps) {
@@ -714,10 +691,10 @@ function spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex = 0) {
       h: site.h,
       vx: 0,
       vy: 0,
-      hp: 52,           // Armored carapace: nearly double the snake's 28 HP
+      hp: 52,
       maxHp: 52,
       atk: 12,
-      contactDamage: 0, // Active hitbox is the poison tail stinger thrust
+      contactDamage: 0,
       scoreValue: 500,
       facing: site.facing,
       state: "PATROL",
@@ -736,10 +713,6 @@ function spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex = 0) {
   }
 }
 
-/**
-- Spawns Blowgun Dartmen (34x56, 38 HP) on open-headroom platforms that do not
-- already hold a snake or scorpion, aiming across the platform toward the drop-in point.
- */
 function spawnDartmenOnPlatforms003(scr, rng, stageIndex = 0) {
   const dartW = 34;
   const dartH = 56;
@@ -757,7 +730,6 @@ function spawnDartmenOnPlatforms003(scr, rng, stageIndex = 0) {
     for (const seg of (tier.segments || [])) {
       if (seg.w < 175) continue;
 
-      // Avoid sharing a platform segment with an existing snake or scorpion
       const hasOtherEnemy = (scr.enemies || []).some(
         en => en.tier === tier.tier && en.x >= seg.x && en.x <= seg.x + seg.w
       );
@@ -777,7 +749,6 @@ function spawnDartmenOnPlatforms003(scr, rng, stageIndex = 0) {
         }
       }
 
-      // Position Dartman on the opposite side of the drop-in point with clear line of sight
       let spawnX = dropX <= segMid
         ? Math.min(maxX, Math.round(seg.x + seg.w * 0.78 - dartW * 0.5))
         : Math.max(minX, Math.round(seg.x + seg.w * 0.22 - dartW * 0.5));
@@ -842,6 +813,7 @@ function populateLandscapePickups003(scr, rng, stageIndex = 0) {
   scr.pickups = [];
   scr.enemies = [];
   scr.darts = [];
+  scr.mucusBalls = [];
 
   const spots = getWalkableShelfSpots003(scr, 18);
   const pool = [...spots];
@@ -928,13 +900,90 @@ function generateFloor003(runSeed, stageIndex = 1) {
 }
 
 function generateBoss003(transitions = 10) {
-  const rng = createRng003(30303 + (transitions || 10));
-  const scr = buildSandMaze003(rng, { isStartRoom: false });
-  scr.roomType = "BOSS";
-  scr.enemies = [];
-  scr.pickups = [];
-  scr.darts = [];
-  scr.exit.lockedUntilBossDead = false;
+  const W = BOOK003_CFG.worldW;
+  const H = 720; // Open subterranean Sand Worm Boss Lair (headroom for 70%-larger boss + dodging ledges)
+  const innerLeft = BOOK003_CFG.wallW;
+  const innerRight = W - BOOK003_CFG.wallW;
+  const bottomFloorY = H - BOOK003_CFG.floorH;
+  const diffMult = (typeof setup !== "undefined" && setup.difficulty === "ULTIMATE")
+    ? 1.45
+    : ((typeof setup !== "undefined" && setup.difficulty === "HARD") ? 1.2 : 1.0);
+
+  // 70% larger Sand Worm Boss (base ~128x62 -> 216x104 hitbox, 248x116 rendered sprite)
+  const bossW = 216;
+  const bossH = 104;
+  const bossHp = Math.round(1600 * diffMult);
+
+  const solids = [
+    { x: 0, y: 0, w: W, h: BOOK003_CFG.ceilingH, isBoundary: true },
+    { x: 0, y: 0, w: BOOK003_CFG.wallW, h: H, isBoundary: true },
+    { x: innerRight, y: 0, w: BOOK003_CFG.wallW, h: H, isBoundary: true },
+    { x: 0, y: bottomFloorY, w: W, h: BOOK003_CFG.floorH, isBottomFloor: true },
+    // Elevated side ledges for dodging low mucus volleys
+    { x: innerLeft, y: bottomFloorY - 148, w: 148, h: BOOK003_CFG.shelfH, isNarrow: false },
+    { x: innerRight - 148, y: bottomFloorY - 148, w: 148, h: BOOK003_CFG.shelfH, isNarrow: false }
+  ];
+
+  const scr = {
+    id: `boss_003_${transitions || 10}`,
+    stageId: BOOK003_CFG.stageId,
+    roomType: "BOSS",
+    bgTemplate: "bg004",
+    worldW: W,
+    worldH: H,
+    solids,
+    oneWay: [],
+    ladders: [],
+    darts: [],
+    mucusBalls: [],
+    pickups: [],
+    canyonProps: [
+      { kind: "stone_pillar", x: innerLeft + 74, y: bottomFloorY, maxH: 148 },
+      { kind: "stone_pillar", x: innerRight - 74, y: bottomFloorY, maxH: 148 }
+    ],
+    spawn: { x: innerLeft + 34, y: bottomFloorY - 54 },
+    exit: {
+      x: innerRight - 52,
+      y: bottomFloorY - 64,
+      w: 44,
+      h: 64,
+      dir: "right",
+      side: "right",
+      lockedUntilBossDead: true
+    },
+    enemies: [
+      {
+        kind: "sandworm",
+        isBoss: true,
+        name: "SAND WORM 沙蟲巨獸",
+        x: innerRight - bossW - 26,
+        y: bottomFloorY - bossH,
+        w: bossW,
+        h: bossH,
+        vx: 0,
+        vy: 0,
+        hp: bossHp,
+        maxHp: bossHp,
+        atk: 24,
+        contactDamage: 18,
+        scoreValue: 5000,
+        facing: -1,
+        state: "WALK",
+        stateTimer: 0,
+        animTimer: 0,
+        shootCooldown: 1.5,
+        shootTimer: 0,
+        hurtTimer: 0,
+        stunTimer: 0,
+        deathTimer: 0,
+        alive: true,
+        floorY: bottomFloorY,
+        patrolMinX: innerLeft + 14,
+        patrolMaxX: innerRight - bossW - 14
+      }
+    ]
+  };
+
   return scr;
 }
 
@@ -946,6 +995,7 @@ function generateVault003() {
   scr.enemies = [];
   scr.pickups = [];
   scr.darts = [];
+  scr.mucusBalls = [];
   scr.exit.label = "VAULT";
 
   const spots = getWalkableShelfSpots003(scr, 25);
