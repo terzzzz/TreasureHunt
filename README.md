@@ -9,15 +9,16 @@ Playable in browser on **itch.io** and **PLiCY** across desktop and mobile devic
 ## Core Gameplay & Infinite Progression
 
 1. **Choose an Exercise Book (`BOOK_SELECT`):** Slide through the Exercise Book carousel (`◀` / `▶`) to pick a self-contained ruleset—each book is an independent endless expedition rather than a linear stage sequence:
-   - **Book 01 — Ink Ruins (`第一冊：墨跡遺跡`):** Classic dark-dungeon ruins layered over ruled notebook spreads, featuring flat stone tiers, red drop-through hatches, and climbable ladders.
-   - **Book 02 — Snow Peak (`第二冊：雪山攀登`):** High-altitude alpine slopes featuring angled terrain, low-friction slippery snow, bottomless chasms, and book-exclusive monsters.
+  - **Book 01 — Ink Ruins (`第一冊：墨跡遺跡`):** Classic dark-dungeon ruins layered over ruled notebook spreads, featuring flat stone tiers, red drop-through hatches, and climbable ladders.
+  - **Book 02 — Snow Peak (`第二冊：雪山攀登`):** High-altitude alpine slopes featuring angled terrain, low-friction slippery snow, bottomless chasms, and book-exclusive monsters.
+  - **Book 03 — Sand Crypt (`第三冊：黃沙地穴`):** Arid subterranean caverns with desert terrain, tight overhead tunnels, dropping/crumbling platforms, and hazard enemies that inflict **Poison (`PSN`)** and **Mucus Slow (`SLW`)**.
 2. **Choose Difficulty & Hunter Traits:** Select **Normal (1 trait)**, **Hard (3 traits)**, or **Ultimate (5 traits)** to forge your hunter's identity, mobility profile, and sensory constraints. Open the built-in trilingual guide anytime on the selection screen via **`[?]`**.
 3. **Entry Chamber, 100s Timer & Endless Procedural Floors:** Every run generates a fresh `runSeed`. After clearing the starting **Entry (`ENTRY` / `RM:0`)** chamber—where defeating the **Hat Alien (頂帽外星人)** unlocks the **Super Cannon Hat**—each exit advances the floor counter (`FLOOR 01` / `RM:1`, `RM:2`, ...) and builds a multi-tier procedural room. Standard floors enforce a **100-second countdown (`TIME 時限`)**—if the clock hits `0.0s`, the run ends (`TIME'S UP!`).
 4. **+2% Compound Monster Attack:** With every room transition $n$, all enemies gain **+2% compound attack damage** ($\text{Base ATK} \times 1.02^n$), alongside scaling HP and movement speed.
 5. **The Floor 10 Choice (Boss vs. Endless):**
-   - Once you reach **10 transitions (`RM:10`)**, the **`[B] FACE BOSS`** button unlocks in the HUD.
-   - **Challenge the Boss:** Toggle `[B]` ON before taking the next exit to enter the **Boss Chamber** (timer disabled). Defeating the Book's Boss unlocks the exit to the **Treasure Vault**, where collecting the chests and reaching `FINISH` completes the run with a **CONGRATZ!** victory screen, difficulty clear bonus, and **Global Scoreboard** submission.
-   - **Keep Pushing:** Leave `[B]` OFF to keep descending indefinitely for a higher leaderboard score—until the compound attack multiplier turns every enemy hit into a one-hit KO.
+  - Once you reach **10 transitions (`RM:10`)**, the **`[B] FACE BOSS`** / **`BOSS DOOR [B]`** button unlocks in the HUD.
+  - **Challenge the Boss:** Toggle `[B]` ON before taking the next exit to enter the **Boss Chamber** (timer disabled). Defeating the Book's Boss unlocks the exit to the **Treasure Vault**, where collecting the chests and reaching `FINISH` completes the run with a **CONGRATZ!** / **STAGE CLEAR!** victory screen, difficulty clear bonus, and **Global Scoreboard** submission.
+  - **Keep Pushing:** Leave `[B]` OFF to keep descending indefinitely for a higher leaderboard score—until the compound attack multiplier turns every enemy hit into a one-hit KO.
 
 ---
 
@@ -36,6 +37,7 @@ Playable in browser on **itch.io** and **PLiCY** across desktop and mobile devic
 | **`Right Click`** | Throw Heavy Bone (deals `15%` of target's current HP in a high arc) |
 | **`F`** | Fire Super Cannon Ball (`2` rounds per room, `200` AoE splash damage) |
 | **`B`** | Arm / Disarm Boss Chamber for the next exit (requires `RM >= 10`) |
+| **`L`** | Open Global Scoreboard (`RANKING [L]`) on Book/Hunter Select or run end screens |
 | **`?` / `F1` / `T`** | Open / Close Trilingual **How to Play** Guide (on Hunter Select) |
 | **`M`** | Mute / Unmute Chiptune BGM & SFX |
 | **`Enter`** | Confirm Book / Start Run |
@@ -44,19 +46,19 @@ Playable in browser on **itch.io** and **PLiCY** across desktop and mobile devic
 
 ### Mobile / Touch (Landscape & Portrait Supported)
 
-- **Responsive Camera & HUD:** Play in full-spread **Landscape** or zoomed-in **Portrait** mode, where a dynamic follow-camera tracks your hunter horizontally, displays off-screen red threat indicators for nearby foes, and compacts the top bar into a 2-row HUD.
+- **Responsive Camera & HUD:** Play in full-spread **Landscape** or zoomed-in **Portrait** mode, where a dynamic follow-camera tracks your hunter horizontally, displays off-screen red threat indicators for nearby foes, and compacts the top bar into a 2-row HUD with a bottom notebook-ruled control deck in Portrait mode.
 - **Left Thumb Virtual D-Pad (`◀` `▶` `▲` `▼`):** Move and climb ladders; slide your thumb smoothly between directions without lifting.
 - **Right Thumb Action Buttons:**
   - **`GUN`:** Tap to auto-aim at the nearest enemy in range and fire; drag like a twin-stick to aim manually.
   - **`JUMP` / `BONE` / `HAT`:** Dedicated buttons for jumping, throwing bones, and firing cannon balls.
 - **Direct Screen Touch:** Touching and dragging anywhere on the playfield aims and fires directly at your fingertip.
-- **Tap HUD:** Tap Exercise Book covers, `[B] FACE BOSS`, `[ESC]`, `[M]`, or end-screen buttons directly.
+- **Tap HUD:** Tap Exercise Book covers, `RANKING [L]`, `[B] FACE BOSS` / `BOSS DOOR [B]`, `[ESC]`, `[M]`, or end-screen buttons directly.
 
 ---
 
-## Arsenal & Pickups
+## Arsenal, Pickups & Status Effects
 
-| Item / Weapon | Stats & Effect |
+| Item / Status | Stats & Effect |
 | :--- | :--- |
 | **5-Burst Machine Gun** | Unlimited reserve ammo (`GUN:5/5`). Fires a rapid 5-shot burst followed by an automatic reload (`GUN:RLD`). Bullets fly flat up to effective range before dropping with gravity. |
 | **Throwing Bone (`BN`)** | Lobbed in a high arc to deal **`15%` of an enemy's current HP**—ideal for hitting enemies across elevation gaps, slopes, or chunking high-HP giants and bosses. |
@@ -64,6 +66,8 @@ Playable in browser on **itch.io** and **PLiCY** across desktop and mobile devic
 | **Roast Chicken** | Restores **`+50 HP`**, grants **`+2 Bones`**, clears **Asthma fatigue**, and awards bonus points. Spawns reliably on every 10th floor and in the Boss Chamber. |
 | **Stage Coins / Crown** | Book-themed gleaming coins (or fallback crown) scattered across platforms for bonus score (`+250` pts). |
 | **Treasure Chest** | Multi-variant chests found in the post-Boss **Treasure Vault** for massive bonus score. |
+| **Poison (`PSN`)** | Purple/magenta HUD HP tint and `PSN` status badge when poisoned by hazards/enemies; drains HP over time until cured or cleared. |
+| **Mucus Slow (`SLW`)** | Lime/olive `SLW` HUD timer badge showing remaining slow duration (`Xs`) while movement is slowed by mucus hazards. |
 
 ---
 
@@ -92,3 +96,4 @@ Playable in browser on **itch.io** and **PLiCY** across desktop and mobile devic
 - **30/11/26:** Began development of **Book 02 (Snow Peak)**; redefined "Stages" as modular **Exercise Books** (each representing a self-contained endless run rather than sequential stage progression) and built Book 02's alpine landscape.
 - **02/12/26:** Defined Book 02's custom background and monster roster, and refactored the codebase into per-book modular runtimes (`Stages/001/` and `Stages/002/`) to cleanly isolate each book's distinct rendering and physics rules.
 - **03/12/26:** Polished **Book 02 (v2)** for release with a deterministic script/asset bootloader, mobile/portrait viewport support, and trilingual UI refinements.
+- **10/12/26:** Added **Book 03 (Sand Crypt / 黃沙地穴)** with modular runtime/enemy/physics/render files, auto-discovery and runtime sync for stage books, universal `[B]` Boss Door HUD support, `RANKING [L]` shortcut access, and `PSN` / `SLW` HUD status indicators.
