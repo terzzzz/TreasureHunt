@@ -1,4 +1,4 @@
-// Stages/003/runtime.js // Updated: 2026-12-10 (Unified Asset Slicers, Load Gate, Enemy Stat Boost & Book 003 Registration)
+// Stages/003/runtime.js // Updated: 2026-12-10 (Unified Asset Slicers, Load Gate, Enemy Stat Boost, onScreenLoad & Book 003 Registration)
 "use strict";
 
 const STAGE003_ENEMY_HP_MULT = 2.5;
@@ -490,7 +490,6 @@ const STAGE003_SLOTS = {
   sandworm: createLazySpriteSlot003([resolveStage003AssetUrl("sandworm.png"), resolveStage003AssetUrl("sandworm.jpeg"), resolveStage003AssetUrl("sandworm.jpg")], (img) => sliceThreeRowSheet003(img, { whiteThreshold: 232, minWFrac: 0.08, minHFrac: 0.07, anchorStartFrac: 0.50 }))
 };
 
-// Pre-warm all Book 003 images immediately
 for (const k of ["bg001", "bg002", "bg003", "bg004"]) getDirectStage003Bg(k);
 for (const slot of Object.values(STAGE003_SLOTS)) slot.get();
 
@@ -532,6 +531,13 @@ if (typeof window !== "undefined") {
 if (typeof globalThis !== "undefined" && globalThis.UBBookRuntimes && typeof globalThis.UBBookRuntimes.register === "function") {
   globalThis.UBBookRuntimes.register("003", {
     id: "003",
+    stageName: "IN THE SAND 黃沙地穴",
+    bgm: "music/music003.mp3",
+    onScreenLoad(scr) {
+      if (scr && (scr.roomType === "START" || (typeof game !== "undefined" && game.transitions === 0)) && Array.isArray(scr.enemies)) {
+        scr.enemies = scr.enemies.filter((e) => e && e.kind === "alien");
+      }
+    },
     generators: {
       generateStart: (...args) => generateStart003(...args),
       generateFloor: (...args) => generateFloor003(...args),
