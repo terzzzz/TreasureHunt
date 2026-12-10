@@ -864,28 +864,27 @@ function generateStart003(runSeed) {
   const topTier = scr.tiers && scr.tiers[0];
   const topSeg = (topTier && topTier.segments.find(s => s.w >= 240)) || topTier?.segments[0];
   if (topSeg) {
-    const alienX = Math.max(topSeg.x + 210, Math.min(topSeg.x + topSeg.w - 72, innerLeft + 330));
+    const alienW = 44;
+    const alienH = 76;
+    const alienX = Math.max(topSeg.x + 210, Math.min(topSeg.x + topSeg.w - alienW - 18, innerLeft + 330));
     scr.enemies.push({
       kind: "alien",
+      name: "頂帽大炮",
       x: Math.round(alienX),
-      y: topSeg.y - 54,
-      w: 36,
-      h: 54,
+      y: topSeg.y - alienH,
+      w: alienW,
+      h: alienH,
       vx: 0,
       vy: 0,
-      hp: 6,
-      maxHp: 6,
+      hp: 60,
+      maxHp: 60,
       facing: -1,
-      alive: true,
-      hurtTimer: 0,
-      stunTimer: 0,
-      shootTimer: 2.0,
+      hasFiredCannon: false,
       cannonWindingUp: false,
-      windupTimer: 0,
-      hasHat: true,
-      patrolMinX: topSeg.x + 12,
-      patrolMaxX: topSeg.x + topSeg.w - 48
+      cannonWindupTimer: 0,
+      alive: true
     });
+    scr._alienSpawned = true;
   }
 
   return scr;

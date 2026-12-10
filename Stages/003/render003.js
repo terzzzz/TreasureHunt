@@ -569,48 +569,113 @@ function drawSandWormBoss003(e) {
   return true;
 }
 
+function drawStage003TreasurePickup(p, bob) {
+  const sprites = getAssets003()?.getTreasureSprites();
+  if (!sprites || !sprites.length) return false;
+
+  const variant = p.treasureVariant ?? 0;
+  const sprite = sprites[variant % sprites.length];
+  if (!sprite) return false;
+
+  const t = (typeof game !== "undefined" ? game.elapsedTime : 0) + p.x * 0.017;
+  const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
+  const aspect = sprite.width / Math.max(1, sprite.height);
+  const drawH = Math.max(p.h || 38, 42);
+  const drawW = Math.round(drawH * aspect);
+  const drawX = Math.round(p.x + ((p.w || 48) - drawW) * 0.5);
+  const drawY = Math.round(p.y + (p.h || 38) - drawH + bob * 0.4);
+  const cx = drawX + drawW * 0.5;
+  const cy = drawY + drawH * 0.5;
+
+  ctx.save();
+  const glowR = Math.max(drawW, drawH) * (0.72 + pulse * 0.14);
+  const aura = ctx.createRadialGradient(cx, cy, 3, cx, cy, glowR);
+  aura.addColorStop(0.0, `rgba(250, 204, 21, ${0.40 + pulse * 0.22})`);
+  aura.addColorStop(0.6, `rgba(245, 158, 11, ${0.16 + pulse * 0.10})`);
+  aura.addColorStop(1.0, "rgba(217, 119, 6, 0)");
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(sprite, drawX, drawY, drawW, drawH);
+  ctx.restore();
+  return true;
+}
+
 function drawWormMucusBall003(b, now) {
   if (!b) return;
   const cx = b.x + (b.w || 32) * 0.5;
   const cy = b.y + (b.h || 32) * 0.5;
   const r = (b.w || 32) * 0.5;
+  const frames = getAssets003()?.getMucusBallFrames();
 
   ctx.save();
   if (b.state === "PUDDLE") {
     const alpha = Math.max(0, Math.min(1, (b.puddleTimer || 0) / 0.30));
-    const puddleRx = (b.w || 32) * 0.72 + 5;
     ctx.globalAlpha = alpha;
-    ctx.translate(cx, b.y + (b.h || 32) - 2);
-    ctx.fillStyle = "#22c55e";
-    ctx.beginPath();
-    ctx.ellipse(0, 0, puddleRx, 5.5, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const puddleFrame = frames && frames[3];
+    if (puddleFrame) {
+      const pw = Math.round((b.w || 32) * 1.65);
+      const ph = Math.max(12, Math.round(pw * (puddleFrame.height / Math.max(1, puddleFrame.width))));
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(puddleFrame, Math.round(cx - pw * 0.5), Math.round(b.y + (b.h || 32) - ph + 3), pw, ph);
+    } else {
+      const puddleRx = (b.w || 32) * 0.72 + 5;
+      ctx.translate(cx, b.y + (b.h || 32) - 2);
+      ctx.fillStyle = "#22c55e";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, puddleRx, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
     return;
   }
 
   if (b.state === "IMPACT_AIR" || b.state === "IMPACT_GROUND") {
     const progress = 1 - Math.max(0, Math.min(1, (b.impactTimer || 0) / 0.28));
-    ctx.translate(cx, b.state === "IMPACT_GROUND" ? (b.y + (b.h || 32) - 6) : cy);
+    const impactY = b.state === "IMPACT_GROUND" ? (b.y + (b.h || 32)) : cy;
     ctx.globalAlpha = Math.max(0, 1 - progress * 0.85);
-    ctx.fillStyle = "#4ade80";
-    ctx.beginPath();
-    ctx.arc(0, 0, r * (0.9 + progress * 0.9), 0, Math.PI * 2);
-    ctx.fill();
+    const impactFrame = frames && (progress < 0.45 ? frames[1] : frames[2]);
+    if (impactFrame) {
+      const iw = Math.round((b.w || 32) * (1.35 + progress * 0.35));
+      const ih = Math.round(iw * (impactFrame.height / Math.max(1, impactFrame.width)));
+      const drawY = b.state === "IMPACT_GROUND" ? Math.round(impactY - ih + 3) : Math.round(impactY - ih * 0.5);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(impactFrame, Math.round(cx - iw * 0.5), drawY, iw, ih);
+    } else {
+      ctx.translate(cx, b.state === "IMPACT_GROUND" ? (b.y + (b.h || 32) - 6) : cy);
+      ctx.fillStyle = "#4ade80";
+      ctx.beginPath();
+      ctx.arc(0, 0, r * (0.9 + progress * 0.9), 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
     return;
   }
 
-  ctx.translate(cx, cy);
-  ctx.rotate(Math.atan2(b.vy || 0, b.vx || 0));
-  const orbGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 2, 0, 0, r);
-  orbGrad.addColorStop(0.0, "#dcfce7");
-  orbGrad.addColorStop(0.5, "#4ade80");
-  orbGrad.addColorStop(1.0, "#14532d");
-  ctx.fillStyle = orbGrad;
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fill();
+  const flyFrame = frames && frames[0];
+  if (flyFrame) {
+    const drawW = Math.round((b.w || 32) * 1.25);
+    const drawH = Math.round(drawW * (flyFrame.height / Math.max(1, flyFrame.width)));
+    ctx.translate(cx, cy);
+    if ((b.vx || 0) < 0) ctx.scale(-1, 1);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(flyFrame, Math.round(-drawW * 0.5), Math.round(-drawH * 0.5), drawW, drawH);
+  } else {
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.atan2(b.vy || 0, b.vx || 0));
+    const orbGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 2, 0, 0, r);
+    orbGrad.addColorStop(0.0, "#dcfce7");
+    orbGrad.addColorStop(0.5, "#4ade80");
+    orbGrad.addColorStop(1.0, "#14532d");
+    ctx.fillStyle = orbGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -672,30 +737,16 @@ function getStage003BgDrawable(scr) {
   return getAssets003()?.getBg(key) || null;
 }
 
-function syncVerticalCamera003(scr) {
-  const state = typeof game !== "undefined" ? game.state : "TITLE";
-  const inGameplay = state === "PLAY" || state === "VICTORY_WALK";
-  const worldH = scr?.worldH || (typeof H === "number" ? H : 621);
-  const viewH = GAME_CAMERA.viewH || (typeof H === "number" ? H : 621);
-
-  if (!scr || !inGameplay || worldH <= viewH || typeof hero === "undefined" || !hero || !Number.isFinite(hero.y)) {
-    GAME_CAMERA.y = 0;
-    return 0;
-  }
-
-  const focusY = hero.y + (hero.h || 54) * 0.5 + 48;
-  const targetY = Math.max(0, Math.min(worldH - viewH, focusY - viewH * 0.45));
-  if (!Number.isFinite(scr._camY003) || (scr._settledFrames003 || 0) < 2) {
-    scr._camY003 = targetY;
-  } else {
-    scr._camY003 += (targetY - scr._camY003) * 0.14;
-  }
-  const camY = Math.round(scr._camY003);
-  GAME_CAMERA.y = camY;
-  return camY;
+function getCameraViewport003() {
+  const hasGameView = typeof game !== "undefined" && Number.isFinite(game.viewW) && game.viewW > 0;
+  const camX = hasGameView ? Math.round(game.camX || 0) : Math.round((typeof GAME_CAMERA !== "undefined" ? GAME_CAMERA.x : 0) || 0);
+  const camY = hasGameView ? Math.round(game.camY || 0) : Math.round((typeof GAME_CAMERA !== "undefined" ? GAME_CAMERA.y : 0) || 0);
+  const viewW = hasGameView ? game.viewW : ((typeof GAME_CAMERA !== "undefined" && GAME_CAMERA.viewW) || 984);
+  const viewH = hasGameView ? (game.viewH || 310) : ((typeof GAME_CAMERA !== "undefined" && GAME_CAMERA.viewH) || 621);
+  return { camX, camY, viewW, viewH };
 }
 
-function drawNotebookHeaderPinned003(camY) {
+function drawNotebookHeaderPinned003(camX, camY, viewW) {
   if (typeof getDeviceDateTimeStrings !== "function") return;
   const { dateStr, timeStr } = getDeviceDateTimeStrings();
   const floorLabel = game.roomType === "BOSS"
@@ -703,36 +754,41 @@ function drawNotebookHeaderPinned003(camY) {
     : (game.roomType === "TREASURE"
       ? "TREASURE VAULT 寶物庫 宝物庫"
       : (game.transitions === 0 ? "ENTRY 入口 入口" : `DEPTH ${String(game.transitions).padStart(2, "0")} 層 階`));
-  const roomTag = `IN THE SAND 黃沙地穴 — ${floorLabel}`;
+  const roomTag = viewW < 360
+    ? `SAND — ${game.roomType === "BOSS" ? "BOSS" : (game.roomType === "TREASURE" ? "VAULT" : `FL ${game.transitions}`)}`
+    : `IN THE SAND 黃沙地穴 — ${floorLabel}`;
 
-  const camX = Math.round(GAME_CAMERA.x || 0);
-  const viewW = GAME_CAMERA.viewW || 984;
   const compact = viewW < 640;
-  const boxMargin = compact ? 12 : 24;
-  const textInset = compact ? 18 : 34;
-  const barY = camY + 30;
+  const boxMargin = compact ? 8 : 24;
+  const textInset = compact ? 14 : 34;
+  const isPortrait = typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait;
+  const barY = camY + (isPortrait ? 54 : 15);
 
   ctx.save();
   ctx.fillStyle = "rgba(28, 19, 10, 0.78)";
-  ctx.fillRect(camX + boxMargin, barY, viewW - boxMargin * 2, 22);
+  ctx.fillRect(camX + boxMargin, barY, Math.max(120, viewW - boxMargin * 2), 20);
   ctx.strokeStyle = "rgba(245, 158, 11, 0.48)";
   ctx.lineWidth = 1;
-  ctx.strokeRect(camX + boxMargin, barY, viewW - boxMargin * 2, 22);
+  ctx.strokeRect(camX + boxMargin, barY, Math.max(120, viewW - boxMargin * 2), 20);
 
   ctx.fillStyle = "rgba(254, 243, 199, 0.92)";
-  ctx.font = compact ? "bold 9.5px sans-serif" : "bold 11px sans-serif";
+  ctx.font = compact ? "bold 8.5px sans-serif" : "bold 11px sans-serif";
   ctx.textAlign = "left";
-  ctx.fillText(compact ? `DATE: ${dateStr}` : `DATE 日付: ${dateStr}`, camX + textInset, barY + 15);
+  if (viewW >= 340) {
+    ctx.fillText(compact ? `${dateStr}` : `DATE 日付: ${dateStr}`, camX + textInset, barY + 13.5);
+  }
 
   ctx.textAlign = "center";
   ctx.fillStyle = "#fbbf24";
-  ctx.font = compact ? "bold 10.5px sans-serif" : "bold 12px sans-serif";
-  ctx.fillText(roomTag, camX + viewW * 0.5, barY + 15);
+  ctx.font = compact ? "bold 9.5px sans-serif" : "bold 12px sans-serif";
+  ctx.fillText(roomTag, camX + viewW * 0.5, barY + 13.5, Math.max(80, viewW - boxMargin * 2 - 16));
 
   ctx.textAlign = "right";
   ctx.fillStyle = "rgba(254, 243, 199, 0.92)";
-  ctx.font = compact ? "bold 9.5px sans-serif" : "bold 11px sans-serif";
-  ctx.fillText(compact ? `TIME: ${timeStr}` : `TIME 時刻: ${timeStr}`, camX + viewW - textInset, barY + 15);
+  ctx.font = compact ? "bold 8.5px sans-serif" : "bold 11px sans-serif";
+  if (viewW >= 340) {
+    ctx.fillText(compact ? `${timeStr}` : `TIME 時刻: ${timeStr}`, camX + viewW - textInset, barY + 13.5);
+  }
   ctx.restore();
 }
 
@@ -741,6 +797,7 @@ const stage003Renderer = {
 
   drawPickup(p, bob) {
     if (p && (p.type === "coin" || p.type === "crown")) return drawStage003CoinsPickup(p, bob);
+    if (p && p.type === "treasure") return drawStage003TreasurePickup(p, bob);
     return false;
   },
 
@@ -762,12 +819,10 @@ const stage003Renderer = {
   },
 
   drawBack(scr) {
-    if (scr && !Number.isFinite(scr._loadStartMs003)) {
-      scr._loadStartMs003 = performance.now();
-      scr._settledFrames003 = 0;
+    if (typeof captureWorldTransformMatrix === "function") {
+      captureWorldTransformMatrix();
     }
-
-    const camY = syncVerticalCamera003(scr);
+    const { camX, camY, viewW } = getCameraViewport003();
     const worldW = scr?.worldW || (typeof W === "number" ? W : 984);
     const worldH = scr?.worldH || (typeof H === "number" ? H : 621);
     const wallW = scr ? ((typeof BOOK003_CFG !== "undefined" && BOOK003_CFG.wallW) ? BOOK003_CFG.wallW : 177) : 0;
@@ -807,7 +862,7 @@ const stage003Renderer = {
     ctx.stroke();
     ctx.restore();
 
-    if (scr) drawNotebookHeaderPinned003(camY);
+    if (scr) drawNotebookHeaderPinned003(camX, camY, viewW);
   },
 
   drawLandscape(scr) {
@@ -915,81 +970,70 @@ const stage003Renderer = {
       ctx.restore();
     }
 
-    const camX = Math.round(GAME_CAMERA.x || 0);
-    const camY = Math.round(GAME_CAMERA.y || 0);
-    const viewW = GAME_CAMERA.viewW || 984;
+    const { camX, camY, viewW } = getCameraViewport003();
+    const isPortrait = typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait;
+    const bannerTop = camY + (isPortrait ? 78 : 42);
     const isPoisoned = typeof hero !== "undefined" && hero && hero.poisoned && game.state === "PLAY";
     const isMucusSlowed = typeof hero !== "undefined" && hero && (hero.mucusSlowTimer || 0) > 0 && game.state === "PLAY";
 
     if (isPoisoned) {
       const rem = Math.max(0, Number(hero.poisonTimer ?? 15));
-      const boxX = camX + viewW * 0.5 - 110;
-      const boxY = camY + 58;
+      const boxW = Math.min(220, Math.max(140, viewW - 24));
+      const boxX = camX + (viewW - boxW) * 0.5;
+      const boxY = bannerTop;
       ctx.save();
       ctx.fillStyle = "rgba(20, 83, 45, 0.88)";
       ctx.strokeStyle = "#4ade80";
       ctx.lineWidth = 1.5;
-      ctx.fillRect(boxX, boxY, 220, 22);
-      ctx.strokeRect(boxX, boxY, 220, 22);
+      ctx.fillRect(boxX, boxY, boxW, 20);
+      ctx.strokeRect(boxX, boxY, boxW, 20);
       ctx.fillStyle = "#bbf7d0";
-      ctx.font = "bold 11px sans-serif";
+      ctx.font = "bold 10px sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(`POISON 中毒 (-3 HP / ${rem.toFixed(1)}s)`, camX + viewW * 0.5, boxY + 15);
+      ctx.fillText(`POISON 中毒 (-3 HP / ${rem.toFixed(1)}s)`, camX + viewW * 0.5, boxY + 13.5, boxW - 10);
       ctx.restore();
     }
 
     if (isMucusSlowed) {
       const slowRem = Math.max(0, Number(hero.mucusSlowTimer || 0));
-      const boxX = camX + viewW * 0.5 - 124;
-      const boxY = camY + (isPoisoned ? 84 : 58);
+      const boxW = Math.min(248, Math.max(150, viewW - 24));
+      const boxX = camX + (viewW - boxW) * 0.5;
+      const boxY = bannerTop + (isPoisoned ? 24 : 0);
       ctx.save();
       ctx.fillStyle = "rgba(26, 46, 5, 0.90)";
       ctx.strokeStyle = "#a3e635";
       ctx.lineWidth = 1.5;
-      ctx.fillRect(boxX, boxY, 248, 22);
-      ctx.strokeRect(boxX, boxY, 248, 22);
+      ctx.fillRect(boxX, boxY, boxW, 20);
+      ctx.strokeRect(boxX, boxY, boxW, 20);
       ctx.fillStyle = "#ecfccb";
-      ctx.font = "bold 11px sans-serif";
+      ctx.font = "bold 10px sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(`MUCUS SLOW 黏液減速 (-20% SPD / ${slowRem.toFixed(1)}s)`, camX + viewW * 0.5, boxY + 15);
+      ctx.fillText(`MUCUS SLOW 黏液減速 (-20% SPD / ${slowRem.toFixed(1)}s)`, camX + viewW * 0.5, boxY + 13.5, boxW - 10);
       ctx.restore();
     }
 
     if (scr && scr.poisonHealedBannerTimer > 0) {
+      const boxW = Math.min(290, Math.max(160, viewW - 24));
+      const boxX = camX + (viewW - boxW) * 0.5;
+      const boxY = bannerTop + 4;
       ctx.save();
       ctx.globalAlpha = Math.min(1, scr.poisonHealedBannerTimer * 1.5);
       ctx.fillStyle = "rgba(6, 78, 59, 0.88)";
       ctx.strokeStyle = "#34d399";
       ctx.lineWidth = 2;
-      ctx.fillRect(camX + viewW * 0.5 - 155, camY + 64, 310, 30);
-      ctx.strokeRect(camX + viewW * 0.5 - 155, camY + 64, 310, 30);
+      ctx.fillRect(boxX, boxY, boxW, 26);
+      ctx.strokeRect(boxX, boxY, boxW, 26);
       ctx.fillStyle = "#a7f3d0";
-      ctx.font = "bold 13px sans-serif";
+      ctx.font = "bold 12px sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("POISON HEALED • 毒素已解除 • 毒解除", camX + viewW * 0.5, camY + 84);
+      ctx.fillText("POISON HEALED • 毒素已解除 • 毒解除", camX + viewW * 0.5, boxY + 17, boxW - 12);
       ctx.restore();
-    }
-
-    if (scr) {
-      const elapsedMs = performance.now() - (scr._loadStartMs003 || performance.now());
-      const assetsReady = getAssets003()?.areAssetsReady(scr) ?? true;
-      scr._settledFrames003 = assetsReady ? (scr._settledFrames003 || 0) + 1 : 0;
-
-      if (elapsedMs <= 1200 && (!assetsReady || scr._settledFrames003 < 2)) {
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.fillStyle = "#080604";
-        ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-        if (elapsedMs > 160) {
-          ctx.fillStyle = "rgba(254, 243, 199, 0.72)";
-          ctx.font = "bold 13px sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillText("LOADING...", ctx.canvas.width * 0.5, ctx.canvas.height * 0.5);
-        }
-        ctx.restore();
-      }
     }
   }
 };
 
+window.STAGE_RENDERERS = window.STAGE_RENDERERS || {};
 window.STAGE_RENDERERS["003"] = stage003Renderer;
+if (globalThis.UBBookRuntimes?.get?.("003")) {
+  globalThis.UBBookRuntimes.get("003").renderer = stage003Renderer;
+}

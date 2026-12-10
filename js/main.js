@@ -1141,11 +1141,7 @@ function updateTick() {
   stepEnemies(game.activeScreen);
   enforceRoomBounds(game.activeScreen);
   stepParticles();
-  if (PORTRAIT_VIEW.isPortrait) {
-    updatePortraitAwareCamera(DT);
-  } else if (typeof updateCamera === "function") {
-    updateCamera();
-  }
+  updatePortraitAwareCamera(DT);
 }
 
 function renderFrame() {

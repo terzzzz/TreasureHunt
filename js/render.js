@@ -1047,12 +1047,22 @@ function drawChickenPickup(p, bob) {
  */
 function drawOffscreenThreatIndicators(scr) {
   const worldW = (typeof game !== "undefined" && game.worldW) || W;
-  const viewW = GAME_CAMERA.viewW;
+  const worldH = (typeof game !== "undefined" && game.worldH) || H;
+  const camX = (typeof game !== "undefined" && Number.isFinite(game.viewW) && game.viewW > 0)
+    ? (game.camX || 0)
+    : (GAME_CAMERA.x || 0);
+  const camY = (typeof game !== "undefined" && Number.isFinite(game.viewH) && game.viewH > 0)
+    ? (game.camY || 0)
+    : (GAME_CAMERA.y || 0);
+  const viewW = (typeof game !== "undefined" && game.viewW) || GAME_CAMERA.viewW || W;
+  const viewH = (typeof game !== "undefined" && game.viewH) || GAME_CAMERA.viewH || H;
   if (viewW >= worldW) return;
 
   const renderer = getActiveStageRenderer(scr);
-  const leftEdge = GAME_CAMERA.x;
-  const rightEdge = GAME_CAMERA.x + viewW;
+  const leftEdge = camX;
+  const rightEdge = camX + viewW;
+  const minY = camY + 34;
+  const maxY = Math.min(worldH - 24, camY + viewH - 18);
   const pulse = 0.55 + 0.45 * Math.sin((typeof game !== "undefined" ? game.elapsedTime : 0) * 9);
 
   ctx.save();
@@ -1064,7 +1074,7 @@ function drawOffscreenThreatIndicators(scr) {
 
     const ex = e.x + (e.w || 30) * 0.5;
     if (ex < leftEdge - 8) {
-      const y = Math.max(66, Math.min(H - 24, e.y + (e.h || 40) * 0.5));
+      const y = Math.max(minY, Math.min(maxY, e.y + (e.h || 40) * 0.5));
       ctx.fillStyle = `rgba(239, 68, 68, ${pulse})`;
       ctx.beginPath();
       ctx.moveTo(leftEdge + 6, y);
@@ -1073,7 +1083,7 @@ function drawOffscreenThreatIndicators(scr) {
       ctx.closePath();
       ctx.fill();
     } else if (ex > rightEdge + 8) {
-      const y = Math.max(66, Math.min(H - 24, e.y + (e.h || 40) * 0.5));
+      const y = Math.max(minY, Math.min(maxY, e.y + (e.h || 40) * 0.5));
       ctx.fillStyle = `rgba(239, 68, 68, ${pulse})`;
       ctx.beginPath();
       ctx.moveTo(rightEdge - 6, y);

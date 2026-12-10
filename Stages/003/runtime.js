@@ -413,6 +413,138 @@ function sliceThreeRowSheet003(img, opts = {}) {
 }
 
 // ============================================================================
+// 4-PANEL BOXED BOSS & MUCUS SHEET SLICER (boss_worm_*.jpeg)
+// ============================================================================
+function detectGridBorders003(d, w, h) {
+  const isBorderPx = (idx) => {
+    const r = d[idx], g = d[idx + 1], b = d[idx + 2];
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    return maxC < 205 && (maxC - minC) < 28;
+  };
+
+  const hRows = [];
+  const xStep = Math.max(8, Math.floor(w / 90));
+  const xStart = Math.floor(w * 0.06);
+  const xEnd = Math.floor(w * 0.94);
+  const hSampleCount = Math.max(1, Math.floor((xEnd - xStart) / xStep));
+  for (let y = 0; y < h; y++) {
+    let hits = 0;
+    for (let x = xStart; x < xEnd; x += xStep) {
+      if (isBorderPx((y * w + x) * 4)) hits++;
+    }
+    if (hits >= hSampleCount * 0.78) hRows.push(y);
+  }
+
+  const vCols = [];
+  const yTop = hRows.length >= 2 ? hRows[0] + 4 : Math.floor(h * 0.30);
+  const yBot = hRows.length >= 2 ? hRows[hRows.length - 1] - 4 : Math.floor(h * 0.68);
+  const yStep = Math.max(4, Math.floor((yBot - yTop) / 24));
+  const vSampleCount = Math.max(1, Math.floor((yBot - yTop) / yStep));
+  for (let x = 0; x < w; x++) {
+    let hits = 0;
+    for (let y = yTop; y < yBot; y += yStep) {
+      if (isBorderPx((y * w + x) * 4)) hits++;
+    }
+    if (hits >= vSampleCount * 0.78) vCols.push(x);
+  }
+
+  const groupAdjacent = (arr, gap = 6) => {
+    const groups = [];
+    for (const v of arr) {
+      const last = groups[groups.length - 1];
+      if (last && v - last[last.length - 1] <= gap) last.push(v);
+      else groups.push([v]);
+    }
+    return groups.map(g => ({ min: g[0], max: g[g.length - 1] }));
+  };
+
+  const hGroups = groupAdjacent(hRows);
+  const vGroups = groupAdjacent(vCols);
+
+  if (hGroups.length >= 2 && vGroups.length >= 5) {
+    const innerTop = hGroups[0].max + 5;
+    const innerBottom = hGroups[hGroups.length - 1].min - 5;
+    if (innerBottom > innerTop + 32) {
+      const cells = [];
+      for (let i = 0; i < 4; i++) {
+        const x0 = vGroups[i].max + 5;
+        const x1 = vGroups[i + 1].min - 5;
+        if (x1 > x0 + 24) {
+          cells.push({ x0, y0: innerTop, x1, y1: innerBottom });
+        }
+      }
+      if (cells.length === 4) return cells;
+    }
+  }
+
+  // Exact ratio fallback matching 2720x1530 / 1584x672 sheets
+  const fbTop = Math.round(h * 0.295);
+  const fbBot = Math.round(h * 0.682);
+  const marginX = Math.round(w * 0.022);
+  const cellW = Math.floor((w - marginX * 2) / 4);
+  return [0, 1, 2, 3].map(i => ({
+    x0: marginX + i * cellW + 5,
+    y0: fbTop,
+    x1: marginX + (i + 1) * cellW - 5,
+    y1: fbBot
+  }));
+}
+
+function sliceFourPanelBoxedSheet003(img, opts = {}) {
+  const w = img.naturalWidth || img.width || 0;
+  const h = img.naturalHeight || img.height || 0;
+  if (w < 40 || h < 40) return null;
+
+  const probe = document.createElement("canvas");
+  probe.width = w;
+  probe.height = h;
+  const pctx = probe.getContext("2d", { willReadFrequently: true });
+  pctx.drawImage(img, 0, 0, w, h);
+
+  const rawData = pctx.getImageData(0, 0, w, h).data;
+  const cells = detectGridBorders003(rawData, w, h);
+  const anchorStartFrac = opts.anchorStartFrac ?? 0.45;
+  const frames = [];
+
+  for (const cell of cells) {
+    const cw = cell.x1 - cell.x0 + 1;
+    const ch = cell.y1 - cell.y0 + 1;
+    const cellCanvas = document.createElement("canvas");
+    cellCanvas.width = cw;
+    cellCanvas.height = ch;
+    cellCanvas.getContext("2d").drawImage(probe, cell.x0, cell.y0, cw, ch, 0, 0, cw, ch);
+
+    const cleaned = floodFillRemoveWhiteBg003(cellCanvas, {
+      whiteThreshold: opts.whiteThreshold ?? 228,
+      chromaTol: opts.chromaTol ?? 26,
+      edgeThreshold: opts.edgeThreshold ?? 194,
+      eightWay: Boolean(opts.eightWay)
+    });
+    if (!cleaned) continue;
+
+    const { canvas: off, data: d, w: ow, h: oh } = cleaned;
+    let minX = ow, minY = oh, maxX = -1, maxY = -1;
+    for (let y = 0; y < oh; y++) {
+      for (let x = 0; x < ow; x++) {
+        if (d[(y * ow + x) * 4 + 3] > 20) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (maxX >= minX && maxY >= minY) {
+      frames.push(cropAnchoredSpriteBox003(off, d, ow, oh, { minX, minY, maxX, maxY }, anchorStartFrac));
+    }
+  }
+
+  return frames.length === 4 ? frames : null;
+}
+
+// ============================================================================
 // BOOK 003 ASSET CACHE & LAZY GETTERS (window.STAGE003_ASSETS)
 // ============================================================================
 function createLazySpriteSlot003(candidates, processor) {
@@ -487,7 +619,13 @@ const STAGE003_SLOTS = {
   snake: createLazySpriteSlot003([resolveStage003AssetUrl("snake.png"), resolveStage003AssetUrl("snake.jpeg"), resolveStage003AssetUrl("snake.jpg")], sliceSnakeSheet003),
   scorpion: createLazySpriteSlot003(resolveStage003AssetUrl("scorpion.jpg"), sliceScorpionSheet003),
   dartman: createLazySpriteSlot003(resolveStage003AssetUrl("dartman.png"), (img) => sliceThreeRowSheet003(img, { whiteThreshold: 234, minWFrac: 0.06, minHFrac: 0.08, anchorStartFrac: 0.55 })),
-  sandworm: createLazySpriteSlot003([resolveStage003AssetUrl("sandworm.png"), resolveStage003AssetUrl("sandworm.jpeg"), resolveStage003AssetUrl("sandworm.jpg")], (img) => sliceThreeRowSheet003(img, { whiteThreshold: 232, minWFrac: 0.08, minHFrac: 0.07, anchorStartFrac: 0.50 }))
+  bossWalk: createLazySpriteSlot003(resolveStage003AssetUrl("boss_worm_walk.jpeg"), (img) => sliceFourPanelBoxedSheet003(img, { whiteThreshold: 230, anchorStartFrac: 0.50 })),
+  bossShoot: createLazySpriteSlot003(resolveStage003AssetUrl("boss_worm_shoot.jpeg"), (img) => sliceFourPanelBoxedSheet003(img, { whiteThreshold: 230, anchorStartFrac: 0.50 })),
+  bossDead: createLazySpriteSlot003(resolveStage003AssetUrl("boss_worm_dead.jpeg"), (img) => sliceFourPanelBoxedSheet003(img, { whiteThreshold: 230, anchorStartFrac: 0.50 })),
+  mucusball: createLazySpriteSlot003(resolveStage003AssetUrl("boss_worm_mucusball.jpeg"), (img) => sliceFourPanelBoxedSheet003(img, { whiteThreshold: 232, chromaTol: 30, edgeThreshold: 190 })),
+  treasure1: createLazySpriteSlot003(resolveStage003AssetUrl("treasure001.png"), (img) => cleanAndTrimSingleSprite003(img, { whiteThreshold: 236, edgeThreshold: 205 })),
+  treasure2: createLazySpriteSlot003(resolveStage003AssetUrl("treasure002.png"), (img) => cleanAndTrimSingleSprite003(img, { whiteThreshold: 236, edgeThreshold: 205 })),
+  treasure3: createLazySpriteSlot003(resolveStage003AssetUrl("treasure003.png"), (img) => cleanAndTrimSingleSprite003(img, { whiteThreshold: 236, edgeThreshold: 205 }))
 };
 
 for (const k of ["bg001", "bg002", "bg003", "bg004"]) getDirectStage003Bg(k);
@@ -498,8 +636,17 @@ function areStage003AssetsReady(scr) {
   const bgEntry = STAGE003_BG_CACHE[bgKey] || STAGE003_BG_CACHE.bg001;
   const bgOk = !bgEntry || bgEntry.failed || (bgEntry.img && bgEntry.img.complete && bgEntry.img.naturalWidth > 0);
   if (!bgOk) return false;
-  for (const slot of Object.values(STAGE003_SLOTS)) {
-    if (!slot.get() && !slot.failed) return false;
+
+  const requiredKeys = ["coins", "path002", "dart", "snake", "scorpion", "dartman"];
+  if (scr?.roomType === "BOSS") {
+    requiredKeys.push("bossWalk", "bossShoot", "bossDead", "mucusball");
+  } else if (scr?.roomType === "TREASURE" || scr?.isFinal) {
+    requiredKeys.push("treasure1", "treasure2", "treasure3");
+  }
+
+  for (const key of requiredKeys) {
+    const slot = STAGE003_SLOTS[key];
+    if (slot && !slot.get() && !slot.failed) return false;
   }
   return true;
 }
@@ -514,7 +661,21 @@ const STAGE003_ASSETS = {
   getSnakeFrames: () => STAGE003_SLOTS.snake.get(),
   getScorpionSlices: () => STAGE003_SLOTS.scorpion.get(),
   getDartmanSlices: () => STAGE003_SLOTS.dartman.get(),
-  getSandWormSlices: () => STAGE003_SLOTS.sandworm.get(),
+  getSandWormSlices: () => {
+    const walk = STAGE003_SLOTS.bossWalk.get();
+    const shoot = STAGE003_SLOTS.bossShoot.get();
+    const dead = STAGE003_SLOTS.bossDead.get();
+    if (!walk || !shoot || !dead) return null;
+    return { walk, shoot, dead };
+  },
+  getMucusBallFrames: () => STAGE003_SLOTS.mucusball.get(),
+  getTreasureSprites: () => {
+    const t1 = STAGE003_SLOTS.treasure1.get();
+    const t2 = STAGE003_SLOTS.treasure2.get();
+    const t3 = STAGE003_SLOTS.treasure3.get();
+    const list = [t1, t2, t3].filter(Boolean);
+    return list.length ? [t1 || list[0], t2 || list[0], t3 || list[0]] : null;
+  },
   areAssetsReady: areStage003AssetsReady
 };
 
@@ -571,6 +732,13 @@ if (typeof globalThis !== "undefined" && globalThis.UBBooks && typeof globalThis
   }
 }
 
+const stage003Generators = {
+  generateStart: (...args) => generateStart003(...args),
+  generateFloor: (...args) => generateFloor003(...args),
+  generateBoss: (...args) => generateBoss003(...args),
+  generateVault: (...args) => generateVault003(...args)
+};
+
 if (typeof globalThis !== "undefined" && globalThis.UBBookRuntimes && typeof globalThis.UBBookRuntimes.register === "function") {
   globalThis.UBBookRuntimes.register("003", {
     id: "003",
@@ -581,12 +749,24 @@ if (typeof globalThis !== "undefined" && globalThis.UBBookRuntimes && typeof glo
         scr.enemies = scr.enemies.filter((e) => e && e.kind === "alien");
       }
     },
-    generators: {
-      generateStart: (...args) => generateStart003(...args),
-      generateFloor: (...args) => generateFloor003(...args),
-      generateBoss: (...args) => generateBoss003(...args),
-      generateVault: (...args) => generateVault003(...args)
-    },
-    physics: typeof stepBook003 === "function" ? stepBook003 : undefined
+    generators: stage003Generators,
+    physics: {
+      isActive: (scr) => typeof isSandStageActive003 === "function" && isSandStageActive003(scr),
+      stepEnemy: (e, scr, atkMult, playerSawEnemy) =>
+        typeof stepEnemy003 === "function" ? stepEnemy003(e, scr, atkMult, playerSawEnemy) : false,
+      stepWeather: (scr) => {
+        if (typeof stepWeather003 === "function") stepWeather003(scr);
+      },
+      onEnemyDamaged: (enemy) => {
+        if (typeof onEnemyDamaged003 === "function") onEnemyDamaged003(enemy);
+      }
+    }
+  });
+}
+
+if (globalThis.UBBooks?.registerCartridge) {
+  globalThis.UBBooks.registerCartridge("003", {
+    mode: "CLASSIC_ACTION",
+    generators: stage003Generators
   });
 }

@@ -10,7 +10,8 @@ const FETCH_TIMEOUT_MS = 15000;  // 15s timeout for table reads
 
 const SCOREBOARD_STAGES = [
   { id: "001", label: "Stage 001 · Ink Ruins" },
-  { id: "002", label: "Stage 002 · Snow Peak" }
+  { id: "002", label: "Stage 002 · Snow Peak" },
+  { id: "003", label: "Stage 003 · In the Sand" }
 ];
 
 const SCOREBOARD_BOARDS = [

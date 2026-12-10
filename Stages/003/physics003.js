@@ -397,8 +397,11 @@ function stepSandWormBoss003(e, scr, atkMult) {
       e.vx = 0;
 
       if (typeof game !== "undefined") {
+        if (!game.bossDefeated && !e._bossScored003) {
+          game.score = (game.score || 0) + (e.scoreValue || 5000);
+        }
+        e._bossScored003 = true;
         game.bossDefeated = true;
-        game.score = (game.score || 0) + (e.scoreValue || 5000);
         game.shakeTimer = 0.45;
       }
       if (scr && scr.exit) {
@@ -700,6 +703,21 @@ function stepWeather003(scr) {
       if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
         SFX.beep(240, 0.12, "sawtooth", 0.07);
       }
+    }
+  }
+}
+
+function onEnemyDamaged003(e) {
+  if (!e || !e.alive) return;
+  if (typeof hero !== "undefined" && hero) {
+    const heroCx = hero.x + (hero.w || 36) * 0.5;
+    const enemyCx = e.x + (e.w || 36) * 0.5;
+    if (e.kind === "snake" && e.state === "COILED") {
+      e.state = "ALERT";
+      e.stateTimer = 0.2;
+      e.facing = heroCx < enemyCx ? -1 : 1;
+    } else if (e.kind === "scorpion" || e.kind === "dartman") {
+      e.facing = heroCx < enemyCx ? -1 : 1;
     }
   }
 }
