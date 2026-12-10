@@ -1,4 +1,4 @@
-// Stages/003/render003.js // Updated: 2026-12-10 (Added Sand Worm Boss, 4-Frame Mucus Ball/Puddle & Mucus Slow HUD)
+// Stages/003/render003.js // Updated: 2026-12-10 (Clamped Bridge Support Legs + Sand Worm Boss, Mucus Ball/Puddle & Slow HUD)
 "use strict";
 
 const STAGE003_ENEMY_HP_MULT = 2.5; // Increases snake, scorpion & dartman life
@@ -2222,7 +2222,11 @@ function drawWoodenBridgeShelf003(s) {
   }
 
   const deckRatio = STAGE003_PATH_CACHE.path002.deckRatio;
-  const belowDeckH = s.isNarrow ? 34 : 44;
+  const floorH = (typeof BOOK003_CFG !== "undefined" && BOOK003_CFG.floorH) ? BOOK003_CFG.floorH : 34;
+  const worldH = (typeof game !== "undefined" && game.worldH) ? game.worldH : 621;
+  const floorTop = worldH - floorH;
+  const maxVisualBelow = Math.max(22, floorTop - s.y - 60);
+  const belowDeckH = Math.min(s.isNarrow ? 34 : 44, maxVisualBelow);
   const drawH = Math.round(belowDeckH / Math.max(0.2, 1 - deckRatio));
   const drawW = Math.max(120, Math.round(drawH * (sprite.width / Math.max(1, sprite.height))));
   const drawY = Math.round(s.y - drawH * deckRatio);
@@ -2418,7 +2422,7 @@ const stage003Renderer = {
     const camY = syncVerticalCamera003(scr);
     const worldW = scr?.worldW || (typeof W === "number" ? W : 984);
     const worldH = scr?.worldH || (typeof H === "number" ? H : 621);
-    const wallW = scr ? BOOK003_CFG.wallW : 0;
+    const wallW = scr ? ((typeof BOOK003_CFG !== "undefined" && BOOK003_CFG.wallW) ? BOOK003_CFG.wallW : 177) : 0;
     const shaftX = wallW;
     const shaftW = Math.max(320, worldW - wallW * 2);
 
