@@ -1,4 +1,4 @@
-// js/stage-paths.js // Updated: 2026-12-04 (Per-Book Asset Scoping)
+// js/stage-paths.js // Updated: 2026-12-11 (Dynamic Runtime & Multi-Book Support)
 // Classic script, loaded after book definitions/runtimes.
 (() => {
   "use strict";
@@ -40,21 +40,18 @@
     return Object.freeze(urls);
   }
 
-  const heroFile = filesIn("char/");
-  const common = Object.freeze({
-    monsters: catalog("common/monsters/", {
-      "alien": "alien.png",
-      "cannonball": "cannonball.jpeg"
-    }),
-    pickups: catalog("common/pickups/", {
-      "hat": "hat.png",
-      "chicken": "chicken.png"
-    })
-  });
+  function resolveRuntime(id) {
+    return (
+      globalThis.UBBookRuntimes?.get?.(id) ||
+      books.getCartridge?.(id) ||
+      globalThis[`STAGE_${id}_RUNTIME`] ||
+      null
+    );
+  }
 
-  for (const definition of books.list()) {
+  function registerBookPaths(definition) {
     const id = String(definition.id).padStart(3, "0");
-    const runtime = globalThis.UBBookRuntimes?.get(id) || null;
+    const runtime = resolveRuntime(id);
     const cartridge = books.getCartridge?.(id) || null;
     const folder = `Stages/${id}/`;
     const asset = filesIn(folder);
@@ -84,7 +81,26 @@
       ));
     }
 
-    byId.set(id, Object.freeze(paths));
+    const frozen = Object.freeze(paths);
+    byId.set(id, frozen);
+    return frozen;
+  }
+
+  const heroFile = filesIn("char/");
+  const common = Object.freeze({
+    monsters: catalog("common/monsters/", {
+      "alien": "alien.png",
+      "cannonball": "cannonball.jpeg"
+    }),
+    pickups: catalog("common/pickups/", {
+      "hat": "hat.png",
+      "chicken": "chicken.png"
+    })
+  });
+
+  for (const definition of books.list()) {
+    if (!definition || definition.id == null) continue;
+    registerBookPaths(definition);
   }
 
   if (oldCharStems.has("blade")) {
@@ -102,10 +118,30 @@
         ? oldCharStems.get(match[1]) : original;
     },
 
+    refresh() {
+      for (const definition of books.list()) {
+        if (!definition || definition.id == null) continue;
+        const id = String(definition.id).padStart(3, "0");
+        const existing = byId.get(id);
+        const liveRuntime = resolveRuntime(id);
+        if (!existing || (!existing.runtime && liveRuntime)) {
+          registerBookPaths(definition);
+        }
+      }
+      return byId;
+    },
+
     forBook(value) {
       const id = String(value).padStart(3, "0");
-      if (!byId.has(id)) throw new RangeError("Unknown book: " + id);
-      return byId.get(id);
+      const existing = byId.get(id);
+      const liveRuntime = resolveRuntime(id);
+      if (existing && (existing.runtime || !liveRuntime)) {
+        return existing;
+      }
+      const def = books.list().find(d => String(d.id).padStart(3, "0") === id)
+        || existing?.definition;
+      if (!def) throw new RangeError("Unknown book: " + id);
+      return registerBookPaths(def);
     }
   });
 })();
