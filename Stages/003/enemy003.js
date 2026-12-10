@@ -50,6 +50,9 @@ const BOOK003_DARTMAN_CFG = {
 function applyControlledHeroHit003(dmg, kbVx, kbVy, invuln = 0.75) {
   if (typeof hero === "undefined" || !hero) return;
 
+  const prevVx = hero.vx || 0;
+  const prevVy = hero.vy || 0;
+
   if (typeof damageHero === "function") {
     damageHero(dmg, 0, 0, invuln);
   } else {
@@ -63,10 +66,15 @@ function applyControlledHeroHit003(dmg, kbVx, kbVy, invuln = 0.75) {
     }
   }
 
-  // Override any internal knockback multiplier from damageHero with gentle shaft-safe velocity
-  hero.vx = kbVx;
-  hero.vy = kbVy;
-  if (kbVy < 0) hero.grounded = false;
+  // Clear any secondary knockback/hurt timers set by shared damageHero
+  if (Number.isFinite(hero.hurtTimer)) hero.hurtTimer = 0;
+  if (Number.isFinite(hero.knockbackTimer)) hero.knockbackTimer = 0;
+  if (Number.isFinite(hero.knockbackVx)) hero.knockbackVx = 0;
+  if (Number.isFinite(hero.knockbackVy)) hero.knockbackVy = 0;
+
+  hero.vx = Number.isFinite(kbVx) ? kbVx : prevVx;
+  hero.vy = Number.isFinite(kbVy) ? kbVy : prevVy;
+  if (hero.vy < 0) hero.grounded = false;
 }
 
 function getSnakeMouthHitbox003(e) {
