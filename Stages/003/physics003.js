@@ -1,4 +1,4 @@
-// Stages/003/physics003.js // Updated: 2026-12-09 (Shaft Bounds + Snake/Scorpion/Dartman Routing + Poison Darts)
+// Stages/003/physics003.js // Updated: 2026-12-10 (Shaft Bounds + Snake/Scorpion/Dartman + Low-Flinch Poison Darts)
 "use strict";
 
 const SAND_DUST_SYSTEM = {
@@ -149,14 +149,14 @@ function stepPoisonDarts003(scr, dt) {
     d.y += (d.vy || 0) * dt;
     d.life = (d.life ?? 3.2) - dt;
 
-    // Remove dart if expired or hits shaft outer walls
     if (d.life <= 0 || d.x < innerLeft || d.x + (d.w || 18) > innerRight) {
       scr.darts.splice(i, 1);
       continue;
     }
 
-    // Check hit against hero during active gameplay
     if (typeof hero !== "undefined" && hero && typeof game !== "undefined" && game.state === "PLAY") {
+      if ((hero.invulnTimer || 0) > 0) continue;
+
       const hw = hero.w || 36;
       const hh = hero.h || 54;
       const dw = d.w || 18;
@@ -169,20 +169,19 @@ function stepPoisonDarts003(scr, dt) {
         d.y + dh > hero.y;
 
       if (hitHero) {
-        const knockVx = (d.vx || 0) >= 0 ? 130 : -130;
-        if (typeof damageHero === "function") {
-          damageHero(d.damage || 7, knockVx, -95, 0.45);
-        } else {
-          hero.hp = Math.max(0, (hero.hp || 0) - (d.damage || 7));
-          if (hero.hp <= 0) {
-            game.state = "GAMEOVER";
-            if (typeof SFX !== "undefined" && typeof SFX.syncBgm === "function") {
-              SFX.syncBgm();
-            }
-          }
+        const kbDir = (d.vx || 0) >= 0 ? 1 : -1;
+        // Tiny grounded flinch (22 px/s, 0 vertical lift) so darts don't launch the player
+        if (typeof applyControlledHeroHit003 === "function") {
+          applyControlledHeroHit003(d.damage || 7, kbDir * 22, 0, 0.55);
+        } else if (typeof damageHero === "function") {
+          damageHero(d.damage || 7, 0, 0, 0.55);
+          hero.vx = kbDir * 22;
+          hero.vy = 0;
+          if (Number.isFinite(hero.hurtTimer)) hero.hurtTimer = 0;
+          if (Number.isFinite(hero.knockbackTimer)) hero.knockbackTimer = 0;
+          if (Number.isFinite(hero.knockbackVx)) hero.knockbackVx = 0;
         }
 
-        // Apply/refresh 15-second poison status
         applyPoison003();
 
         if (Array.isArray(game.particles)) {
@@ -190,10 +189,10 @@ function stepPoisonDarts003(scr, dt) {
             game.particles.push({
               x: d.x + dw * 0.5,
               y: d.y + dh * 0.5,
-              vx: (Math.random() - 0.5) * 75,
-              vy: -20 - Math.random() * 45,
+              vx: (Math.random() - 0.5) * 65,
+              vy: -20 - Math.random() * 40,
               size: 3.5,
-              color: "#4ade80",
+              color: p % 2 === 0 ? "#c084fc" : "#4ade80",
               life: 0.45,
               maxLife: 0.45
             });
@@ -204,87 +203,6 @@ function stepPoisonDarts003(scr, dt) {
       }
     }
   }
-}
-
-// Built-in fallback AI if stage003.js does not define stepDartmanEnemy003
-function defaultStepDartman003(e, scr, atkMult) {
-  const dt = 1 / 60;
-  if (!e.alive || e.hp <= 0) {
-    e.alive = false;
-    e.state = "DEAD";
-    e.vx = 0;
-    return true;
-  }
-
-  if ((e.hurtTimer || 0) > 0) e.hurtTimer = Math.max(0, e.hurtTimer - dt);
-  if ((e.stunTimer || 0) > 0) {
-    e.stunTimer = Math.max(0, e.stunTimer - dt);
-    e.vx = 0;
-    return true;
-  }
-
-  e.cooldown = Math.max(0, (e.cooldown || 0) - dt);
-  e.animTimer = (e.animTimer || 0) + dt;
-
-  const hasHero = typeof hero !== "undefined" && hero && Number.isFinite(hero.x);
-  const dx = hasHero ? (hero.x + (hero.w || 36) * 0.5) - (e.x + (e.w || 34) * 0.5) : 9999;
-  const dy = hasHero ? Math.abs((hero.y + (hero.h || 54) * 0.5) - (e.y + (e.h || 56) * 0.5)) : 9999;
-  const inSight = hasHero && Math.abs(dx) <= 340 && dy <= 76;
-
-  if (!e.state) e.state = "PATROL";
-
-  if (e.state === "DART_DRAW" || e.state === "DART_AIM" || e.state === "DART_FIRE") {
-    e.vx = 0;
-    e.shootTimer = (e.shootTimer || 0) + dt;
-    if (e.shootTimer < 0.18) {
-      e.state = "DART_DRAW";
-    } else if (e.shootTimer < 0.52) {
-      e.state = "DART_AIM";
-    } else if (e.shootTimer < 0.82) {
-      e.state = "DART_FIRE";
-      if (!e._dartFiredThisVolley) {
-        e._dartFiredThisVolley = true;
-        spawnPoisonDart003(scr, e, atkMult);
-      }
-    } else {
-      e.state = "PATROL";
-      e.shootTimer = 0;
-      e._dartFiredThisVolley = false;
-      e.cooldown = 1.65;
-    }
-    return true;
-  }
-
-  if (inSight && e.cooldown <= 0) {
-    e.facing = dx >= 0 ? 1 : -1;
-    e.vx = 0;
-    e.state = "DART_DRAW";
-    e.shootTimer = 0;
-    e._dartFiredThisVolley = false;
-    return true;
-  }
-
-  // Patrol platform bounds safely
-  const speed = 56;
-  e.facing = e.facing === -1 ? -1 : 1;
-  e.vx = e.facing * speed;
-  e.x += e.vx * dt;
-
-  const minX = Number.isFinite(e.patrolMinX) ? e.patrolMinX : BOOK003_CFG.wallW + 8;
-  const maxX = Number.isFinite(e.patrolMaxX)
-    ? e.patrolMaxX
-    : ((scr?.worldW || BOOK003_CFG.worldW) - BOOK003_CFG.wallW - (e.w || 34) - 8);
-
-  if (e.x <= minX) {
-    e.x = minX;
-    e.facing = 1;
-  } else if (e.x >= maxX) {
-    e.x = maxX;
-    e.facing = -1;
-  }
-
-  e.state = "PATROL";
-  return true;
 }
 
 function stepWeather003(scr) {
@@ -299,7 +217,6 @@ function stepWeather003(scr) {
   SAND_DUST_SYSTEM.step(dt, worldW, worldH);
   stepPoisonDarts003(scr, dt);
 
-  // Clear poison automatically upon entering a new floor
   if (scr && !scr._poisonFloorChecked) {
     scr._poisonFloorChecked = true;
     clearPoisonOnFloorTransition003(scr);
@@ -309,7 +226,6 @@ function stepWeather003(scr) {
     scr.poisonHealedBannerTimer = Math.max(0, scr.poisonHealedBannerTimer - dt);
   }
 
-  // Keep dead scorpion & dartman display timers ticking even if shared physics skips !e.alive
   if (scr && Array.isArray(scr.enemies)) {
     for (const e of scr.enemies) {
       if (e && (e.kind === "scorpion" || e.kind === "dartman") && (!e.alive || e.hp <= 0)) {
@@ -335,7 +251,9 @@ function stepWeather003(scr) {
       hero.poisonTickTimer = 15.0;
       hero.poisonTimer = 15.0;
 
-      if (typeof damageHero === "function") {
+      if (typeof applyControlledHeroHit003 === "function") {
+        applyControlledHeroHit003(3, hero.vx || 0, hero.vy || 0, 0);
+      } else if (typeof damageHero === "function") {
         damageHero(3, 0, 0, 0);
       } else {
         hero.hp = Math.max(0, (hero.hp || 0) - 3);
@@ -355,7 +273,7 @@ function stepWeather003(scr) {
             vx: (Math.random() - 0.5) * 45,
             vy: -25 - Math.random() * 40,
             size: 4,
-            color: "#4ade80",
+            color: i % 2 === 0 ? "#c084fc" : "#4ade80",
             life: 0.55,
             maxLife: 0.55
           });
@@ -371,8 +289,6 @@ function stepWeather003(scr) {
 
 function stepEnemy003(e, scr, atkMult, playerSawEnemy) {
   if (!e) return false;
-
-  // Let shared js/physics.js handle the Start-Room Hat Alien AI & hat drop
   if (e.kind === "alien") return false;
 
   if (e.kind === "snake") {
@@ -393,7 +309,7 @@ function stepEnemy003(e, scr, atkMult, playerSawEnemy) {
     if (typeof stepDartmanEnemy003 === "function") {
       return stepDartmanEnemy003(e, scr, atkMult, playerSawEnemy);
     }
-    return defaultStepDartman003(e, scr, atkMult);
+    return true;
   }
 
   return false;
