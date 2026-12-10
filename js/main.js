@@ -1264,17 +1264,32 @@ function loop(now) {
 function isBookAlreadyRegistered(id) {
   if (typeof globalThis === "undefined" || !globalThis.UBBooks) return false;
   const reg = globalThis.UBBooks;
-  if (typeof reg.get === "function" && (reg.get(id) || reg.get(Number(id)))) return true;
 
-  const list =
-    typeof reg.list === "function" ? reg.list() :
-    typeof reg.getAll === "function" ? reg.getAll() :
-    Array.isArray(reg.books) ? reg.books :
-    Array.isArray(reg._books) ? reg._books : [];
+  try {
+    if (typeof reg.has === "function") {
+      return Boolean(reg.has(id));
+    }
 
-  return list.some(
-    (b) => b && (String(b.id || b.stageId || b.book || "").padStart(3, "0") === id)
-  );
+    const list =
+      typeof reg.list === "function" ? reg.list() :
+      typeof reg.getAll === "function" ? reg.getAll() :
+      Array.isArray(reg.books) ? reg.books :
+      Array.isArray(reg._books) ? reg._books : null;
+
+    if (Array.isArray(list)) {
+      return list.some(
+        (b) => b && (String(b.id || b.stageId || b.book || "").padStart(3, "0") === id)
+      );
+    }
+
+    if (typeof reg.get === "function") {
+      return Boolean(reg.get(id));
+    }
+  } catch (_) {
+    return false;
+  }
+
+  return false;
 }
 
 async function probeUrlExists(url) {
@@ -1344,26 +1359,29 @@ function syncRegisteredBooks() {
 async function discoverStageBooks(maxBooks = 20) {
   if (typeof globalThis === "undefined" || !globalThis.UBBooks) return;
 
-  for (let n = 1; n <= maxBooks; n++) {
-    const id = String(n).padStart(3, "0");
-    if (isBookAlreadyRegistered(id)) continue;
+  try {
+    for (let n = 1; n <= maxBooks; n++) {
+      const id = String(n).padStart(3, "0");
+      if (isBookAlreadyRegistered(id)) continue;
 
-    // Probe both Stages/00X/book.js and Stages/00X/book00X.js without triggering 404 script errors
-    const candidates = [
-      new URL(`./Stages/${id}/book.js`, window.location.href).href,
-      new URL(`./Stages/${id}/book${id}.js`, window.location.href).href
-    ];
+      const candidates = [
+        new URL(`./Stages/${id}/book.js`, window.location.href).href,
+        new URL(`./Stages/${id}/book${id}.js`, window.location.href).href
+      ];
 
-    let found = false;
-    for (const url of candidates) {
-      if (await probeUrlExists(url)) {
-        await loadBookMetaScript(url);
-        found = true;
-        break;
+      let found = false;
+      for (const url of candidates) {
+        if (await probeUrlExists(url)) {
+          await loadBookMetaScript(url);
+          found = true;
+          break;
+        }
       }
-    }
 
-    if (!found) break;
+      if (!found) break;
+    }
+  } catch (err) {
+    console.warn("[main] Book discovery stopped:", err);
   }
 
   syncRegisteredBooks();
