@@ -518,13 +518,56 @@ const STAGE003_ASSETS = {
   areAssetsReady: areStage003AssetsReady
 };
 
+const BOOK003_META = {
+  id: "003",
+  bookNo: "BOOK 03",
+
+  titleEn: "IN THE SAND",
+  titleZh: "黃沙地穴",
+  titleJp: "砂穴ダイブ",
+  subtitle: "DESCENDING SHAFTS • LOW TUNNELS • VENOM FOES",
+  themeColor: "#c88a3e",
+  accentColor: "#166534",
+  coverStem: "book",
+  coverTheme: "amber",
+
+  stageName: "IN THE SAND 黃沙地穴",
+  scoreLabel: "Stage 003 · In the Sand",
+
+  layoutFile: null,
+  musicFile: "music003.mp3",
+  backgroundKeys: ["bg001", "bg002", "bg003", "bg004"],
+
+  timeLimit: 600
+};
+
 if (typeof window !== "undefined") {
   window.STAGE003_ASSETS = STAGE003_ASSETS;
   if (window.StageLoadGate) {
     window.StageLoadGate.registerCheck((scr) => {
-      if (!scr || (typeof game !== "undefined" && game.book !== 3 && game.stage !== "003")) return true;
+      const sid = String(
+        (scr && scr.stageId) ||
+        (typeof game !== "undefined" && (game.stageId || game.stage || game.book)) ||
+        ""
+      ).padStart(3, "0");
+      if (!scr || sid !== "003") return true;
       return areStage003AssetsReady(scr);
     });
+  }
+}
+
+if (typeof globalThis !== "undefined" && globalThis.UBBooks && typeof globalThis.UBBooks.register === "function") {
+  const reg = globalThis.UBBooks;
+  const existing = typeof reg.list === "function"
+    ? reg.list()
+    : (typeof reg.getAll === "function" ? reg.getAll() : (reg.books || reg._books || []));
+  const alreadyRegistered =
+    (typeof reg.get === "function" && (reg.get("003") || reg.get(3))) ||
+    (Array.isArray(existing) && existing.some((b) => b && (String(b.id).padStart(3, "0") === "003" || Number(b.book) === 3)));
+
+  if (!alreadyRegistered) {
+    const bookScriptUrl = resolveStage003AssetUrl("book.js");
+    reg.register(bookScriptUrl, { ...BOOK003_META });
   }
 }
 
