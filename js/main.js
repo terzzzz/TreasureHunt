@@ -1,4 +1,4 @@
-// js/main.js // Updated: 2026-12-08 (Book 3 Start-Room Alien-Only + Outer-Wall Bounds Guard)
+// js/main.js // Updated: 2026-12-10 (Flashy Violet Poison HP Bar + PSN Status Icon + Poison Reset)
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
@@ -121,6 +121,43 @@ function updatePortraitAwareCamera(dt = DT, snap = false) {
   }
 }
 
+function drawPoisonStatusIcon(x, y, w, h, pulse) {
+  ctx.save();
+  // Pulsing violet badge next to the health bar
+  ctx.fillStyle = pulse > 0.5 ? "rgba(88, 28, 135, 0.96)" : "rgba(59, 7, 100, 0.96)";
+  ctx.strokeStyle = pulse > 0.5 ? "#f0abfc" : "#a855f7";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, 4);
+  else ctx.rect(x, y, w, h);
+  ctx.fill();
+  ctx.stroke();
+
+  // Mini venom skull / droplet emblem on left of badge
+  const ix = x + 9;
+  const iy = y + h * 0.5;
+  ctx.fillStyle = pulse > 0.5 ? "#e879f9" : "#c084fc";
+  ctx.beginPath();
+  ctx.arc(ix, iy - 1, 4.2, Math.PI, 0);
+  ctx.lineTo(ix + 3.2, iy + 3.2);
+  ctx.lineTo(ix - 3.2, iy + 3.2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Toxic green eyes
+  ctx.fillStyle = "#4ade80";
+  ctx.fillRect(ix - 2.3, iy - 1.5, 1.6, 1.6);
+  ctx.fillRect(ix + 0.7, iy - 1.5, 1.6, 1.6);
+
+  // "PSN" label
+  ctx.fillStyle = "#fae8ff";
+  ctx.font = 'bold 10.5px "Courier New", monospace';
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText("PSN", x + 17, y + h * 0.5 + 0.5);
+  ctx.restore();
+}
+
 function drawPortraitHUD() {
   const cw = PORTRAIT_VIEW.canvasW;
   game.hudButtons.length = 0;
@@ -144,19 +181,43 @@ function drawPortraitHUD() {
   const hpW = 118;
   const hpH = 15;
   const hpRatio = Math.max(0, Math.min(1, (hero.hp || 0) / Math.max(1, hero.maxHp || 100)));
+  const isPoisoned = Boolean(hero.poisoned);
+  const poisonPulse = isPoisoned ? (0.5 + 0.5 * Math.sin(performance.now() * 0.012)) : 0;
 
-  ctx.fillStyle = "#1e293b";
+  ctx.save();
+  if (isPoisoned) {
+    ctx.shadowColor = "#d946ef";
+    ctx.shadowBlur = 4 + 5 * poisonPulse;
+  }
+  ctx.fillStyle = isPoisoned ? "#2e1065" : "#1e293b";
   ctx.fillRect(hpX, hpY, hpW, hpH);
-  ctx.fillStyle = hpRatio > 0.5 ? "#22c55e" : (hpRatio > 0.25 ? "#f59e0b" : "#ef4444");
+
+  if (isPoisoned) {
+    // Flashy violet pulse while poisoned until healed
+    ctx.fillStyle = poisonPulse > 0.5 ? "#d946ef" : "#7e22ce";
+  } else {
+    ctx.fillStyle = hpRatio > 0.5 ? "#22c55e" : (hpRatio > 0.25 ? "#f59e0b" : "#ef4444");
+  }
   ctx.fillRect(hpX + 1, hpY + 1, Math.max(0, (hpW - 2) * hpRatio), hpH - 2);
-  ctx.strokeStyle = "#94a3b8";
-  ctx.lineWidth = 1;
+
+  if (isPoisoned && hpRatio > 0) {
+    ctx.fillStyle = `rgba(245, 208, 254, ${(0.18 + 0.28 * poisonPulse).toFixed(2)})`;
+    ctx.fillRect(hpX + 1, hpY + 1, Math.max(0, (hpW - 2) * hpRatio), 4);
+  }
+
+  ctx.strokeStyle = isPoisoned ? (poisonPulse > 0.5 ? "#f5d0fe" : "#a855f7") : "#94a3b8";
+  ctx.lineWidth = isPoisoned ? 1.5 : 1;
   ctx.strokeRect(hpX, hpY, hpW, hpH);
+  ctx.restore();
 
   ctx.fillStyle = "#ffffff";
   ctx.font = 'bold 11px "Courier New", monospace';
   ctx.textAlign = "center";
   ctx.fillText(`HP ${Math.max(0, Math.ceil(hero.hp))}/${hero.maxHp}`, hpX + hpW * 0.5, hpY + hpH * 0.5 + 0.5);
+
+  if (isPoisoned) {
+    drawPoisonStatusIcon(hpX + hpW + 5, hpY - 1, 42, hpH + 2, poisonPulse);
+  }
 
   ctx.textAlign = "right";
   ctx.font = 'bold 14px "Courier New", monospace';
@@ -446,6 +507,7 @@ function loadScreenObject(scr) {
   game.missiles.length = 0;
   if (Array.isArray(game.enemyProjectiles)) game.enemyProjectiles.length = 0;
   if (Array.isArray(game.shockwaves)) game.shockwaves.length = 0;
+  if (Array.isArray(scr.darts)) scr.darts.length = 0;
   game.particles.length = 0;
 
   if (typeof isSnowStageActive === "function" && isSnowStageActive(scr) && typeof SNOW_SYSTEM !== "undefined") {
@@ -628,6 +690,9 @@ function startNewRun() {
   Object.assign(hero, {
     hp: hero.maxHp,
     invulnTimer: 0,
+    poisoned: false,
+    poisonTickTimer: 0,
+    poisonTimer: 0,
     gunCooldown: 0,
     gunBurstRemaining: 0,
     gunReloadTimer: 0,
@@ -747,6 +812,12 @@ function returnToCharSelect() {
   game.bossArmed = false;
   game.bossDefeated = false;
   game.scoreboardOpenedThisRun = false;
+
+  if (typeof hero !== "undefined" && hero) {
+    hero.poisoned = false;
+    hero.poisonTickTimer = 0;
+    hero.poisonTimer = 0;
+  }
 
   game.bullets.length = 0;
   game.bones.length = 0;
@@ -956,6 +1027,10 @@ function renderFrame() {
     drawPortraitHUD();
   } else {
     drawHUD();
+    if (typeof hero !== "undefined" && hero && hero.poisoned) {
+      const poisonPulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.012);
+      drawPoisonStatusIcon(334, 10, 46, 18, poisonPulse);
+    }
     if (game.state === "VICTORY" || game.state === "GAMEOVER") {
       drawScoreboardShortcutButton(game.hudButtons, W - 134, 44, 114, 28);
     }
