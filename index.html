@@ -336,7 +336,7 @@
       const DESKTOP_W = 984;
       const DESKTOP_H = 621;
       const DESKTOP_RATIO = DESKTOP_W / DESKTOP_H;
-      const PORTRAIT_BASE_W = 540; // Narrower logical width enlarges all canvas UI & fonts ~1.8x on mobile
+      const PORTRAIT_BASE_W = 540;
 
       function isNonDesktopDevice() {
         const vv = window.visualViewport;
@@ -374,7 +374,6 @@
         const usePortrait = isNonDesktopDevice();
 
         if (usePortrait) {
-          // Rescale logical canvas to portrait (540px wide) so intro, char-select, and scoreboard are large & legible
           const screenAspect = vh >= vw ? (vh / vw) : (16 / 9);
           const logicalW = PORTRAIT_BASE_W;
           const logicalH = Math.max(780, Math.min(1180, Math.round(PORTRAIT_BASE_W * screenAspect)));
