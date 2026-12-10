@@ -1,4 +1,4 @@
-// js/main.js // Updated: 2026-12-10 (Flashy Violet Poison HP Bar + PSN Status Icon + Poison Reset)
+// js/main.js // Updated: 2026-12-10 (Left-of-HP Poison Icon + Flashy Purple Poison HP Bar in Portrait & Landscape)
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
@@ -121,11 +121,34 @@ function updatePortraitAwareCamera(dt = DT, snap = false) {
   }
 }
 
+function isGreenHudFill(style) {
+  if (typeof style !== "string") return false;
+  const s = style.trim();
+  if (s.startsWith("#") && (s.length === 7 || s.length === 9)) {
+    const r = parseInt(s.slice(1, 3), 16);
+    const g = parseInt(s.slice(3, 5), 16);
+    const b = parseInt(s.slice(5, 7), 16);
+    return g >= 110 && g > r + 25 && g > b + 25;
+  }
+  const m = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (m) {
+    const r = Number(m[1]);
+    const g = Number(m[2]);
+    const b = Number(m[3]);
+    return g >= 110 && g > r + 25 && g > b + 25;
+  }
+  return false;
+}
+
 function drawPoisonStatusIcon(x, y, w, h, pulse) {
   ctx.save();
-  // Pulsing violet badge next to the health bar
-  ctx.fillStyle = pulse > 0.5 ? "rgba(88, 28, 135, 0.96)" : "rgba(59, 7, 100, 0.96)";
-  ctx.strokeStyle = pulse > 0.5 ? "#f0abfc" : "#a855f7";
+  if (pulse > 0.5) {
+    ctx.shadowColor = "#e879f9";
+    ctx.shadowBlur = 6;
+  }
+  // Pulsing violet badge on the left of the HP label
+  ctx.fillStyle = pulse > 0.5 ? "rgba(107, 33, 168, 0.96)" : "rgba(59, 7, 100, 0.96)";
+  ctx.strokeStyle = pulse > 0.5 ? "#f5d0fe" : "#a855f7";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, 4);
@@ -133,10 +156,10 @@ function drawPoisonStatusIcon(x, y, w, h, pulse) {
   ctx.fill();
   ctx.stroke();
 
-  // Mini venom skull / droplet emblem on left of badge
+  // Mini venom skull / droplet emblem
   const ix = x + 9;
   const iy = y + h * 0.5;
-  ctx.fillStyle = pulse > 0.5 ? "#e879f9" : "#c084fc";
+  ctx.fillStyle = pulse > 0.5 ? "#f0abfc" : "#c084fc";
   ctx.beginPath();
   ctx.arc(ix, iy - 1, 4.2, Math.PI, 0);
   ctx.lineTo(ix + 3.2, iy + 3.2);
@@ -158,6 +181,56 @@ function drawPoisonStatusIcon(x, y, w, h, pulse) {
   ctx.restore();
 }
 
+function drawLandscapeHudWithPoisonSupport() {
+  const isPoisoned = Boolean(typeof hero !== "undefined" && hero && hero.poisoned);
+  if (!isPoisoned) {
+    drawHUD();
+    return;
+  }
+
+  const poisonPulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.014);
+  const origFillRect = ctx.fillRect;
+  const origFillText = ctx.fillText;
+  let detectedHpX = null;
+
+  ctx.fillText = function(text, x, y, maxWidth) {
+    if (y < 40 && typeof text === "string" && text.includes("HP")) {
+      detectedHpX = x;
+    }
+    return maxWidth !== undefined
+      ? origFillText.call(this, text, x, y, maxWidth)
+      : origFillText.call(this, text, x, y);
+  };
+
+  ctx.fillRect = function(x, y, w, h) {
+    if (y >= 4 && y <= 28 && h >= 6 && h <= 22 && x >= 165 && x <= 345 && isGreenHudFill(this.fillStyle)) {
+      const prevStyle = this.fillStyle;
+      this.fillStyle = poisonPulse > 0.5 ? "#d946ef" : "#7e22ce";
+      origFillRect.call(this, x, y, w, h);
+      if (w > 2) {
+        this.fillStyle = `rgba(250, 232, 255, ${(0.22 + 0.32 * poisonPulse).toFixed(2)})`;
+        origFillRect.call(this, x, y, w, Math.max(2, Math.floor(h * 0.35)));
+      }
+      this.fillStyle = prevStyle;
+      return;
+    }
+    return origFillRect.call(this, x, y, w, h);
+  };
+
+  try {
+    drawHUD();
+  } finally {
+    ctx.fillRect = origFillRect;
+    ctx.fillText = origFillText;
+  }
+
+  // Place poison icon directly on the left of "HP命:"
+  const iconW = 42;
+  const iconH = 18;
+  const iconX = Math.max(118, (detectedHpX !== null ? Math.round(detectedHpX) - iconW - 4 : 134));
+  drawPoisonStatusIcon(iconX, 9, iconW, iconH, poisonPulse);
+}
+
 function drawPortraitHUD() {
   const cw = PORTRAIT_VIEW.canvasW;
   game.hudButtons.length = 0;
@@ -170,30 +243,36 @@ function drawPortraitHUD() {
 
   ctx.textBaseline = "middle";
 
+  const isPoisoned = Boolean(hero.poisoned);
+  const poisonPulse = isPoisoned ? (0.5 + 0.5 * Math.sin(performance.now() * 0.014)) : 0;
+
   const hunterName = hero.identity?.displayName || hero.identity?.name || "HUNTER";
   ctx.fillStyle = "#facc15";
   ctx.font = 'bold 14px "Courier New", monospace';
   ctx.textAlign = "left";
-  ctx.fillText(hunterName, 10, 17);
+  ctx.fillText(hunterName, 10, 17, isPoisoned ? 106 : 150);
 
   const hpX = 168;
   const hpY = 9;
   const hpW = 118;
   const hpH = 15;
   const hpRatio = Math.max(0, Math.min(1, (hero.hp || 0) / Math.max(1, hero.maxHp || 100)));
-  const isPoisoned = Boolean(hero.poisoned);
-  const poisonPulse = isPoisoned ? (0.5 + 0.5 * Math.sin(performance.now() * 0.012)) : 0;
+
+  if (isPoisoned) {
+    // Place poison icon directly on the left of the HP bar/text
+    drawPoisonStatusIcon(hpX - 46, hpY - 1, 42, hpH + 2, poisonPulse);
+  }
 
   ctx.save();
   if (isPoisoned) {
     ctx.shadowColor = "#d946ef";
-    ctx.shadowBlur = 4 + 5 * poisonPulse;
+    ctx.shadowBlur = 4 + 6 * poisonPulse;
   }
   ctx.fillStyle = isPoisoned ? "#2e1065" : "#1e293b";
   ctx.fillRect(hpX, hpY, hpW, hpH);
 
   if (isPoisoned) {
-    // Flashy violet pulse while poisoned until healed
+    // Flashy purple pulse while poisoned until healed
     ctx.fillStyle = poisonPulse > 0.5 ? "#d946ef" : "#7e22ce";
   } else {
     ctx.fillStyle = hpRatio > 0.5 ? "#22c55e" : (hpRatio > 0.25 ? "#f59e0b" : "#ef4444");
@@ -201,7 +280,7 @@ function drawPortraitHUD() {
   ctx.fillRect(hpX + 1, hpY + 1, Math.max(0, (hpW - 2) * hpRatio), hpH - 2);
 
   if (isPoisoned && hpRatio > 0) {
-    ctx.fillStyle = `rgba(245, 208, 254, ${(0.18 + 0.28 * poisonPulse).toFixed(2)})`;
+    ctx.fillStyle = `rgba(250, 232, 255, ${(0.22 + 0.32 * poisonPulse).toFixed(2)})`;
     ctx.fillRect(hpX + 1, hpY + 1, Math.max(0, (hpW - 2) * hpRatio), 4);
   }
 
@@ -214,10 +293,6 @@ function drawPortraitHUD() {
   ctx.font = 'bold 11px "Courier New", monospace';
   ctx.textAlign = "center";
   ctx.fillText(`HP ${Math.max(0, Math.ceil(hero.hp))}/${hero.maxHp}`, hpX + hpW * 0.5, hpY + hpH * 0.5 + 0.5);
-
-  if (isPoisoned) {
-    drawPoisonStatusIcon(hpX + hpW + 5, hpY - 1, 42, hpH + 2, poisonPulse);
-  }
 
   ctx.textAlign = "right";
   ctx.font = 'bold 14px "Courier New", monospace';
@@ -1026,11 +1101,7 @@ function renderFrame() {
   if (PORTRAIT_VIEW.isPortrait) {
     drawPortraitHUD();
   } else {
-    drawHUD();
-    if (typeof hero !== "undefined" && hero && hero.poisoned) {
-      const poisonPulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.012);
-      drawPoisonStatusIcon(334, 10, 46, 18, poisonPulse);
-    }
+    drawLandscapeHudWithPoisonSupport();
     if (game.state === "VICTORY" || game.state === "GAMEOVER") {
       drawScoreboardShortcutButton(game.hudButtons, W - 134, 44, 114, 28);
     }
