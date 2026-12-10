@@ -1,4 +1,4 @@
-// js/main.js // Updated: 2026-12-10 (Left-of-HP Poison Icon + Flashy Purple Poison HP Bar in Portrait & Landscape)
+// js/main.js // Updated: 2026-12-10 (Left-of-HP Poison Icon + Flashy Purple HP + Mucus Slow Countdown Badge in Portrait & Landscape)
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
@@ -181,14 +181,57 @@ function drawPoisonStatusIcon(x, y, w, h, pulse) {
   ctx.restore();
 }
 
+function drawSlowStatusIcon(x, y, w, h, secRemaining, pulse) {
+  ctx.save();
+  if (pulse > 0.5) {
+    ctx.shadowColor = "#84cc16";
+    ctx.shadowBlur = 5;
+  }
+  // Slime-green slow badge with remaining seconds countdown
+  ctx.fillStyle = pulse > 0.5 ? "rgba(54, 83, 20, 0.96)" : "rgba(26, 46, 5, 0.96)";
+  ctx.strokeStyle = pulse > 0.5 ? "#d9f99d" : "#84cc16";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, 4);
+  else ctx.rect(x, y, w, h);
+  ctx.fill();
+  ctx.stroke();
+
+  // Dripping slime droplet icon
+  const ix = x + 8;
+  const iy = y + h * 0.5;
+  ctx.fillStyle = pulse > 0.5 ? "#bef264" : "#84cc16";
+  ctx.beginPath();
+  ctx.moveTo(ix, iy - 4.5);
+  ctx.quadraticCurveTo(ix + 4.2, iy + 0.5, ix + 3.2, iy + 3.0);
+  ctx.arc(ix, iy + 2.2, 3.2, 0.25, Math.PI - 0.25);
+  ctx.quadraticCurveTo(ix - 4.2, iy + 0.5, ix, iy - 4.5);
+  ctx.closePath();
+  ctx.fill();
+
+  // "SLW 2.5s" countdown label
+  ctx.fillStyle = "#ecfccb";
+  ctx.font = 'bold 10px "Courier New", monospace';
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  const secStr = `${Math.max(0, secRemaining).toFixed(1)}s`;
+  ctx.fillText(`SLW ${secStr}`, x + 14, y + h * 0.5 + 0.5, w - 16);
+  ctx.restore();
+}
+
 function drawLandscapeHudWithPoisonSupport() {
   const isPoisoned = Boolean(typeof hero !== "undefined" && hero && hero.poisoned);
-  if (!isPoisoned) {
+  const slowRem = typeof hero !== "undefined" && hero ? Math.max(0, Number(hero.mucusSlowTimer || 0)) : 0;
+  const isSlowed = slowRem > 0;
+
+  if (!isPoisoned && !isSlowed) {
     drawHUD();
     return;
   }
 
-  const poisonPulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.014);
+  const nowMs = performance.now();
+  const poisonPulse = isPoisoned ? (0.5 + 0.5 * Math.sin(nowMs * 0.014)) : 0;
+  const slowPulse = isSlowed ? (0.5 + 0.5 * Math.sin(nowMs * 0.012)) : 0;
   const origFillRect = ctx.fillRect;
   const origFillText = ctx.fillText;
   let detectedHpX = null;
@@ -203,7 +246,7 @@ function drawLandscapeHudWithPoisonSupport() {
   };
 
   ctx.fillRect = function(x, y, w, h) {
-    if (y >= 4 && y <= 28 && h >= 6 && h <= 22 && x >= 165 && x <= 345 && isGreenHudFill(this.fillStyle)) {
+    if (isPoisoned && y >= 4 && y <= 28 && h >= 6 && h <= 22 && x >= 165 && x <= 345 && isGreenHudFill(this.fillStyle)) {
       const prevStyle = this.fillStyle;
       this.fillStyle = poisonPulse > 0.5 ? "#d946ef" : "#7e22ce";
       origFillRect.call(this, x, y, w, h);
@@ -224,11 +267,20 @@ function drawLandscapeHudWithPoisonSupport() {
     ctx.fillText = origFillText;
   }
 
-  // Place poison icon directly on the left of "HP命:"
-  const iconW = 42;
-  const iconH = 18;
-  const iconX = Math.max(118, (detectedHpX !== null ? Math.round(detectedHpX) - iconW - 4 : 134));
-  drawPoisonStatusIcon(iconX, 9, iconW, iconH, poisonPulse);
+  const baseHpX = detectedHpX !== null ? Math.round(detectedHpX) : 180;
+
+  if (isPoisoned) {
+    // Place poison icon directly on the left of "HP命:"
+    const iconW = 42;
+    const iconH = 18;
+    const iconX = Math.max(118, baseHpX - iconW - 4);
+    drawPoisonStatusIcon(iconX, 9, iconW, iconH, poisonPulse);
+  }
+
+  if (isSlowed) {
+    // Place mucus slow countdown pill cleanly below the HP bar
+    drawSlowStatusIcon(baseHpX, 29, 76, 16, slowRem, slowPulse);
+  }
 }
 
 function drawPortraitHUD() {
@@ -243,8 +295,12 @@ function drawPortraitHUD() {
 
   ctx.textBaseline = "middle";
 
+  const nowMs = performance.now();
   const isPoisoned = Boolean(hero.poisoned);
-  const poisonPulse = isPoisoned ? (0.5 + 0.5 * Math.sin(performance.now() * 0.014)) : 0;
+  const poisonPulse = isPoisoned ? (0.5 + 0.5 * Math.sin(nowMs * 0.014)) : 0;
+  const slowRem = Math.max(0, Number(hero.mucusSlowTimer || 0));
+  const isSlowed = slowRem > 0;
+  const slowPulse = isSlowed ? (0.5 + 0.5 * Math.sin(nowMs * 0.012)) : 0;
 
   const hunterName = hero.identity?.displayName || hero.identity?.name || "HUNTER";
   ctx.fillStyle = "#facc15";
@@ -261,6 +317,11 @@ function drawPortraitHUD() {
   if (isPoisoned) {
     // Place poison icon directly on the left of the HP bar/text
     drawPoisonStatusIcon(hpX - 46, hpY - 1, 42, hpH + 2, poisonPulse);
+  }
+
+  if (isSlowed) {
+    // Place mucus slow countdown badge on the right of the HP bar (fits cleanly before RM:X)
+    drawSlowStatusIcon(hpX + hpW + 5, hpY - 1, 68, hpH + 2, slowRem, slowPulse);
   }
 
   ctx.save();
@@ -583,6 +644,7 @@ function loadScreenObject(scr) {
   if (Array.isArray(game.enemyProjectiles)) game.enemyProjectiles.length = 0;
   if (Array.isArray(game.shockwaves)) game.shockwaves.length = 0;
   if (Array.isArray(scr.darts)) scr.darts.length = 0;
+  if (Array.isArray(scr.mucusBalls)) scr.mucusBalls.length = 0;
   game.particles.length = 0;
 
   if (typeof isSnowStageActive === "function" && isSnowStageActive(scr) && typeof SNOW_SYSTEM !== "undefined") {
@@ -768,6 +830,7 @@ function startNewRun() {
     poisoned: false,
     poisonTickTimer: 0,
     poisonTimer: 0,
+    mucusSlowTimer: 0,
     gunCooldown: 0,
     gunBurstRemaining: 0,
     gunReloadTimer: 0,
@@ -892,6 +955,7 @@ function returnToCharSelect() {
     hero.poisoned = false;
     hero.poisonTickTimer = 0;
     hero.poisonTimer = 0;
+    hero.mucusSlowTimer = 0;
   }
 
   game.bullets.length = 0;
