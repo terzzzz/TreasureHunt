@@ -969,7 +969,9 @@ const EXTRA_SPRITES = (() => {
   };
 
   for (const [, p] of UBAssetIO.registeredBookPaths()) {
-    if (p.runtime) Object.assign(sprites, p.runtime.sprites(p));
+    if (p && p.runtime && typeof p.runtime.sprites === "function") {
+      Object.assign(sprites, p.runtime.sprites(p));
+    }
   }
 
   // Preserve sheet entry shapes if Snow Peak is not installed.
@@ -1353,4 +1355,4 @@ if (
     UBAssetIO.folderURL(stageManager.stageFolder) === UBAssetIO.dir001)
 ) {
   void initStage001();
-}
+} 
