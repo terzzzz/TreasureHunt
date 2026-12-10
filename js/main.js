@@ -1,4 +1,4 @@
-// js/main.js // Updated: 2026-12-10 (Book-Agnostic Runtime Lifecycle + Universal [B] Boss Door HUD in Portrait & Landscape)
+// js/main.js // Updated: 2026-12-10 (Book-Agnostic Runtime Lifecycle + Auto Stage Book Discovery + Universal [B] Boss Door HUD)
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
@@ -1258,4 +1258,128 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-requestAnimationFrame(loop);
+// ============================================================================
+// BOOK AUTO-DISCOVERY & RUNTIME REGISTRATION SYNC
+// ============================================================================
+function isBookAlreadyRegistered(id) {
+  if (typeof globalThis === "undefined" || !globalThis.UBBooks) return false;
+  const reg = globalThis.UBBooks;
+  if (typeof reg.get === "function" && (reg.get(id) || reg.get(Number(id)))) return true;
+
+  const list =
+    typeof reg.list === "function" ? reg.list() :
+    typeof reg.getAll === "function" ? reg.getAll() :
+    Array.isArray(reg.books) ? reg.books :
+    Array.isArray(reg._books) ? reg._books : [];
+
+  return list.some(
+    (b) => b && (String(b.id || b.stageId || b.book || "").padStart(3, "0") === id)
+  );
+}
+
+async function probeUrlExists(url) {
+  try {
+    const res = await fetch(url, { method: "HEAD", cache: "no-cache" });
+    if (res.ok) return true;
+    if (res.status === 405) {
+      const getRes = await fetch(url, { method: "GET", cache: "no-cache" });
+      return getRes.ok;
+    }
+  } catch (_) {}
+  return false;
+}
+
+function loadBookMetaScript(url) {
+  return new Promise((resolve) => {
+    const s = document.createElement("script");
+    s.src = url;
+    s.async = false;
+    s.onload = () => resolve(true);
+    s.onerror = () => {
+      s.remove();
+      resolve(false);
+    };
+    document.body.appendChild(s);
+  });
+}
+
+function syncRegisteredBooks() {
+  if (typeof globalThis === "undefined" || !globalThis.UBBooks || typeof globalThis.UBBooks.register !== "function") {
+    return;
+  }
+  const runtimeIds =
+    globalThis.UBBookRuntimes && typeof globalThis.UBBookRuntimes.list === "function"
+      ? globalThis.UBBookRuntimes.list().map((r) => String(r.id || "").padStart(3, "0"))
+      : ["001", "002", "003"];
+
+  for (const id of runtimeIds) {
+    if (!id || id === "000" || isBookAlreadyRegistered(id)) continue;
+    const rt = getActiveBookRuntime(id);
+    if (!rt) continue;
+
+    const scriptUrl = new URL(`./Stages/${id}/book.js`, window.location.href).href;
+    const meta = {
+      id,
+      bookNo: `BOOK ${id.replace(/^0+/, "") || "1"}`,
+      titleEn: rt.titleEn || (rt.stageName ? rt.stageName.split(" ")[0] : `BOOK ${id}`),
+      titleZh: rt.titleZh || rt.stageName || `第${Number(id)}冊`,
+      titleJp: rt.titleJp || "",
+      subtitle: rt.subtitle || "",
+      themeColor: rt.themeColor || "#c88a3e",
+      accentColor: rt.accentColor || "#166534",
+      coverStem: rt.coverStem || "book",
+      coverTheme: rt.coverTheme || "amber",
+      stageName: rt.stageName || `BOOK ${id}`,
+      scoreLabel: rt.scoreLabel || `Stage ${id}`,
+      layoutFile: null,
+      musicFile: `music${id}.mp3`,
+      backgroundKeys: rt.backgroundKeys || ["bg001", "bg002", "bg003", "bg004"],
+      timeLimit: rt.timeLimit || 600,
+      ...(rt.meta || {})
+    };
+    globalThis.UBBooks.register(scriptUrl, meta);
+  }
+}
+
+async function discoverStageBooks(maxBooks = 20) {
+  if (typeof globalThis === "undefined" || !globalThis.UBBooks) return;
+
+  for (let n = 1; n <= maxBooks; n++) {
+    const id = String(n).padStart(3, "0");
+    if (isBookAlreadyRegistered(id)) continue;
+
+    // Probe both Stages/00X/book.js and Stages/00X/book00X.js without triggering 404 script errors
+    const candidates = [
+      new URL(`./Stages/${id}/book.js`, window.location.href).href,
+      new URL(`./Stages/${id}/book${id}.js`, window.location.href).href
+    ];
+
+    let found = false;
+    for (const url of candidates) {
+      if (await probeUrlExists(url)) {
+        await loadBookMetaScript(url);
+        found = true;
+        break;
+      }
+    }
+
+    if (!found) break;
+  }
+
+  syncRegisteredBooks();
+}
+
+let _loopStarted = false;
+function startEngineLoopOnce() {
+  if (_loopStarted) return;
+  _loopStarted = true;
+  syncRegisteredBooks();
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+}
+
+const _discoveryTimeout = setTimeout(startEngineLoopOnce, 1500);
+discoverStageBooks().finally(() => {
+  clearTimeout(_discoveryTimeout);
+  startEngineLoopOnce();
+});
