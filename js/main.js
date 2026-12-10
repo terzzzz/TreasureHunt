@@ -1277,9 +1277,14 @@ function isBookAlreadyRegistered(id) {
       Array.isArray(reg._books) ? reg._books : null;
 
     if (Array.isArray(list)) {
-      return list.some(
-        (b) => b && (String(b.id || b.stageId || b.book || "").padStart(3, "0") === id)
-      );
+      const foundInList = list.some((b) => {
+        if (!b) return false;
+        const rawId = (typeof b === "string" || typeof b === "number")
+          ? String(b)
+          : String(b.id || b.stageId || b.book || "");
+        return rawId.padStart(3, "0") === id;
+      });
+      if (foundInList) return true;
     }
 
     if (typeof reg.get === "function") {
