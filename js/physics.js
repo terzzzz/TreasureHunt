@@ -1,4 +1,4 @@
-// js/physics.js // Core Physics, Projectiles, Camera & Shared Combat Engine
+// js/physics.js // Core Physics, Projectiles, Camera & Book-Agnostic Combat Engine
 "use strict";
 
 // Machine Gun & Bullet Pace Tuning
@@ -11,9 +11,11 @@ const BULLET_DROP_DIST_MULT = 0.42;
 // Normal Player Sight Range (used even when hero.traits.blind is active)
 const NORMAL_PLAYER_VISION_RANGE = 275;
 
-// Shared Projectile Impact Tuning
-const BOWMAN_ARROW_KNOCK_SCALE = 0.42;
-const BOWMAN_ARROW_STUN_SEC = 0.11;
+// Shared Enemy Projectile Impact Tuning
+const ENEMY_PROJECTILE_KNOCK_SCALE = 0.42;
+const ENEMY_PROJECTILE_STUN_SEC = 0.11;
+const BOWMAN_ARROW_KNOCK_SCALE = ENEMY_PROJECTILE_KNOCK_SCALE;
+const BOWMAN_ARROW_STUN_SEC = ENEMY_PROJECTILE_STUN_SEC;
 
 // Universal Low-HP Stun Tuning (< 30% HP)
 const ENEMY_LOW_HP_STUN_SEC = 0.8;
@@ -88,56 +90,97 @@ const hero = {
   identity: { code: "1", ...FALLBACK_TRAITS_DATA.roster["1"] }
 };
 
-/**
-- Resolves the active book's registered physics hooks from `UBBookRuntimes`.
- */
+// -----------------------------------------------------------------------------
+// Shared Physics Utilities (Used by Core & Any Book Module)
+// -----------------------------------------------------------------------------
+
+const UBPhysics = (() => {
+  function getDelta() {
+    return typeof DT === "number" && Number.isFinite(DT) ? DT : (1 / 60);
+  }
+
+  function getHooks(scr) {
+    const s = scr || game.activeScreen;
+    const id = String((s && s.stageId) || game.stageId || "001").padStart(3, "0");
+    return globalThis.UBBookRuntimes?.get?.(id)?.physics || null;
+  }
+
+  function patrolHorizontal(e, scr, fallbackSpeed, animRate = 1.0) {
+    const dt = getDelta();
+    e.animTimer = (e.animTimer || 0) + dt * animRate;
+    const speed = Math.abs(e.vx || fallbackSpeed);
+    e.vx = (e.facing || -1) * speed;
+    e.x += e.vx * dt;
+    if (e.x <= e.minX) {
+      e.x = e.minX;
+      e.vx = speed;
+    } else if (e.x + e.w >= e.maxX) {
+      e.x = e.maxX - e.w;
+      e.vx = -speed;
+    }
+    e.facing = e.vx < 0 ? -1 : 1;
+    snapEnemyToGround(scr, e);
+  }
+
+  function hasHorizontalLOS(scr, e, maxDy = 120, backRange = 110) {
+    const gx = e.x + e.w * 0.5;
+    const hx = hero.x + hero.w * 0.5;
+    const dx = hx - gx;
+    const absDx = Math.abs(dx);
+    if (Math.abs((hero.y + hero.h) - (e.y + e.h)) > maxDy) return false;
+
+    const inFront = (dx * (e.facing || 1) >= 0) && (absDx <= (e.visionRange || 420));
+    if (!inFront && absDx > backRange) return false;
+
+    const eyeY = e.y + e.h * 0.30;
+    const minRayX = Math.min(gx, hx);
+    const maxRayX = Math.max(gx, hx);
+    for (const s of (scr.solids || [])) {
+      if (s.w <= 36 && s.h > 40 && s.y <= eyeY && s.y + s.h >= eyeY) {
+        if (s.x + s.w > minRayX && s.x < maxRayX) return false;
+      }
+    }
+    return true;
+  }
+
+  return Object.freeze({ getDelta, getHooks, patrolHorizontal, hasHorizontalLOS });
+})();
+
+globalThis.UBPhysics = UBPhysics;
+
+// Public hook resolvers (retained for external callers)
 function getActivePhysicsHooks(scr) {
-  const s = scr || game.activeScreen;
-  const id = String((s && s.stageId) || game.stageId || "001").padStart(3, "0");
-  return globalThis.UBBookRuntimes?.get(id)?.physics || null;
+  return UBPhysics.getHooks(scr);
 }
 
-/**
-- Returns `true` when the active stage uses slope/snow mechanics (Book 002).
- */
 function isSlopeStageActive(scr) {
-  const hooks = getActivePhysicsHooks(scr);
-  if (hooks && typeof hooks.sampleSlopeFloorY === "function") return true;
-  return typeof isSnowStageActive002 === "function" && isSnowStageActive002(scr);
+  const hooks = UBPhysics.getHooks(scr);
+  return Boolean(hooks && typeof hooks.sampleSlopeFloorY === "function");
 }
 
-/**
-- Samples the active book's slope floor Y at `x`, or returns `null` on flat stages.
- */
 function sampleActiveSlopeY(scr, x) {
-  const hooks = getActivePhysicsHooks(scr);
-  if (hooks && typeof hooks.sampleSlopeFloorY === "function") {
-    return hooks.sampleSlopeFloorY(scr, x);
-  }
-  return typeof sampleSlopeFloorY002 === "function" ? sampleSlopeFloorY002(scr, x) : null;
+  const hooks = UBPhysics.getHooks(scr);
+  return (hooks && typeof hooks.sampleSlopeFloorY === "function")
+    ? hooks.sampleSlopeFloorY(scr, x)
+    : null;
 }
 
-/**
-- Samples the hero's foot contact `{ y, grade }` on active slopes, or returns `null`.
- */
 function getActiveHeroFootSlopeInfo(scr) {
-  const hooks = getActivePhysicsHooks(scr);
-  if (hooks && typeof hooks.getHeroFootSlopeInfo === "function") {
-    return hooks.getHeroFootSlopeInfo(scr);
-  }
-  return typeof getHeroFootSlopeInfo002 === "function" ? getHeroFootSlopeInfo002(scr) : null;
+  const hooks = UBPhysics.getHooks(scr);
+  return (hooks && typeof hooks.getHeroFootSlopeInfo === "function")
+    ? hooks.getHeroFootSlopeInfo(scr)
+    : null;
 }
 
-/**
-- Axis-aligned bounding box (AABB) intersection test returning `true` when rectangles `a` and `b` overlap.
- */
+function isEnemyUntargetable(e, scr) {
+  const hooks = UBPhysics.getHooks(scr);
+  return Boolean(hooks && typeof hooks.isEnemyUntargetable === "function" && hooks.isEnemyUntargetable(e));
+}
+
 function rectsOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
-/**
-- Emits `count` radial velocity particles at `(x, y)` with randomized angles, speeds, and lifetimes.
- */
 function spawnParticles(x, y, color, count = 8, speed = 160) {
   for (let i = 0; i < count; i++) {
     const ang = Math.random() * Math.PI * 2;
@@ -154,10 +197,6 @@ function spawnParticles(x, y, color, count = 8, speed = 160) {
   }
 }
 
-/**
-- Randomly distributes the three distinct treasure chests (`TREASURE_RELIC_DEFS`) across valid
-- floor, one-way, and slope surfaces inside a `TREASURE` room once per room entry.
- */
 function scatterTreasureRoomItems(scr) {
   if (!scr || scr._treasureScattered) return;
   const isTreasureVault = game.roomType === "TREASURE" || Boolean(scr.isFinal || scr.exit?.label === "VAULT");
@@ -170,17 +209,13 @@ function scatterTreasureRoomItems(scr) {
   const addSurfaceSpots = (surfaces) => {
     for (const s of (surfaces || [])) {
       if (s.w < 68 || s.y < 110 || s.y > game.worldH - 16) continue;
-      const margin = 28;
-      const step = 64;
-      for (let cx = s.x + margin; cx <= s.x + s.w - margin; cx += step) {
+      for (let cx = s.x + 28; cx <= s.x + s.w - 28; cx += 64) {
         const nearStart = cx < 175 && Math.abs(s.y - (game.worldH - 34)) < 50;
         const nearExit = scr.exit &&
           cx >= scr.exit.x - 36 &&
           cx <= scr.exit.x + scr.exit.w + 36 &&
           Math.abs(s.y - (scr.exit.y + scr.exit.h)) < 64;
-        if (!nearStart && !nearExit) {
-          spots.push({ x: cx, surfaceY: s.y });
-        }
+        if (!nearStart && !nearExit) spots.push({ x: cx, surfaceY: s.y });
       }
     }
   };
@@ -216,9 +251,7 @@ function scatterTreasureRoomItems(scr) {
       if (chosen.length === 3) break;
     }
   }
-  while (chosen.length < 3) {
-    chosen.push(spots[chosen.length % spots.length]);
-  }
+  while (chosen.length < 3) chosen.push(spots[chosen.length % spots.length]);
 
   TREASURE_RELIC_DEFS.forEach((def, idx) => {
     const spot = chosen[idx];
@@ -236,10 +269,6 @@ function scatterTreasureRoomItems(scr) {
   });
 }
 
-/**
-- Applies damage to the hunter if not currently invulnerable, triggering knockback velocity,
-- control lock, invulnerability frames, screen shake, and `GAMEOVER` state when HP reaches 0.
- */
 function damageHero(amount, knockDir, knockScale = 1.0, stunDuration = 0.25) {
   if (hero.invulnTimer > 0 || game.state !== "PLAY") return false;
   hero.hp = Math.max(0, hero.hp - amount);
@@ -260,17 +289,11 @@ function damageHero(amount, knockDir, knockScale = 1.0, stunDuration = 0.25) {
   return true;
 }
 
-/**
-- Returns the active viewport zoom factor (`1.0` in menus or debug mode, otherwise `game.camZoom`).
- */
 function getActiveCamZoom() {
   if (game.state !== "PLAY" && game.state !== "VICTORY_WALK") return 1.0;
   return game.debug ? 1.0 : (game.camZoom || 2.0);
 }
 
-/**
-- Smoothly interpolates `game.camX` and `game.camY` toward the hero's center clamped within world bounds.
- */
 function updateCamera() {
   const zoom = getActiveCamZoom();
   const viewW = W / zoom;
@@ -281,10 +304,6 @@ function updateCamera() {
   game.camY += (targetY - game.camY) * 0.16;
 }
 
-/**
-- Checks whether enemy `e` is inside the active camera view and within `NORMAL_PLAYER_VISION_RANGE`,
-- latching `e.seenByPlayer = true` so off-screen enemies remain dormant until spotted.
- */
 function hasPlayerSeenEnemy(e) {
   if (!e || !e.alive) return false;
   if (e.seenByPlayer) return true;
@@ -301,57 +320,38 @@ function hasPlayerSeenEnemy(e) {
     e.x < viewRight &&
     (e.y + e.h) > viewTop &&
     e.y < viewBottom;
-
   if (!onScreen) return false;
 
-  const heroCx = hero.x + hero.w * 0.5;
-  const heroCy = hero.y + hero.h * 0.5;
-  const enemyCx = e.x + e.w * 0.5;
-  const enemyCy = e.y + e.h * 0.5;
-  const dist = Math.hypot(enemyCx - heroCx, enemyCy - heroCy);
-
+  const dist = Math.hypot((e.x + e.w * 0.5) - (hero.x + hero.w * 0.5), (e.y + e.h * 0.5) - (hero.y + hero.h * 0.5));
   if (dist <= NORMAL_PLAYER_VISION_RANGE) {
     e.seenByPlayer = true;
     return true;
   }
-
   return false;
 }
 
-/**
-- Returns `true` when the hero is standing exclusively on a passable `oneWay` platform
-- (and not supported by a solid block or slope).
- */
 function canDropThroughOneWay(scr) {
   if (!hero.grounded || hero.onLadder) return false;
   const footY = hero.y + hero.h;
-  const onSolid = scr.solids.some(s =>
-    hero.x + hero.w > s.x &&
-    hero.x < s.x + s.w &&
-    Math.abs(footY - s.y) <= 4
+  const onSolid = (scr.solids || []).some(s =>
+    hero.x + hero.w > s.x && hero.x < s.x + s.w && Math.abs(footY - s.y) <= 4
   );
   if (onSolid) return false;
 
   const slopeInfo = getActiveHeroFootSlopeInfo(scr);
   if (slopeInfo && Math.abs(footY - slopeInfo.y) <= 5) return false;
 
-  return scr.oneWay.some(p =>
-    hero.x + hero.w > p.x &&
-    hero.x < p.x + p.w &&
-    Math.abs(footY - p.y) <= 6
+  return (scr.oneWay || []).some(p =>
+    hero.x + hero.w > p.x && hero.x < p.x + p.w && Math.abs(footY - p.y) <= 6
   );
 }
 
-/**
-- Advances one simulation step (`DT`) for the hunter.
- */
 function stepHero(input, scr) {
   const GRAVITY = 1380;
   const WALK_SPEED = hero.stats.walkSpeed;
   const CLIMB_SPEED = hero.stats.climbSpeed;
   const JUMP_VEL = hero.stats.jumpVel;
-  const hooks = getActivePhysicsHooks(scr);
-  const snowMode = isSlopeStageActive(scr);
+  const hooks = UBPhysics.getHooks(scr);
 
   if (game._cannonRoomRef !== scr) {
     game._cannonRoomRef = scr;
@@ -359,6 +359,8 @@ function stepHero(input, scr) {
     hero.hatAmmo = hero.hasMissileHat ? CANNON_ROUNDS_PER_ROOM : 0;
     if (Array.isArray(game.enemyProjectiles)) game.enemyProjectiles.length = 0;
     scatterTreasureRoomItems(scr);
+    if (typeof snapCameraZoomAndPosition === "function") snapCameraZoomAndPosition(scr);
+    if (hooks && typeof hooks.onRoomEnter === "function") hooks.onRoomEnter(scr);
   }
 
   if (hero.invulnTimer > 0) hero.invulnTimer = Math.max(0, hero.invulnTimer - DT);
@@ -387,9 +389,8 @@ function stepHero(input, scr) {
         hero.asthma = 0;
         hero.asthmaPending = false;
       }
-      if (snowMode && hero.grounded) {
-        hero.vx *= Math.pow(0.001, DT);
-        if (Math.abs(hero.vx) < 5) hero.vx = 0;
+      if (hooks && typeof hooks.applyStunFriction === "function") {
+        hooks.applyStunFriction(scr, true);
       } else {
         hero.vx = 0;
       }
@@ -407,9 +408,8 @@ function stepHero(input, scr) {
           hero.activeLadder = null;
           SFX.beep(180, 0.3, "sine", 0.09, 110);
           return;
-        } else {
-          hero.asthmaPending = true;
         }
+        hero.asthmaPending = true;
       }
     } else if (!hero.asthmaPending) {
       hero.asthma = Math.max(0, hero.asthma - hero.stats.fatigueDecayPerSec * DT);
@@ -437,13 +437,11 @@ function stepHero(input, scr) {
     if (hero.controlLockTimer <= 0) {
       if (hooks && typeof hooks.applyHeroMovement === "function") {
         hooks.applyHeroMovement(scr, moveDir, WALK_SPEED);
-      } else if (snowMode && typeof applyHeroMovement002 === "function") {
-        applyHeroMovement002(scr, moveDir, WALK_SPEED);
       } else {
         hero.vx = moveDir * WALK_SPEED;
       }
-    } else if (snowMode && hero.grounded) {
-      hero.vx *= Math.exp(-5.0 * DT);
+    } else if (hooks && typeof hooks.applyStunFriction === "function") {
+      hooks.applyStunFriction(scr, false);
     }
     hero.vy = Math.min(hero.vy + GRAVITY * DT, 760);
   } else if (!input.wHeld && !input.sHeld) {
@@ -454,11 +452,7 @@ function stepHero(input, scr) {
 
   let jumpedThisTick = false;
   const onOneWayOnly = canDropThroughOneWay(scr);
-  if (input.sHeld && onOneWayOnly) {
-    hero.downHoldTimer += DT;
-  } else {
-    hero.downHoldTimer = 0;
-  }
+  hero.downHoldTimer = (input.sHeld && onOneWayOnly) ? (hero.downHoldTimer + DT) : 0;
 
   if (((input.jumpPressed && input.sHeld) || hero.downHoldTimer >= 0.14) && onOneWayOnly) {
     hero.dropThroughTimer = 0.22;
@@ -475,8 +469,8 @@ function stepHero(input, scr) {
   resolveCollisions(scr, false, jumpedThisTick);
   hero.x = Math.max(0, Math.min(game.worldW - hero.w, hero.x));
 
-  const fallDeathLimit = snowMode ? (game.worldH + 22) : (game.worldH + 40);
-  if (hero.y > fallDeathLimit && game.state === "PLAY") {
+  const fallDeathMargin = hooks?.fallDeathMargin ?? 40;
+  if (hero.y > game.worldH + fallDeathMargin && game.state === "PLAY") {
     hero.hp = 0;
     game.state = "GAMEOVER";
     SFX.beep(110, 0.35, "sawtooth", 0.15, 45);
@@ -487,7 +481,7 @@ function stepHero(input, scr) {
   if (hero.traits.asthma && hero.asthmaPending && hero.grounded) {
     hero.asthmaPending = false;
     hero.asthmaStun = hero.stats.stunDurationSec;
-    if (!snowMode) hero.vx = 0;
+    if (!(hooks && typeof hooks.applyStunFriction === "function")) hero.vx = 0;
     SFX.beep(180, 0.3, "sine", 0.09, 110);
     return;
   }
@@ -526,15 +520,13 @@ function stepHero(input, scr) {
 
     hero.gunCooldown = GUN_SHOT_INTERVAL;
     hero.gunBurstRemaining--;
-    if (hero.gunBurstRemaining === 0) {
-      hero.gunReloadTimer = GUN_RELOAD_TIME;
-    }
+    if (hero.gunBurstRemaining === 0) hero.gunReloadTimer = GUN_RELOAD_TIME;
 
     SFX.beep(780, 0.065, "square", 0.09, 180);
 
     const barrelHit = findSurfaceHit(scr, shoulderX, shoulderY, muzzle.x, muzzle.y);
     if (barrelHit) {
-      spawnParticles(barrelHit.x, barrelHit.y, "#5c4033", 4, 80);
+      spawnParticles(barrelHit.x, barrelHit.y, hooks?.surfaceHitParticleColor || "#5c4033", 4, 80);
     } else {
       const bulletSpeed = hero.stats.bulletSpeed * BULLET_SPEED_MULT;
       game.bullets.push({
@@ -552,14 +544,12 @@ function stepHero(input, scr) {
   if (input.bonePressed && hero.bones > 0) {
     const dirX = Math.cos(hero.aimAngle);
     const dirY = Math.sin(hero.aimAngle);
-    const muzzleX = shoulderX + dirX * 18;
-    const muzzleY = shoulderY + dirY * 18;
     hero.bones--;
-    const boneSpeed = 480;
     game.bones.push({
-      x: muzzleX, y: muzzleY - 4,
-      vx: dirX * boneSpeed + hero.vx * 0.15,
-      vy: dirY * boneSpeed - 150,
+      x: shoulderX + dirX * 18,
+      y: shoulderY + dirY * 18 - 4,
+      vx: dirX * 480 + hero.vx * 0.15,
+      vy: dirY * 480 - 150,
       rot: 0
     });
     SFX.beep(440, 0.12, "triangle", 0.09, 680);
@@ -569,13 +559,12 @@ function stepHero(input, scr) {
     const dirX = Math.cos(hero.aimAngle);
     const dirY = Math.sin(hero.aimAngle);
     hero.hatAmmo--;
-    const launchSpeed = 420;
     game.missiles.push({
       x: shoulderX + dirX * 12,
       y: hero.y - 4,
       r: 11,
-      vx: dirX * launchSpeed + hero.vx * 0.25,
-      vy: dirY * launchSpeed - 140,
+      vx: dirX * 420 + hero.vx * 0.25,
+      vy: dirY * 420 - 140,
       rot: 0,
       spinDir: dirX >= 0 ? 1 : -1,
       timer: 0,
@@ -589,16 +578,12 @@ function stepHero(input, scr) {
   }
 }
 
-/**
-- Integrates the hero's X and Y displacement against solid blocks, ladder floor hatches,
-- sloped terrain, and one-way platforms, updating `hero.grounded`.
- */
 function resolveCollisions(scr, stunned, jumpedThisTick = false) {
   const onActiveLadder = hero.onLadder && hero.activeLadder;
   const wasGrounded = hero.grounded && !jumpedThisTick && !hero.onLadder;
 
   hero.x += hero.vx * DT;
-  for (const s of scr.solids) {
+  for (const s of (scr.solids || [])) {
     if (rectsOverlap(hero, s)) {
       if (onActiveLadder && s.y < game.worldH - 40 && Math.abs((hero.y + hero.h) - s.y) <= 18) continue;
       if (hero.vx > 0) hero.x = s.x - hero.w;
@@ -611,13 +596,12 @@ function resolveCollisions(scr, stunned, jumpedThisTick = false) {
   hero.y += hero.vy * DT;
   hero.grounded = false;
 
-  for (const s of scr.solids) {
+  for (const s of (scr.solids || [])) {
     if (onActiveLadder && s.y < game.worldH - 40) {
       const overlapsLadderX = s.x < hero.activeLadder.x + hero.activeLadder.w + 8 &&
                               s.x + s.w > hero.activeLadder.x - 8;
       if (overlapsLadderX) continue;
     }
-
     if (rectsOverlap(hero, s)) {
       if (hero.vy > 0) {
         hero.y = s.y - hero.h;
@@ -648,12 +632,7 @@ function resolveCollisions(scr, stunned, jumpedThisTick = false) {
 
   if (!hero.onLadder && hero.vy >= 0 && (stunned || hero.dropThroughTimer <= 0)) {
     for (const p of (scr.oneWay || [])) {
-      if (
-        hero.x + hero.w > p.x &&
-        hero.x < p.x + p.w &&
-        prevBottom <= p.y + 6 &&
-        hero.y + hero.h >= p.y
-      ) {
+      if (hero.x + hero.w > p.x && hero.x < p.x + p.w && prevBottom <= p.y + 6 && hero.y + hero.h >= p.y) {
         hero.y = p.y - hero.h;
         hero.vy = 0;
         hero.grounded = true;
@@ -662,31 +641,19 @@ function resolveCollisions(scr, stunned, jumpedThisTick = false) {
   }
 }
 
-/**
-- Triggers the Super Cannon explosion at `(m.x, m.y)`, spawning particles and a shockwave
-- and dealing splash damage either to the hero (if `m.fromEnemy`) or to all enemies in radius.
- */
 function detonateCannonBall(m, scr) {
-  const hooks = getActivePhysicsHooks(scr);
+  const hooks = UBPhysics.getHooks(scr);
   game.shakeTimer = 0.30;
   spawnParticles(m.x, m.y, "#ef4444", 24, 260);
   spawnParticles(m.x, m.y, "#facc15", 16, 210);
   spawnParticles(m.x, m.y, "#334155", 12, 160);
-  game.shockwaves.push({
-    x: m.x,
-    y: m.y,
-    radius: 14,
-    maxRadius: m.splashRadius,
-    life: 0.28,
-    maxLife: 0.28
-  });
+  game.shockwaves.push({ x: m.x, y: m.y, radius: 14, maxRadius: m.splashRadius, life: 0.28, maxLife: 0.28 });
   SFX.beep(95, 0.34, "sawtooth", 0.16, 36);
 
   if (m.fromEnemy) {
     const closestX = Math.max(hero.x, Math.min(m.x, hero.x + hero.w));
     const closestY = Math.max(hero.y, Math.min(m.y, hero.y + hero.h));
-    const distToHero = Math.hypot(m.x - closestX, m.y - closestY);
-    if (distToHero <= m.splashRadius && game.state === "PLAY") {
+    if (Math.hypot(m.x - closestX, m.y - closestY) <= m.splashRadius && game.state === "PLAY") {
       hero.invulnTimer = 0;
       hero.hp = 0;
       spawnParticles(hero.x + hero.w / 2, hero.y + hero.h / 2, "#dc2626", 24, 240);
@@ -697,46 +664,28 @@ function detonateCannonBall(m, scr) {
     return;
   }
 
-  for (const e of scr.enemies) {
+  for (const e of (scr.enemies || [])) {
     if (!e.alive) continue;
     const closestX = Math.max(e.x, Math.min(m.x, e.x + e.w));
     const closestY = Math.max(e.y, Math.min(m.y, e.y + e.h));
-    const dist = Math.hypot(m.x - closestX, m.y - closestY);
-    if (dist <= m.splashRadius) {
-      if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE") {
-        if (hooks && typeof hooks.wakeAmbushHazard === "function") {
-          hooks.wakeAmbushHazard(e, m.x);
-        } else if (typeof wakeYetiHand002 === "function") {
-          wakeYetiHand002(e, m.x);
-        }
+    if (Math.hypot(m.x - closestX, m.y - closestY) <= m.splashRadius) {
+      if (isEnemyUntargetable(e, scr) && hooks && typeof hooks.wakeAmbushHazard === "function") {
+        hooks.wakeAmbushHazard(e, m.x);
       }
       damageEnemy(e, m.damage, m.x, m.y, true);
     }
   }
 }
 
-/**
-- Liang-Barsky ray/segment vs. AABB intersection test returning `{ x, y, t }` at the earliest
-- entry point along `(x1, y1) -> (x2, y2)`, or `null` if no intersection occurs.
- */
 function segmentHitsBox(x1, y1, x2, y2, box) {
   const minX = box.x, maxX = box.x + box.w;
   const minY = box.y, maxY = box.y + box.h;
-  let t0 = 0;
-  let t1 = 1;
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-
-  const checks = [
-    [-dx, x1 - minX],
-    [dx,  maxX - x1],
-    [-dy, y1 - minY],
-    [dy,  maxY - y1]
-  ];
+  let t0 = 0, t1 = 1;
+  const dx = x2 - x1, dy = y2 - y1;
+  const checks = [[-dx, x1 - minX], [dx, maxX - x1], [-dy, y1 - minY], [dy, maxY - y1]];
 
   for (let i = 0; i < 4; i++) {
-    const p = checks[i][0];
-    const q = checks[i][1];
+    const [p, q] = checks[i];
     if (p === 0) {
       if (q < 0) return null;
     } else {
@@ -750,24 +699,16 @@ function segmentHitsBox(x1, y1, x2, y2, box) {
       }
     }
   }
-
   return { x: x1 + dx * t0, y: y1 + dy * t0, t: t0 };
 }
 
-/**
-- Computes the 2D line-segment intersection between `(x1, y1) -> (x2, y2)` and slope segment
-- `sl`, returning `{ x, y, t }` if they intersect within `[0, 1]`, or `null` otherwise.
- */
 function segmentHitsSlope(x1, y1, x2, y2, sl) {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const sx = sl.x2 - sl.x1;
-  const sy = sl.y2 - sl.y1;
+  const dx = x2 - x1, dy = y2 - y1;
+  const sx = sl.x2 - sl.x1, sy = sl.y2 - sl.y1;
   const denom = dx * sy - dy * sx;
   if (Math.abs(denom) < 1e-6) return null;
 
-  const qpx = sl.x1 - x1;
-  const qpy = sl.y1 - y1;
+  const qpx = sl.x1 - x1, qpy = sl.y1 - y1;
   const t = (qpx * sy - qpy * sx) / denom;
   const u = (qpx * dy - qpy * dx) / denom;
   if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
@@ -776,104 +717,85 @@ function segmentHitsSlope(x1, y1, x2, y2, sl) {
   return null;
 }
 
-/**
-- Finds the earliest solid block or terrain slope hit along the segment `(x1, y1) -> (x2, y2)`
-- in `scr`, returning `{ x, y, t }` or `null`.
- */
 function findSurfaceHit(scr, x1, y1, x2, y2) {
   if (!scr) return null;
   let best = null;
   for (const s of (scr.solids || [])) {
     const hit = segmentHitsBox(x1, y1, x2, y2, s);
-    if (hit && (!best || hit.t < best.t)) {
-      best = hit;
-    }
+    if (hit && (!best || hit.t < best.t)) best = hit;
   }
   if (Array.isArray(scr.slopes)) {
     for (const sl of scr.slopes) {
       const hit = segmentHitsSlope(x1, y1, x2, y2, sl);
-      if (hit && (!best || hit.t < best.t)) {
-        best = hit;
-      }
+      if (hit && (!best || hit.t < best.t)) best = hit;
     }
   }
   return best;
 }
 
-/**
-- Updates item pickups (chicken, Missile Hat, crown, treasure relics) and steps all active
-- player bullets, thrown bones, enemy projectiles, and bouncing timed cannonballs.
- */
 function stepProjectilesAndPickups(scr) {
   scatterTreasureRoomItems(scr);
-  const hooks = getActivePhysicsHooks(scr);
-  const snowMode = isSlopeStageActive(scr);
+  const hooks = UBPhysics.getHooks(scr);
+  const surfaceColor = hooks?.surfaceHitParticleColor || "#5c4033";
+  const arrowImpactColor = hooks?.arrowHitParticleColor || "#cbd5e1";
   if (!Array.isArray(game.enemyProjectiles)) game.enemyProjectiles = [];
 
-  for (const p of scr.pickups) {
-    if (p.collected) continue;
-    if (rectsOverlap(hero, p)) {
-      p.collected = true;
-      if (p.type === "chicken") {
-        hero.hp = Math.min(hero.maxHp, hero.hp + 50);
-        hero.bones += 2;
-        hero.asthma = 0;
-        game.score += 200;
-        spawnParticles(p.x + p.w / 2, p.y + p.h / 2, "#e08a2e", 10, 140);
-        SFX.beep(520, 0.18, "triangle", 0.1, 880);
-      } else if (p.type === "hat") {
-        hero.hasMissileHat = true;
-        hero.hatMaxAmmo = CANNON_ROUNDS_PER_ROOM;
-        hero.hatAmmo = CANNON_ROUNDS_PER_ROOM;
-        game.score += 500;
-        spawnParticles(p.x + p.w / 2, p.y + p.h / 2, "#f5c518", 14, 160);
-        SFX.beep(440, 0.25, "square", 0.1, 990);
-      } else if (p.type === "crown") {
-        game.score += 250;
-        spawnParticles(p.x + p.w / 2, p.y + p.h / 2, "#dc2626", 10, 140);
-        SFX.beep(660, 0.14, "sine", 0.1, 1040);
-      } else if (p.type === "treasure") {
-        const pts = p.scoreValue || 1500;
-        game.score += pts;
-        const burstColor = p.treasureVariant === 2 ? "#38bdf8" : (p.treasureVariant === 1 ? "#f43f5e" : "#ffd700");
-        spawnParticles(p.x + p.w / 2, p.y + p.h / 2, burstColor, 22, 210);
-        spawnParticles(p.x + p.w / 2, p.y + p.h / 2, "#facc15", 14, 170);
-        SFX.beep(523 + (p.treasureVariant || 0) * 130, 0.25, "square", 0.12, 1046);
-      }
+  for (const p of (scr.pickups || [])) {
+    if (p.collected || !rectsOverlap(hero, p)) continue;
+    p.collected = true;
+    const cx = p.x + p.w / 2;
+    const cy = p.y + p.h / 2;
+
+    if (p.type === "chicken") {
+      hero.hp = Math.min(hero.maxHp, hero.hp + 50);
+      hero.bones += 2;
+      hero.asthma = 0;
+      game.score += 200;
+      spawnParticles(cx, cy, "#e08a2e", 10, 140);
+      SFX.beep(520, 0.18, "triangle", 0.1, 880);
+    } else if (p.type === "hat") {
+      hero.hasMissileHat = true;
+      hero.hatMaxAmmo = CANNON_ROUNDS_PER_ROOM;
+      hero.hatAmmo = CANNON_ROUNDS_PER_ROOM;
+      game.score += 500;
+      spawnParticles(cx, cy, "#f5c518", 14, 160);
+      SFX.beep(440, 0.25, "square", 0.1, 990);
+    } else if (p.type === "crown" || p.type === "coin") {
+      game.score += p.scoreValue || 250;
+      spawnParticles(cx, cy, p.type === "coin" ? "#facc15" : "#dc2626", 10, 140);
+      SFX.beep(660, 0.14, "sine", 0.1, 1040);
+    } else if (p.type === "treasure") {
+      game.score += p.scoreValue || 1500;
+      const burstColor = p.treasureVariant === 2 ? "#38bdf8" : (p.treasureVariant === 1 ? "#f43f5e" : "#ffd700");
+      spawnParticles(cx, cy, burstColor, 22, 210);
+      spawnParticles(cx, cy, "#facc15", 14, 170);
+      SFX.beep(523 + (p.treasureVariant || 0) * 130, 0.25, "square", 0.12, 1046);
     }
   }
 
   for (let i = game.bullets.length - 1; i >= 0; i--) {
     const b = game.bullets[i];
-    if (b.traveled >= b.dropStartDist) b.vy += 2200 * DT;
-    else b.vy += 260 * DT;
+    b.vy += (b.traveled >= b.dropStartDist ? 2200 : 260) * DT;
 
-    const prevX = b.x;
-    const prevY = b.y;
-    const stepX = b.vx * DT;
-    const stepY = b.vy * DT;
+    const prevX = b.x, prevY = b.y;
+    const stepX = b.vx * DT, stepY = b.vy * DT;
     b.x += stepX;
     b.y += stepY;
     b.traveled += Math.hypot(stepX, stepY);
 
     const hitSurface = findSurfaceHit(scr, prevX, prevY, b.x, b.y);
     if (hitSurface || b.y > game.worldH || b.x < 0 || b.x > game.worldW) {
-      const fx = hitSurface ? hitSurface.x : b.x;
-      const fy = hitSurface ? hitSurface.y : b.y;
-      spawnParticles(fx, fy, snowMode ? "#bae6fd" : "#5c4033", 4, 80);
+      spawnParticles(hitSurface ? hitSurface.x : b.x, hitSurface ? hitSurface.y : b.y, surfaceColor, 4, 80);
       game.bullets.splice(i, 1);
       continue;
     }
 
     let hitEnemy = false;
-    for (const e of scr.enemies) {
-      if (!e.alive || e.fallingIntoChasm) continue;
-      if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE") continue;
+    for (const e of (scr.enemies || [])) {
+      if (!e.alive || e.fallingIntoChasm || isEnemyUntargetable(e, scr)) continue;
       if (segmentHitsBox(prevX, prevY, b.x, b.y, e)) {
         damageEnemy(e, b.damage, b.x, b.y, false);
-        if (typeof spawnBulletHitSparks === "function") {
-          spawnBulletHitSparks(b.x, b.y);
-        }
+        if (typeof spawnBulletHitSparks === "function") spawnBulletHitSparks(b.x, b.y);
         hitEnemy = true;
         break;
       }
@@ -883,8 +805,7 @@ function stepProjectilesAndPickups(scr) {
 
   for (let i = game.bones.length - 1; i >= 0; i--) {
     const bone = game.bones[i];
-    const prevX = bone.x;
-    const prevY = bone.y;
+    const prevX = bone.x, prevY = bone.y;
     bone.vy += 760 * DT;
     bone.x += bone.vx * DT;
     bone.y += bone.vy * DT;
@@ -892,21 +813,17 @@ function stepProjectilesAndPickups(scr) {
 
     const hitSurface = findSurfaceHit(scr, prevX, prevY, bone.x, bone.y);
     if (hitSurface || bone.y > game.worldH || bone.x < -40 || bone.x > game.worldW + 40) {
-      const fx = hitSurface ? hitSurface.x : bone.x;
-      const fy = hitSurface ? hitSurface.y : bone.y;
-      spawnParticles(fx, fy, "#f8fafc", 8, 130);
+      spawnParticles(hitSurface ? hitSurface.x : bone.x, hitSurface ? hitSurface.y : bone.y, "#f8fafc", 8, 130);
       SFX.beep(220, 0.08, "triangle", 0.07, 120);
       game.bones.splice(i, 1);
       continue;
     }
 
     let hitEnemy = false;
-    for (const e of scr.enemies) {
-      if (!e.alive || e.fallingIntoChasm) continue;
-      if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE") continue;
+    for (const e of (scr.enemies || [])) {
+      if (!e.alive || e.fallingIntoChasm || isEnemyUntargetable(e, scr)) continue;
       if (bone.x >= e.x - 6 && bone.x <= e.x + e.w + 6 && bone.y >= e.y - 6 && bone.y <= e.y + e.h + 6) {
-        const boneDmg = Math.max(1, Math.round(e.hp * 0.15));
-        damageEnemy(e, boneDmg, bone.x, bone.y, false);
+        damageEnemy(e, Math.max(1, Math.round(e.hp * 0.15)), bone.x, bone.y, false);
         spawnParticles(bone.x, bone.y, "#fef08a", 12, 170);
         hitEnemy = true;
         break;
@@ -925,10 +842,8 @@ function stepProjectilesAndPickups(scr) {
 
     const prevCx = proj.x + (proj.w || 28) * 0.5;
     const prevCy = proj.y + (proj.h || 6) * 0.5;
-    const isStraightArrow = proj.kind === "arrow" || proj.type === "arrow";
-    if (!isStraightArrow) {
-      proj.vy += (proj.gravity ?? 95) * DT;
-    }
+    const isStraight = proj.kind === "arrow" || proj.type === "arrow" || proj.gravity === 0;
+    if (!isStraight) proj.vy += (proj.gravity ?? 95) * DT;
     proj.x += proj.vx * DT;
     proj.y += proj.vy * DT;
     proj.angle = Math.atan2(proj.vy, proj.vx);
@@ -937,9 +852,7 @@ function stepProjectilesAndPickups(scr) {
 
     const hitSurface = findSurfaceHit(scr, prevCx, prevCy, curCx, curCy);
     if (hitSurface || curCy > game.worldH || curCx < -30 || curCx > game.worldW + 30) {
-      const fx = hitSurface ? hitSurface.x : curCx;
-      const fy = hitSurface ? hitSurface.y : curCy;
-      spawnParticles(fx, fy, snowMode ? "#e0f2fe" : "#cbd5e1", 6, 100);
+      spawnParticles(hitSurface ? hitSurface.x : curCx, hitSurface ? hitSurface.y : curCy, arrowImpactColor, 6, 100);
       SFX.beep(310, 0.05, "triangle", 0.05, 190);
       game.enemyProjectiles.splice(i, 1);
       continue;
@@ -947,7 +860,7 @@ function stepProjectilesAndPickups(scr) {
 
     if (segmentHitsBox(prevCx, prevCy, curCx, curCy, hero) || rectsOverlap(proj, hero)) {
       const knockDir = proj.vx >= 0 ? 1 : -1;
-      damageHero(proj.damage || 16, knockDir, BOWMAN_ARROW_KNOCK_SCALE, BOWMAN_ARROW_STUN_SEC);
+      damageHero(proj.damage || 16, knockDir, ENEMY_PROJECTILE_KNOCK_SCALE, ENEMY_PROJECTILE_STUN_SEC);
       spawnParticles(curCx, curCy, "#bae6fd", 8, 130);
       game.enemyProjectiles.splice(i, 1);
     }
@@ -959,9 +872,7 @@ function stepProjectilesAndPickups(scr) {
     m.timer += DT;
     m.rot += m.spinDir * CANNON_SPIN_RAD_PER_SEC * DT;
 
-    if (Math.random() < 0.65) {
-      spawnParticles(m.x, m.y - r * 0.6, "#fb923c", 1, 55);
-    }
+    if (Math.random() < 0.65) spawnParticles(m.x, m.y - r * 0.6, "#fb923c", 1, 55);
 
     m.x += m.vx * DT;
     if (m.x - r < 24) {
@@ -974,7 +885,7 @@ function stepProjectilesAndPickups(scr) {
       m.spinDir = -1;
     }
 
-    for (const s of scr.solids) {
+    for (const s of (scr.solids || [])) {
       if (m.y + r > s.y + 2 && m.y - r < s.y + s.h - 2) {
         if (m.vx > 0 && m.x + r > s.x && m.x - r < s.x) {
           m.x = s.x - r;
@@ -995,7 +906,7 @@ function stepProjectilesAndPickups(scr) {
     m.y += m.vy * DT;
 
     let landedSurfaceY = null;
-    for (const s of scr.solids) {
+    for (const s of (scr.solids || [])) {
       if (m.x + r > s.x && m.x - r < s.x + s.w) {
         if (m.vy >= 0 && prevBottom <= s.y + 10 && m.y + r >= s.y) {
           if (landedSurfaceY === null || s.y < landedSurfaceY) landedSurfaceY = s.y;
@@ -1041,17 +952,11 @@ function stepProjectilesAndPickups(scr) {
         m.spinDir = bounceDir;
       }
     } else {
-      for (const e of scr.enemies) {
+      for (const e of (scr.enemies || [])) {
         if (!e.alive || e.fallingIntoChasm) continue;
-        if (e.kind === "yeti_hand" && (e.aiState || "IDLE") === "IDLE") {
-          const ex = e.x + e.w * 0.5;
-          const ey = e.y + e.h * 0.5;
-          if (Math.hypot(m.x - ex, m.y - ey) <= 68) {
-            if (hooks && typeof hooks.wakeAmbushHazard === "function") {
-              hooks.wakeAmbushHazard(e, m.x);
-            } else if (typeof wakeYetiHand002 === "function") {
-              wakeYetiHand002(e, m.x);
-            }
+        if (isEnemyUntargetable(e, scr)) {
+          if (hooks && typeof hooks.onCannonNearUntargetable === "function") {
+            hooks.onCannonNearUntargetable(e, m);
           }
           continue;
         }
@@ -1072,68 +977,45 @@ function stepProjectilesAndPickups(scr) {
   }
 }
 
-/**
-- Finds the highest supporting surface Y coordinate (slope, solid block, or one-way platform)
-- under `(footX, footY)` within `tolerance` pixels, or returns `null` if over a gap.
- */
 function getSupportingFloorYAt(scr, footX, footY, tolerance = 28) {
   let bestY = null;
 
   if (Array.isArray(scr.slopes) && scr.slopes.length > 0) {
     const slY = sampleActiveSlopeY(scr, footX);
-    if (slY !== null && Math.abs(slY - footY) <= tolerance + 8) {
-      bestY = slY;
-    }
+    if (slY !== null && Math.abs(slY - footY) <= tolerance + 8) bestY = slY;
   }
 
   for (const s of (scr.solids || [])) {
     if (s.y <= 32) continue;
-    if (s.w > 36 && footX >= s.x && footX <= s.x + s.w) {
-      if (s.y >= footY - tolerance && s.y <= footY + tolerance) {
-        if (bestY === null || s.y < bestY) bestY = s.y;
-      }
+    if (s.w > 36 && footX >= s.x && footX <= s.x + s.w && s.y >= footY - tolerance && s.y <= footY + tolerance) {
+      if (bestY === null || s.y < bestY) bestY = s.y;
     }
   }
 
   for (const p of (scr.oneWay || [])) {
-    if (footX >= p.x && footX <= p.x + p.w) {
-      if (p.y >= footY - tolerance && p.y <= footY + tolerance) {
-        if (bestY === null || p.y < bestY) bestY = p.y;
-      }
+    if (footX >= p.x && footX <= p.x + p.w && p.y >= footY - tolerance && p.y <= footY + tolerance) {
+      if (bestY === null || p.y < bestY) bestY = p.y;
     }
   }
 
   return bestY;
 }
 
-/**
-- Aligns enemy `e` vertically to the supporting surface beneath its center foot, or marks it
-- as `fallingIntoChasm` on slope stages when no ground exists below.
- */
 function snapEnemyToGround(scr, e) {
   if (e.fallingIntoChasm) return;
-  const footX = e.x + e.w * 0.5;
-  const footY = e.y + e.h;
-
-  const bestFloorY = getSupportingFloorYAt(scr, footX, footY, 28);
+  const bestFloorY = getSupportingFloorYAt(scr, e.x + e.w * 0.5, e.y + e.h, 28);
   if (bestFloorY !== null) {
     e.y = bestFloorY - e.h;
     return;
   }
-
   if (isSlopeStageActive(scr)) {
     e.fallingIntoChasm = true;
     e.vy = 80;
   }
 }
 
-/**
-- Applies `dmg` to `enemy`, handles death rewards (score, Hat drop on Alien kill, boss clear
-- flag), triggers the one-time `< 30%` HP stun lock, and dispatches the active book's hit hook.
- */
 function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
-  if (!enemy || !enemy.alive) return;
-  if (enemy.kind === "yeti_hand" && (enemy.aiState || "IDLE") === "IDLE") return;
+  if (!enemy || !enemy.alive || isEnemyUntargetable(enemy, game.activeScreen)) return;
   const maxHp = enemy.maxHp || enemy.hp || 1;
   const prevHp = enemy.hp;
 
@@ -1148,13 +1030,7 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     enemy.alive = false;
     enemy.stunTimer = 0;
     enemy.aiState = "DEAD";
-    game.score += enemy.scoreValue || (
-      enemy.kind === "giant" ? 800 :
-      enemy.kind === "alpha_wolf" ? 550 :
-      enemy.kind === "wolf" ? 300 :
-      enemy.kind === "bowman" ? 320 :
-      enemy.kind === "yeti_hand" ? 200 : 250
-    );
+    game.score += enemy.scoreValue || 250;
 
     if (enemy.kind === "alien" && game.activeScreen && Array.isArray(game.activeScreen.pickups)) {
       game.activeScreen.pickups.push({
@@ -1194,29 +1070,72 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     SFX.beep(310, 0.14, "triangle", 0.08, 170);
   }
 
-  const hooks = getActivePhysicsHooks(game.activeScreen);
+  const hooks = UBPhysics.getHooks(game.activeScreen);
   if (hooks && typeof hooks.onEnemyDamaged === "function") {
     hooks.onEnemyDamaged(enemy, hitX, isCannonBlast);
-  } else {
-    if (typeof onEnemyDamaged001 === "function") onEnemyDamaged001(enemy);
-    if (typeof onEnemyDamaged002 === "function") onEnemyDamaged002(enemy, hitX, isCannonBlast);
   }
 }
 
-/**
-- Steps AI, physics, knockback, stun states, and attacks for all active enemies in `scr`,
-- delegating stage-specific enemies to the active book runtime (`physics001` / `physics002`)
-- and updating the shared Start-Screen Hat Alien.
- */
+function stepSharedHatAlien(e, scr, playerSawEnemy) {
+  if (game.state === "PLAY" && playerSawEnemy) {
+    e.activeTimer = (e.activeTimer || 0) + DT;
+  }
+  const ex = e.x + e.w * 0.5;
+  const hx = hero.x + hero.w * 0.5;
+  const dx = hx - ex;
+  const dy = Math.abs((hero.y + hero.h) - (e.y + e.h));
+  if (game.state === "PLAY") e.facing = dx < 0 ? -1 : 1;
+  snapEnemyToGround(scr, e);
+
+  if (playerSawEnemy && !e.hasFiredCannon && game.state === "PLAY" && e.activeTimer >= ALIEN_SAFE_START_SEC) {
+    const shouldEngage = (Math.abs(dx) <= ALIEN_SIGHT_RANGE && dy <= 110) || e.hp < e.maxHp;
+    if (shouldEngage && !e.cannonWindingUp) {
+      e.cannonWindingUp = true;
+      e.cannonWindupTimer = 0.55;
+      SFX.beep(300, 0.14, "square", 0.08, 460);
+    }
+
+    if (e.cannonWindingUp) {
+      e.cannonWindupTimer -= DT;
+      if (e.cannonWindupTimer <= 0) {
+        e.cannonWindingUp = false;
+        e.hasFiredCannon = true;
+
+        const launchX = ex + e.facing * 10;
+        const launchY = e.y + 8;
+        const maxVx = 440 * ALIEN_CANNON_SPEED_MULT;
+        const targetVx = Math.max(-maxVx, Math.min(maxVx, (hx - launchX) * 1.12 * ALIEN_CANNON_SPEED_MULT));
+
+        game.missiles.push({
+          x: launchX,
+          y: launchY,
+          r: 11,
+          vx: targetVx,
+          vy: -210 * ALIEN_CANNON_SPEED_MULT,
+          rot: 0,
+          spinDir: e.facing,
+          timer: 0,
+          fuse: CANNON_FUSE_SEC,
+          damage: CANNON_DAMAGE,
+          splashRadius: CANNON_AOE_RADIUS,
+          fromEnemy: true
+        });
+        spawnParticles(launchX, launchY, "#ef4444", 12, 150);
+        SFX.beep(175, 0.26, "sawtooth", 0.13, 75);
+      }
+    }
+  }
+}
+
 function stepEnemies(scr) {
   if (game.roomType === "START" && game.transitions === 0 && !hero.hasMissileHat && !scr._alienSpawned) {
     if (typeof ensureStartScreenAlien === "function") ensureStartScreenAlien(scr);
   }
 
   const atkMult = getCompoundAttackMultiplier(game.transitions);
-  const hooks = getActivePhysicsHooks(scr);
+  const hooks = UBPhysics.getHooks(scr);
 
-  for (const e of scr.enemies) {
+  for (const e of (scr.enemies || [])) {
     if (!e.alive) continue;
     if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - DT);
 
@@ -1240,15 +1159,14 @@ function stepEnemies(scr) {
       continue;
     }
 
-    if (e.kind === "yeti_hand") {
-      if (hooks && typeof hooks.stepEnemy === "function" && hooks.stepEnemy(e, scr, atkMult, false)) continue;
-      if (typeof stepEnemy002 === "function" && stepEnemy002(e, scr, atkMult, false)) continue;
+    // Allow stage-specific ambush hazards (e.g., Yeti Hand) to manage their own stun timers
+    if (hooks && typeof hooks.bypassStunForEnemy === "function" && hooks.bypassStunForEnemy(e)) {
+      if (typeof hooks.stepEnemy === "function" && hooks.stepEnemy(e, scr, atkMult, false)) continue;
     }
 
     if ((e.stunTimer || 0) > 0 && e.aiState !== "LEAP") {
       e.stunTimer = Math.max(0, e.stunTimer - DT);
-      const footY = e.y + e.h;
-      const floorUnder = getSupportingFloorYAt(scr, e.x + e.w * 0.5, footY, 28);
+      const floorUnder = getSupportingFloorYAt(scr, e.x + e.w * 0.5, e.y + e.h, 28);
       if (floorUnder !== null) {
         e.y = floorUnder - e.h;
         e.vy = 0;
@@ -1267,88 +1185,28 @@ function stepEnemies(scr) {
         }
       }
       if (e.stunTimer === 0 && e.aiState === "STUN") {
-        if (e.kind === "giant" || e.kind === "wolf" || e.kind === "alpha_wolf") {
-          e.aiState = e.alerted ? "CHASE" : "PATROL";
-        } else if (e.kind === "bowman" || e.kind === "alien") {
+        if (e.kind === "alien") {
           e.aiState = "IDLE";
+        } else if (hooks && typeof hooks.onEnemyStunEnd === "function") {
+          hooks.onEnemyStunEnd(e);
         } else {
-          e.aiState = "PATROL";
+          e.aiState = e.alerted ? "CHASE" : "PATROL";
         }
       }
       continue;
     }
 
     const playerSawEnemy = hasPlayerSeenEnemy(e);
-
-    // Delegate Stage-specific enemies via active book runtime (with safe fallbacks)
     if (hooks && typeof hooks.stepEnemy === "function" && hooks.stepEnemy(e, scr, atkMult, playerSawEnemy)) {
       continue;
     }
-    if (typeof stepEnemy001 === "function" && stepEnemy001(e, scr, atkMult, playerSawEnemy)) {
-      continue;
-    }
-    if (typeof stepEnemy002 === "function" && stepEnemy002(e, scr, atkMult, playerSawEnemy)) {
-      continue;
-    }
 
-    // Shared Start-Screen Hat Alien
     if (e.kind === "alien") {
-      if (game.state === "PLAY" && playerSawEnemy) {
-        e.activeTimer = (e.activeTimer || 0) + DT;
-      }
-      const ex = e.x + e.w * 0.5;
-      const hx = hero.x + hero.w * 0.5;
-      const dx = hx - ex;
-      const dy = Math.abs((hero.y + hero.h) - (e.y + e.h));
-      if (game.state === "PLAY") e.facing = dx < 0 ? -1 : 1;
-      snapEnemyToGround(scr, e);
-
-      if (playerSawEnemy && !e.hasFiredCannon && game.state === "PLAY" && e.activeTimer >= ALIEN_SAFE_START_SEC) {
-        const inSight = Math.abs(dx) <= ALIEN_SIGHT_RANGE && dy <= 110;
-        const shouldEngage = inSight || e.hp < e.maxHp;
-        if (shouldEngage && !e.cannonWindingUp) {
-          e.cannonWindingUp = true;
-          e.cannonWindupTimer = 0.55;
-          SFX.beep(300, 0.14, "square", 0.08, 460);
-        }
-
-        if (e.cannonWindingUp) {
-          e.cannonWindupTimer -= DT;
-          if (e.cannonWindupTimer <= 0) {
-            e.cannonWindingUp = false;
-            e.hasFiredCannon = true;
-
-            const launchX = ex + e.facing * 10;
-            const launchY = e.y + 8;
-            const maxVx = 440 * ALIEN_CANNON_SPEED_MULT;
-            const targetVx = Math.max(-maxVx, Math.min(maxVx, (hx - launchX) * 1.12 * ALIEN_CANNON_SPEED_MULT));
-
-            game.missiles.push({
-              x: launchX,
-              y: launchY,
-              r: 11,
-              vx: targetVx,
-              vy: -210 * ALIEN_CANNON_SPEED_MULT,
-              rot: 0,
-              spinDir: e.facing,
-              timer: 0,
-              fuse: CANNON_FUSE_SEC,
-              damage: CANNON_DAMAGE,
-              splashRadius: CANNON_AOE_RADIUS,
-              fromEnemy: true
-            });
-            spawnParticles(launchX, launchY, "#ef4444", 12, 150);
-            SFX.beep(175, 0.26, "sawtooth", 0.13, 75);
-          }
-        }
-      }
+      stepSharedHatAlien(e, scr, playerSawEnemy);
     }
   }
 }
 
-/**
-- Advances active visual particles, expanding cannon shockwaves, and active book weather.
- */
 function stepParticles() {
   for (let i = game.particles.length - 1; i >= 0; i--) {
     const p = game.particles[i];
@@ -1366,10 +1224,8 @@ function stepParticles() {
     if (sw.life <= 0) game.shockwaves.splice(i, 1);
   }
 
-  const hooks = getActivePhysicsHooks(game.activeScreen);
+  const hooks = UBPhysics.getHooks(game.activeScreen);
   if (hooks && typeof hooks.stepWeather === "function") {
     hooks.stepWeather(game.activeScreen);
-  } else if (typeof stepWeather002 === "function") {
-    stepWeather002(game.activeScreen);
   }
 }
