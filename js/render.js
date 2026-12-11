@@ -979,10 +979,12 @@ function cleanChickenSprite(spr) {
     const off = document.createElement("canvas");
     off.width = w;
     off.height = h;
-    const octx = off.getContext("2d");
-    octx.drawImage(rawSrc, 0, 0, w, h);
+    const octx = off.getContext("2d", { willReadFrequently: true });
 
-    const imgData = octx.getImageData(0, 0, w, h);
+    const imgData = (rawSrc instanceof HTMLCanvasElement)
+      ? rawSrc.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h)
+      : (octx.drawImage(rawSrc, 0, 0, w, h), octx.getImageData(0, 0, w, h));
+
     const d = imgData.data;
     const visited = new Uint8Array(w * h);
     const stack = [];
@@ -1026,7 +1028,8 @@ function cleanChickenSprite(spr) {
       const trimmed = document.createElement("canvas");
       trimmed.width = cw;
       trimmed.height = ch;
-      trimmed.getContext("2d").drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
+      const tctx = trimmed.getContext("2d", { willReadFrequently: true });
+      tctx.putImageData(octx.getImageData(minX, minY, cw, ch), 0, 0);
       spr.canvas = trimmed;
     } else {
       spr.canvas = off;
