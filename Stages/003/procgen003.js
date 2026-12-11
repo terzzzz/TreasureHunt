@@ -651,6 +651,8 @@ function generateBoss003(transitions = 10) {
   const innerRight = W - BOOK003_CFG.wallW;
   const bottomFloorY = H - BOOK003_CFG.floorH;
   const bossW = 216;
+  const lowerStepY = bottomFloorY - 76;
+  const upperBridgeY = bottomFloorY - 148;
 
   const solids = [
     ...UBProcgen.createRoomBoundaries(W, H, {
@@ -660,8 +662,16 @@ function generateBoss003(transitions = 10) {
       floorH: BOOK003_CFG.floorH,
       floorExtras: { isBottomFloor: true }
     }),
-    { x: innerLeft, y: bottomFloorY - 148, w: 148, h: BOOK003_CFG.shelfH, isNarrow: false },
-    { x: innerRight - 148, y: bottomFloorY - 148, w: 148, h: BOOK003_CFG.shelfH, isNarrow: false }
+    { x: innerLeft, y: upperBridgeY, w: 148, h: BOOK003_CFG.shelfH, isNarrow: false },
+    { x: innerRight - 148, y: upperBridgeY, w: 148, h: BOOK003_CFG.shelfH, isNarrow: false }
+  ];
+
+  // Bullet non-blocking jump-through platforms (copied from Book 01's oneWay pattern)
+  const oneWay = [
+    { x: innerLeft + 58,  y: lowerStepY,   w: 112, h: 12 },
+    { x: innerRight - 170, y: lowerStepY,  w: 112, h: 12 },
+    { x: 368,             y: upperBridgeY, w: 112, h: 12 },
+    { x: 504,             y: upperBridgeY, w: 112, h: 12 }
   ];
 
   return {
@@ -672,7 +682,7 @@ function generateBoss003(transitions = 10) {
     worldW: W,
     worldH: H,
     solids,
-    oneWay: [],
+    oneWay,
     ladders: [],
     darts: [],
     mucusBalls: [],
@@ -704,7 +714,6 @@ function generateBoss003(transitions = 10) {
     ]
   };
 }
-
 function generateVault003() {
   const rng = UBProcgen.createRng(BOOK003_CFG.vaultSeed * 37 + BOOK003_CFG.vaultStageIndex * 1013, true);
   const scr = buildSandMaze003(rng, { isStartRoom: false });
