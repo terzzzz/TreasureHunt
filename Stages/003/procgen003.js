@@ -639,7 +639,7 @@ function generateStart003(runSeed) {
 function generateFloor003(runSeed, stageIndex = 1) {
   const rng = UBProcgen.createRng((runSeed || 1) * 37 + stageIndex * 1013, true);
   const scr = buildSandMaze003(rng, { isStartRoom: false });
-  scr.roomType = "FLOOR";
+  scr.roomType = "RANDOM";
   populateLandscapePickups003(scr, rng, stageIndex);
   return scr;
 }
