@@ -480,38 +480,38 @@
 
     (function runDeterministicBootloader() {
       const SCRIPT_MANIFEST = [
-        { src: "js/config.js",                  label: "Config / 遊戲設定" },
-        { src: "./js/books.js",                 label: "Book Registry / 作業簿目錄" },
-        { src: "./Stages/001/book.js",          label: "Book 01 Meta / 第一冊設定" },
-        { src: "./Stages/001/runtime.js",       label: "Book 01 Runtime / 第一冊邏輯" },
-        { src: "./Stages/001/procgen001.js",    label: "Book 01 Rooms / 第一冊關卡" },
-        { src: "./Stages/001/physics001.js",    label: "Book 01 Physics / 第一冊物理" },
-        { src: "./Stages/002/book.js",          label: "Book 02 Meta / 第二冊設定" },
-        { src: "./Stages/002/runtime.js",       label: "Book 02 Runtime / 第二冊邏輯" },
-        { src: "./Stages/002/procgen002.js",    label: "Book 02 Rooms / 第二冊關卡" },
-        { src: "./Stages/002/physics002.js",    label: "Book 02 Physics / 第二冊物理" },
-        { src: "./Stages/003/book.js",          label: "Book 03 Meta / 第三冊設定" },
-        { src: "./Stages/003/runtime.js",       label: "Book 03 Runtime / 第三冊邏輯" },
-        { src: "./Stages/003/procgen003.js",    label: "Book 03 Rooms / 第三冊關卡" },
-        { src: "./Stages/003/enemy003.js",      label: "Book 03 Enemies / 第三冊敵人" },
-        { src: "./Stages/003/physics003.js",    label: "Book 03 Physics / 第三冊物理" },
-        { src: "js/scoreboard.js",              label: "Scoreboard / 排行榜" },
-        { src: "js/stage-paths.js?v=20261211a", label: "Stage Paths / 路徑解析" },
-        { src: "js/assets.js?v=20261211a",      label: "Assets / 圖庫資源" },
-        { src: "js/procgen.js",                 label: "Procgen / 關卡生成器" },
-        { src: "js/stages.js",                  label: "Stages / 舞台管理" },
-        { src: "js/input.js?v=20261203d",       label: "Controls / 鍵鼠輸入" },
-        { src: "js/touch.js?v=20261203d",       label: "Touch UI / 觸控按鍵" },
-        { src: "js/physics.js",                 label: "Physics / 物理引擎" },
-        { src: "js/intro.js?v=20261203d",       label: "Intro / 開場序幕" },
-        { src: "js/render_utils.js",            label: "Render Utils / 繪圖工具" },
-        { src: "js/render_ui.js",               label: "HUD & UI / 介面繪製" },
-        { src: "js/render.js",                  label: "Renderer / 核心畫面" },
-        { src: "./Stages/001/render001.js",     label: "Book 01 Art / 第一冊美術" },
-        { src: "./Stages/002/render002.js",     label: "Book 02 Art / 第二冊美術" },
-        { src: "./Stages/003/render003.js",     label: "Book 03 Art / 第三冊美術" },
-        { src: "js/main.js?v=20261203d",        label: "Engine Loop / 啟動主程式" },
-        { src: "js/dev-next-room.js",           label: "Tools / 輔助模組" }
+        { src: "js/config.js",                label: "Config / 遊戲設定" },
+        { src: "./js/books.js",               label: "Book Registry / 作業簿目錄" },
+        { src: "./Stages/001/book.js",        label: "Book 01 Meta / 第一冊設定" },
+        { src: "./Stages/001/runtime.js",     label: "Book 01 Runtime / 第一冊邏輯" },
+        { src: "./Stages/001/procgen001.js",  label: "Book 01 Rooms / 第一冊關卡" },
+        { src: "./Stages/001/physics001.js",  label: "Book 01 Physics / 第一冊物理" },
+        { src: "./Stages/002/book.js",        label: "Book 02 Meta / 第二冊設定" },
+        { src: "./Stages/002/runtime.js",     label: "Book 02 Runtime / 第二冊邏輯" },
+        { src: "./Stages/002/procgen002.js",  label: "Book 02 Rooms / 第二冊關卡" },
+        { src: "./Stages/002/physics002.js",  label: "Book 02 Physics / 第二冊物理" },
+        { src: "./Stages/003/book.js",        label: "Book 03 Meta / 第三冊設定" },
+        { src: "./Stages/003/runtime.js",     label: "Book 03 Runtime / 第三冊邏輯" },
+        { src: "./Stages/003/procgen003.js",  label: "Book 03 Rooms / 第三冊關卡" },
+        { src: "./Stages/003/enemy003.js",    label: "Book 03 Enemies / 第三冊敵人" },
+        { src: "./Stages/003/physics003.js",  label: "Book 03 Physics / 第三冊物理" },
+        { src: "js/scoreboard.js",            label: "Scoreboard / 排行榜" },
+        { src: "js/stage-paths.js",           label: "Stage Paths / 路徑解析" },
+        { src: "js/assets.js",                label: "Assets / 圖庫資源" },
+        { src: "js/procgen.js",               label: "Procgen / 關卡生成器" },
+        { src: "js/stages.js",                label: "Stages / 舞台管理" },
+        { src: "js/input.js",                 label: "Controls / 鍵鼠輸入" },
+        { src: "js/touch.js",                 label: "Touch UI / 觸控按鍵" },
+        { src: "js/physics.js",               label: "Physics / 物理引擎" },
+        { src: "js/intro.js",                 label: "Intro / 開場序幕" },
+        { src: "js/render_utils.js",          label: "Render Utils / 繪圖工具" },
+        { src: "js/render_ui.js",             label: "HUD & UI / 介面繪製" },
+        { src: "js/render.js",                label: "Renderer / 核心畫面" },
+        { src: "./Stages/001/render001.js",   label: "Book 01 Art / 第一冊美術" },
+        { src: "./Stages/002/render002.js",   label: "Book 02 Art / 第二冊美術" },
+        { src: "./Stages/003/render003.js",   label: "Book 03 Art / 第三冊美術" },
+        { src: "js/main.js",                  label: "Engine Loop / 啟動主程式" },
+        { src: "js/dev-next-room.js",         label: "Tools / 輔助模組" }
       ];
 
       const loaderEl = document.getElementById("ub-boot-loader");
@@ -570,10 +570,13 @@
         return origDocAdd(type, listener, options);
       };
 
+      const BOOT_BUST = Date.now();
+
       function loadScriptOnce(src) {
         return new Promise((resolve, reject) => {
           const s = document.createElement("script");
-          s.src = src;
+          const sep = src.includes("?") ? "&" : "?";
+          s.src = `${src}${sep}_v=${BOOT_BUST}`;
           s.async = false;
           s.onload = () => resolve();
           s.onerror = () => {
@@ -685,4 +688,3 @@
   </script>
 </body>
 </html>
-
