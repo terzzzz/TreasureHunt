@@ -1,4 +1,4 @@
-// Stages/001/procgen001.js // Book 01 Procedural Rooms, Pathability & Enemies
+// Stages/001/procgen001.js // Book 01 Ink Ruins Procedural Rooms, Pathability & Enemies
 "use strict";
 
 const PROCGEN_PARAMS_001 = {
@@ -20,37 +20,23 @@ const ROOM_ARCHETYPES_001 = [
   "TOWER_DESCENT"
 ];
 
-function getCompoundAttackMultiplier001(transitions) {
-  const depth = Math.max(0, Math.min(100, transitions || 0));
-  return Math.pow(1.02, depth);
-}
-
-function createSeededRng001(seedInt) {
-  let a = seedInt >>> 0;
-  return function rng() {
-    a |= 0;
-    a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const ENEMY_KINDS_001 = new Set(["blade", "knifer", "giant"]);
 
 function createEnemyInstance001(kind, centerX, floorY, minX, maxX, transitions = 0, isBoss = false) {
-  const atkMult = getCompoundAttackMultiplier001(transitions);
+  const atkMult = UBProcgen.getAttackMultiplier(transitions);
   const scale = 1 + Math.min(2.5, transitions * 0.04);
 
   if (isBoss) {
-    const w = 84;
-    const h = 138;
-    return {
+    const w = 84, h = 138;
+    const hp = Math.round(680 * (1 + transitions * 0.03));
+    const atk = Math.round(24 * atkMult);
+    return UBProcgen.createEnemyBase({
       kind: "giant",
       isBoss: true,
       name: "THE VAULT WARDEN",
       x: Math.round(centerX - w * 0.5),
       y: floorY - h,
-      w,
-      h,
+      w, h,
       vx: -72,
       chaseSpeed: 118,
       chargeSpeed: 147.5,
@@ -61,36 +47,28 @@ function createEnemyInstance001(kind, centerX, floorY, minX, maxX, transitions =
       alerted: true,
       alertTimer: 0,
       aggroTimer: 999,
-      minX,
-      maxX,
-      facing: -1,
-      hp: Math.round(680 * (1 + transitions * 0.03)),
-      maxHp: Math.round(680 * (1 + transitions * 0.03)),
-      atk: Math.round(24 * atkMult),
-      cleaveAtk: Math.round(24 * atkMult),
-      chargeAtk: Math.round(24 * atkMult),
+      minX, maxX,
+      hp, maxHp: hp,
+      atk, cleaveAtk: atk, chargeAtk: atk,
       scoreValue: 5000,
       aiState: "CHASE",
       aiTimer: 0,
-      animTimer: 0,
       weaponAngle: -0.35,
       weaponLength: 96,
-      struckThisSwing: false,
-      hurtTimer: 0,
-      alive: true
-    };
+      struckThisSwing: false
+    });
   }
 
   if (kind === "giant") {
-    const w = 56;
-    const h = 92;
-    return {
+    const w = 56, h = 92;
+    const hp = Math.round(145 * scale);
+    const atk = Math.round(24 * atkMult);
+    return UBProcgen.createEnemyBase({
       kind: "giant",
       isBoss: false,
       x: Math.round(centerX - w * 0.5),
       y: floorY - h,
-      w,
-      h,
+      w, h,
       vx: -54 * Math.min(1.5, scale),
       chaseSpeed: 96 * Math.min(1.5, scale),
       chargeSpeed: 122.5 * Math.min(1.45, scale),
@@ -101,37 +79,27 @@ function createEnemyInstance001(kind, centerX, floorY, minX, maxX, transitions =
       alerted: false,
       alertTimer: 0,
       aggroTimer: 0,
-      minX,
-      maxX,
-      facing: -1,
-      hp: Math.round(145 * scale),
-      maxHp: Math.round(145 * scale),
-      atk: Math.round(24 * atkMult),
-      cleaveAtk: Math.round(24 * atkMult),
-      chargeAtk: Math.round(24 * atkMult),
+      minX, maxX,
+      hp, maxHp: hp,
+      atk, cleaveAtk: atk, chargeAtk: atk,
       scoreValue: 800,
       aiState: "PATROL",
       aiTimer: 0,
-      animTimer: 0,
       weaponAngle: -0.35,
       weaponLength: 68,
-      struckThisSwing: false,
-      hurtTimer: 0,
-      alive: true
-    };
+      struckThisSwing: false
+    });
   }
 
   if (kind === "knifer") {
-    const w = 32;
-    const h = 51;
+    const w = 32, h = 51;
     const hp = Math.round(34 * scale);
-    return {
+    return UBProcgen.createEnemyBase({
       kind: "knifer",
       isBoss: false,
       x: Math.round(centerX - w * 0.5),
       y: floorY - h,
-      w,
-      h,
+      w, h,
       vx: -46 * Math.min(1.4, scale),
       chaseSpeed: 56 * Math.min(1.4, scale),
       dashSpeed: 265 * Math.min(1.35, scale),
@@ -144,55 +112,41 @@ function createEnemyInstance001(kind, centerX, floorY, minX, maxX, transitions =
       visionRange: 340,
       alerted: false,
       aggroTimer: 0,
-      minX,
-      maxX,
-      facing: -1,
-      hp,
-      maxHp: hp,
+      minX, maxX,
+      hp, maxHp: hp,
       atk: Math.round(13 * atkMult),
       scoreValue: 260,
       aiState: "PATROL",
-      aiTimer: 0,
-      animTimer: 0,
-      hurtTimer: 0,
-      alive: true
-    };
+      aiTimer: 0
+    });
   }
 
-  const w = 34;
-  const h = 56;
-  return {
+  const w = 34, h = 56;
+  const hp = Math.round(45 * scale);
+  return UBProcgen.createEnemyBase({
     kind: "blade",
     isBoss: false,
     x: Math.round(centerX - w * 0.5),
     y: floorY - h,
-    w,
-    h,
+    w, h,
     vx: -77 * Math.min(1.5, scale),
     chaseSpeed: 164.5 * Math.min(1.45, scale),
     visionRange: 340,
     alerted: false,
     aggroTimer: 0,
-    minX,
-    maxX,
-    facing: -1,
-    hp: Math.round(45 * scale),
-    maxHp: Math.round(45 * scale),
+    minX, maxX,
+    hp, maxHp: hp,
     atk: Math.round(15 * atkMult),
     scoreValue: 250,
-    animTimer: 0,
     slashTimer: 0,
-    slashCooldown: 0,
-    hurtTimer: 0,
-    alive: true
-  };
+    slashCooldown: 0
+  });
 }
 
 function isRoomPassable001(room, params = PROCGEN_PARAMS_001) {
   if (!room || !room.spawn || !room.exit) return false;
 
-  const heroW = (typeof hero !== "undefined" && hero.w) ? hero.w : 34;
-  const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
+  const { w: heroW, h: heroH } = UBProcgen.getHeroSize();
   const minLadderH = Math.max(40, params.minLadderHeight || 140);
   const maxJumpH = params.safeMaxJumpHeight || 82;
   const maxJumpGap = params.safeMaxJumpGap || 112;
@@ -222,9 +176,7 @@ function isRoomPassable001(room, params = PROCGEN_PARAMS_001) {
 
     for (const s of (room.solids || [])) {
       if (right <= s.x + 1 || left >= s.x + s.w - 1) continue;
-      if (s.y + s.h <= floorY && s.y + s.h > floorY - heroH + 4) {
-        return 999;
-      }
+      if (s.y + s.h <= floorY && s.y + s.h > floorY - heroH + 4) return 999;
       if (s.y < floorY - 2 && s.y + s.h >= floorY - 2) {
         const hAboveFloor = floorY - s.y;
         if (hAboveFloor > maxWallH) maxWallH = hAboveFloor;
@@ -278,7 +230,7 @@ function isRoomPassable001(room, params = PROCGEN_PARAMS_001) {
   if (!startNode || bestStartDist > 48) return false;
 
   const ex = room.exit;
-  function reachesExit(n) {
+  const reachesExit = (n) => {
     const heroBox = { x: n.x - heroW * 0.5, y: n.y - heroH, w: heroW, h: heroH };
     const exitBox = { x: ex.x - 6, y: ex.y - 6, w: ex.w + 12, h: ex.h + 12 };
     return (
@@ -287,19 +239,14 @@ function isRoomPassable001(room, params = PROCGEN_PARAMS_001) {
       heroBox.y < exitBox.y + exitBox.h &&
       heroBox.y + heroBox.h > exitBox.y
     );
-  }
+  };
 
   const ladders = room.ladders || [];
   const ladderNodes = ladders.map(() => []);
   for (const n of nodes) {
     for (let li = 0; li < ladders.length; li++) {
       const l = ladders[li];
-      if (
-        n.x >= l.x - 16 &&
-        n.x <= l.x + l.w + 16 &&
-        n.y >= l.y - 4 &&
-        n.y <= l.y + l.h + 10
-      ) {
+      if (n.x >= l.x - 16 && n.x <= l.x + l.w + 16 && n.y >= l.y - 4 && n.y <= l.y + l.h + 10) {
         ladderNodes[li].push(n);
       }
     }
@@ -317,12 +264,7 @@ function isRoomPassable001(room, params = PROCGEN_PARAMS_001) {
 
     for (let li = 0; li < ladders.length; li++) {
       const l = ladders[li];
-      if (
-        cur.x >= l.x - 16 &&
-        cur.x <= l.x + l.w + 16 &&
-        cur.y >= l.y - 4 &&
-        cur.y <= l.y + l.h + 10
-      ) {
+      if (cur.x >= l.x - 16 && cur.x <= l.x + l.w + 16 && cur.y >= l.y - 4 && cur.y <= l.y + l.h + 10) {
         for (const nxt of ladderNodes[li]) {
           if (visited[nxt.id]) continue;
           const topY = Math.min(cur.y, nxt.y) - heroH * 0.5;
@@ -341,7 +283,6 @@ function isRoomPassable001(room, params = PROCGEN_PARAMS_001) {
       if (dx > maxJumpGap) continue;
 
       const dy = cur.y - nxt.y;
-
       if (Math.abs(dy) <= 4) {
         const minX = Math.min(cur.x, nxt.x);
         const maxX = Math.max(cur.x, nxt.x);
@@ -351,7 +292,6 @@ function isRoomPassable001(room, params = PROCGEN_PARAMS_001) {
           const obs = getObstructionHeight(sx, floorY);
           if (obs > maxObstacle) maxObstacle = obs;
         }
-
         if (maxObstacle === 0) {
           if (dx <= stepX * 2 || !isVerticallyBlocked(Math.round((minX + maxX) * 0.5), floorY - heroH - 18, floorY - 4, null)) {
             visited[nxt.id] = 1;
@@ -410,12 +350,8 @@ function buildTierFloor001(solids, oneWay, xStart, xEnd, floorY, thickness, hatc
   for (const h of sortedHatches) {
     const hx0 = Math.max(xStart, h.x);
     const hx1 = Math.min(xEnd, h.x + h.w);
-    if (hx0 > cursor) {
-      solids.push({ x: cursor, y: floorY, w: hx0 - cursor, h: thickness, hatched: true });
-    }
-    if (hx1 > hx0) {
-      oneWay.push({ x: hx0, y: floorY, w: hx1 - hx0, h: 10 });
-    }
+    if (hx0 > cursor) solids.push({ x: cursor, y: floorY, w: hx0 - cursor, h: thickness, hatched: true });
+    if (hx1 > hx0) oneWay.push({ x: hx0, y: floorY, w: hx1 - hx0, h: 10 });
     cursor = hx1;
   }
   if (xEnd > cursor) {
@@ -427,9 +363,7 @@ function addShaftLadder001(ladders, hatchMap, floorKey, upperY, lowerY, centerX)
   const hatchW = 86;
   const ladderW = 34;
   const hx = Math.round(centerX - hatchW * 0.5);
-  if (hatchMap && floorKey) {
-    hatchMap[floorKey].push({ x: hx, w: hatchW });
-  }
+  if (hatchMap && floorKey) hatchMap[floorKey].push({ x: hx, w: hatchW });
   ladders.push({
     x: hx + Math.round((hatchW - ladderW) * 0.5),
     y: upperY - 18,
@@ -440,30 +374,18 @@ function addShaftLadder001(ladders, hatchMap, floorKey, upperY, lowerY, centerX)
 
 function addHighDividerWall001(solids, wallX, floorY, height) {
   const h = Math.max(PROCGEN_PARAMS_001.highWallMinHeight, Math.min(PROCGEN_PARAMS_001.highWallMaxHeight, height));
-  solids.push({
-    x: Math.round(wallX),
-    y: floorY - h,
-    w: 24,
-    h,
-    hatched: true
-  });
+  solids.push({ x: Math.round(wallX), y: floorY - h, w: 24, h, hatched: true });
 }
 
 function addLowCoverWall001(solids, wallX, floorY, height = PROCGEN_PARAMS_001.lowWallHeight) {
   const h = Math.max(44, Math.min(64, height));
-  solids.push({
-    x: Math.round(wallX),
-    y: floorY - h,
-    w: 22,
-    h,
-    hatched: true
-  });
+  solids.push({ x: Math.round(wallX), y: floorY - h, w: 22, h, hatched: true });
 }
 
 function buildStartingScreen001() {
   const tpl = (stageManager.data && stageManager.data.screens && stageManager.data.screens[0]) || STAGE_001_DEFAULT.screens[0];
   const scrKey = tpl.id || tpl.file || "start.jpg";
-  const atkMult = getCompoundAttackMultiplier001(0);
+  const atkMult = UBProcgen.getAttackMultiplier(0);
 
   const scr = {
     id: scrKey,
@@ -493,14 +415,12 @@ function buildStartingScreen001() {
     })
   };
 
-  if (typeof ensureStartScreenAlien === "function") {
-    ensureStartScreenAlien(scr);
-  }
+  if (typeof ensureStartScreenAlien === "function") ensureStartScreenAlien(scr);
   return scr;
 }
 
 function generateProceduralScreen001(runSeed, stageIndex = 1) {
-  const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
+  const { h: heroH } = UBProcgen.getHeroSize();
   const worldW = W;
   const worldH = H;
   const wallThick = 24;
@@ -511,33 +431,19 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
   const Y2 = 407;
   const Y3 = 227;
 
-  const seed = (typeof runSeed === "number" && Number.isFinite(runSeed))
-    ? (runSeed >>> 0)
-    : ((Date.now() ^ Math.floor(Math.random() * 0xFFFFFFFF)) >>> 0);
-
+  const seed = UBProcgen.normalizeSeed(runSeed);
   const stageSalt = Math.imul((stageIndex + 1) >>> 0, 0x9E3779B1) >>> 0;
   const baseSeed = (seed ^ stageSalt) >>> 0;
-  const baseRng = createSeededRng001(baseSeed);
-
-  const archOrder = [...ROOM_ARCHETYPES_001];
-  for (let i = archOrder.length - 1; i > 0; i--) {
-    const j = Math.floor(baseRng() * (i + 1));
-    [archOrder[i], archOrder[j]] = [archOrder[j], archOrder[i]];
-  }
+  const baseRng = UBProcgen.createRng(baseSeed);
+  const archOrder = baseRng.shuffle([...ROOM_ARCHETYPES_001]);
 
   function buildCandidate(attempt) {
     const attemptSeed = (baseSeed + Math.imul(attempt + 1, 0x85EBCA6B)) >>> 0;
-    const rng = createSeededRng001(attemptSeed);
-    const randInt = (min, max) => Math.floor(rng() * (max - min + 1)) + min;
+    const rng = UBProcgen.createRng(attemptSeed);
     const snap4 = (val) => Math.round(val / 4) * 4;
-
     const archetype = archOrder[attempt % archOrder.length];
 
-    const solids = [
-      { x: 0, y: 0, w: worldW, h: 28 },
-      { x: 0, y: 0, w: wallThick, h: worldH },
-      { x: innerR, y: 0, w: wallThick, h: worldH }
-    ];
+    const solids = UBProcgen.createRoomBoundaries(worldW, worldH, { ceilingH: 28, wallW: wallThick });
     const oneWay = [];
     const ladders = [];
     const pickups = [];
@@ -549,11 +455,11 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
     let exit = { x: innerR - 42, y: Y1 - 72, w: 36, h: 72, dir: "right" };
 
     if (archetype === "DIVIDED_CITADEL") {
-      const wallX = snap4(randInt(444, 520));
-      const leftLadderX = snap4(randInt(210, 320));
-      const rightLadderX = snap4(randInt(640, 760));
-      const topLadderX = snap4(randInt(440, 530));
-      const highH = snap4(randInt(PROCGEN_PARAMS_001.highWallMinHeight, PROCGEN_PARAMS_001.highWallMaxHeight));
+      const wallX = snap4(rng.int(444, 520));
+      const leftLadderX = snap4(rng.int(210, 320));
+      const rightLadderX = snap4(rng.int(640, 760));
+      const topLadderX = snap4(rng.int(440, 530));
+      const highH = snap4(rng.int(PROCGEN_PARAMS_001.highWallMinHeight, PROCGEN_PARAMS_001.highWallMaxHeight));
 
       addShaftLadder001(ladders, hatchMap, "Y2", Y2, Y1, leftLadderX);
       addShaftLadder001(ladders, hatchMap, "Y2", Y2, Y1, rightLadderX);
@@ -566,16 +472,13 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
       addHighDividerWall001(solids, wallX, Y1, highH);
 
       const cover2X = topLadderX > 485
-        ? snap4(randInt(350, topLadderX - 56))
-        : snap4(randInt(topLadderX + 56, 610));
+        ? snap4(rng.int(350, topLadderX - 56))
+        : snap4(rng.int(topLadderX + 56, 610));
       addLowCoverWall001(solids, cover2X, Y2);
-      const cover1RightX = snap4(randInt(wallX + 90, rightLadderX - 60));
+      const cover1RightX = snap4(rng.int(wallX + 90, rightLadderX - 60));
       if (cover1RightX > wallX + 70 && cover1RightX < rightLadderX - 48) {
         addLowCoverWall001(solids, cover1RightX, Y1);
       }
-
-      spawn = { x: 54, y: Y1 - heroH };
-      exit = { x: innerR - 42, y: Y1 - 72, w: 36, h: 72, dir: "right" };
 
       spawnZones.push(
         { x1: 230, x2: wallX - 12, y: Y1 },
@@ -585,10 +488,10 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
         { x1: 260, x2: 724, y: Y3 }
       );
     } else if (archetype === "ZIGZAG_ASCENT") {
-      const lad12X = snap4(randInt(740, 845));
-      const lad23X = snap4(randInt(130, 235));
-      const wall2X = snap4(randInt(540, 660));
-      const wall1X = snap4(randInt(380, 480));
+      const lad12X = snap4(rng.int(740, 845));
+      const lad23X = snap4(rng.int(130, 235));
+      const wall2X = snap4(rng.int(540, 660));
+      const wall1X = snap4(rng.int(380, 480));
 
       addShaftLadder001(ladders, hatchMap, "Y2", Y2, Y1, lad12X);
       addShaftLadder001(ladders, hatchMap, "Y3", Y3, Y2, lad23X);
@@ -599,21 +502,19 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
 
       addHighDividerWall001(solids, wall2X, Y2, 152);
       addLowCoverWall001(solids, wall1X, Y1);
-      addLowCoverWall001(solids, snap4(randInt(460, 620)), Y3);
+      addLowCoverWall001(solids, snap4(rng.int(460, 620)), Y3);
 
-      spawn = { x: 54, y: Y1 - heroH };
       exit = { x: innerR - 42, y: Y3 - 72, w: 36, h: 72, dir: "right" };
-
       spawnZones.push(
         { x1: wall1X + 32, x2: innerR - 36, y: Y1 },
         { x1: innerL + 50, x2: wall2X - 14, y: Y2 },
         { x1: 310, x2: innerR - 75, y: Y3 }
       );
     } else if (archetype === "UNDERGROUND_BYPASS") {
-      const wall2X = snap4(randInt(440, 520));
-      const leftDropX = snap4(randInt(230, 340));
-      const rightClimbX = snap4(randInt(640, 760));
-      const low1X = snap4(randInt(430, 540));
+      const wall2X = snap4(rng.int(440, 520));
+      const leftDropX = snap4(rng.int(230, 340));
+      const rightClimbX = snap4(rng.int(640, 760));
+      const low1X = snap4(rng.int(430, 540));
 
       addShaftLadder001(ladders, hatchMap, "Y2", Y2, Y1, leftDropX);
       addShaftLadder001(ladders, hatchMap, "Y2", Y2, Y1, rightClimbX);
@@ -622,7 +523,7 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
       buildTierFloor001(solids, oneWay, innerL, innerR, Y2, 18, hatchMap.Y2);
 
       if (rng() < 0.65) {
-        addShaftLadder001(ladders, hatchMap, "Y3", Y3, Y2, snap4(randInt(220, 330)));
+        addShaftLadder001(ladders, hatchMap, "Y3", Y3, Y2, snap4(rng.int(220, 330)));
         buildTierFloor001(solids, oneWay, 170, 520, Y3, 18, hatchMap.Y3);
       }
 
@@ -631,18 +532,17 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
 
       spawn = { x: 54, y: Y2 - heroH };
       exit = { x: innerR - 42, y: Y2 - 72, w: 36, h: 72, dir: "right" };
-
       spawnZones.push(
         { x1: 210, x2: low1X - 14, y: Y1 },
         { x1: low1X + 32, x2: innerR - 40, y: Y1 },
         { x1: wall2X + 34, x2: innerR - 75, y: Y2 }
       );
     } else if (archetype === "TWIN_SHAFTS") {
-      const leftShaftX = snap4(randInt(220, 320));
-      const rightShaftX = snap4(randInt(650, 760));
-      const midShaftX = snap4(randInt(450, 520));
-      const wall1X = snap4(randInt(470, 560));
-      const wall2X = snap4(randInt(310, 400));
+      const leftShaftX = snap4(rng.int(220, 320));
+      const rightShaftX = snap4(rng.int(650, 760));
+      const midShaftX = snap4(rng.int(450, 520));
+      const wall1X = snap4(rng.int(470, 560));
+      const wall2X = snap4(rng.int(310, 400));
 
       addShaftLadder001(ladders, hatchMap, "Y2", Y2, Y1, leftShaftX);
       addShaftLadder001(ladders, hatchMap, "Y2", Y2, Y1, rightShaftX);
@@ -654,14 +554,11 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
 
       addHighDividerWall001(solids, wall1X, Y1, 160);
       addLowCoverWall001(solids, wall2X, Y2);
-      addLowCoverWall001(solids, snap4(randInt(540, 660)), Y3);
+      addLowCoverWall001(solids, snap4(rng.int(540, 660)), Y3);
 
-      const exitOnTop = rng() < 0.45;
-      spawn = { x: 54, y: Y1 - heroH };
-      exit = exitOnTop
-        ? { x: innerR - 122, y: Y3 - 72, w: 36, h: 72, dir: "right" }
-        : { x: innerR - 42, y: Y1 - 72, w: 36, h: 72, dir: "right" };
-
+      if (rng() < 0.45) {
+        exit = { x: innerR - 122, y: Y3 - 72, w: 36, h: 72, dir: "right" };
+      }
       spawnZones.push(
         { x1: wall1X + 34, x2: innerR - 75, y: Y1 },
         { x1: innerL + 54, x2: wall2X - 14, y: Y2 },
@@ -669,12 +566,10 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
         { x1: innerL + 96, x2: innerR - 140, y: Y3 }
       );
     } else if (archetype === "CATACOMB_BRIDGES") {
-      const wall1X = snap4(randInt(460, 530));
-      const leftLadX = snap4(randInt(200, 290));
-      const rightLadX = snap4(randInt(690, 790));
-      const topLadX = rng() < 0.5
-        ? snap4(randInt(280, 352))
-        : snap4(randInt(628, 700));
+      const wall1X = snap4(rng.int(460, 530));
+      const leftLadX = snap4(rng.int(200, 290));
+      const rightLadX = snap4(rng.int(690, 790));
+      const topLadX = rng() < 0.5 ? snap4(rng.int(280, 352)) : snap4(rng.int(628, 700));
 
       addShaftLadder001(ladders, hatchMap, "Y2", Y2, Y1, leftLadX);
       addShaftLadder001(ladders, hatchMap, "Y2", Y2, Y1, rightLadX);
@@ -690,10 +585,7 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
       oneWay.push({ x: 420, y: Y3, w: 144, h: 10 });
 
       addHighDividerWall001(solids, wall1X, Y1, 156);
-      addLowCoverWall001(solids, snap4(randInt(wall1X + 95, rightLadX - 55)), Y1);
-
-      spawn = { x: 54, y: Y1 - heroH };
-      exit = { x: innerR - 42, y: Y1 - 72, w: 36, h: 72, dir: "right" };
+      addLowCoverWall001(solids, snap4(rng.int(wall1X + 95, rightLadX - 55)), Y1);
 
       spawnZones.push(
         { x1: 220, x2: wall1X - 14, y: Y1 },
@@ -702,10 +594,10 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
         { x1: 240, x2: 740, y: Y3 }
       );
     } else {
-      const lad32X = snap4(randInt(600, 690));
-      const lad21X = snap4(randInt(140, 240));
-      const wall3X = snap4(randInt(410, 520));
-      const wall2X = snap4(randInt(750, 845));
+      const lad32X = snap4(rng.int(600, 690));
+      const lad21X = snap4(rng.int(140, 240));
+      const wall3X = snap4(rng.int(410, 520));
+      const wall2X = snap4(rng.int(750, 845));
 
       addShaftLadder001(ladders, hatchMap, "Y3", Y3, Y2, lad32X);
       addShaftLadder001(ladders, hatchMap, "Y2", Y2, Y1, lad21X);
@@ -716,11 +608,9 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
 
       addHighDividerWall001(solids, wall2X, Y2, 152);
       addLowCoverWall001(solids, wall3X, Y3);
-      addLowCoverWall001(solids, snap4(randInt(430, 560)), Y1);
+      addLowCoverWall001(solids, snap4(rng.int(430, 560)), Y1);
 
       spawn = { x: 54, y: Y3 - heroH };
-      exit = { x: innerR - 42, y: Y1 - 72, w: 36, h: 72, dir: "right" };
-
       spawnZones.push(
         { x1: 230, x2: wall3X - 14, y: Y3 },
         { x1: wall3X + 32, x2: innerR - 60, y: Y3 },
@@ -732,11 +622,7 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
     const maxRoomEnemies = Math.min(10, 3 + Math.floor(stageIndex * 0.65));
     const giantChance = Math.min(0.32, 0.14 + stageIndex * 0.015);
     const kniferChance = 0.40;
-
-    for (let i = spawnZones.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [spawnZones[i], spawnZones[j]] = [spawnZones[j], spawnZones[i]];
-    }
+    rng.shuffle(spawnZones);
 
     for (const zone of spawnZones) {
       if (enemies.length >= maxRoomEnemies) break;
@@ -751,10 +637,7 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
 
       for (let g = 0; g < groupCount; g++) {
         const typeRoll = rng();
-        let kind = "blade";
-        if (typeRoll < giantChance) kind = "giant";
-        else if (typeRoll < giantChance + kniferChance) kind = "knifer";
-
+        const kind = typeRoll < giantChance ? "giant" : (typeRoll < giantChance + kniferChance ? "knifer" : "blade");
         const cx = Math.round(zMin + ((g + 0.5) / groupCount) * span);
         const enemy = createEnemyInstance001(kind, cx, zone.y, zMin, zMax, stageIndex, false);
         const dirSign = rng() < 0.5 ? -1 : 1;
@@ -766,34 +649,24 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
     }
 
     if (stageIndex > 0 && stageIndex % 10 === 0 && enemies.length > 0) {
-      const hostEnemy = enemies[enemies.length - 1];
-      pickups.push({
-        type: "chicken",
-        x: Math.round(hostEnemy.x + hostEnemy.w * 0.5 - 16),
-        y: Math.round(hostEnemy.y + hostEnemy.h - 28),
-        w: 32,
-        h: 28,
-        collected: false
-      });
+      const host = enemies[enemies.length - 1];
+      pickups.push(UBProcgen.createPickup("chicken", host.x + host.w * 0.5 - 16, host.y + host.h - 28, 32, 28));
     }
 
     const validCrownZones = spawnZones.filter(z => (z.x2 - z.x1) >= 48);
-    const numCrowns = randInt(1, 2);
+    const numCrowns = rng.int(1, 2);
     for (let p = 0; p < numCrowns && validCrownZones.length > 0; p++) {
-      const zone = validCrownZones[randInt(0, validCrownZones.length - 1)];
-      const px = snap4(randInt(Math.round(zone.x1 + 12), Math.round(zone.x2 - 28)));
-      pickups.push({ type: "crown", x: px, y: zone.y - 30, w: 28, h: 26, collected: false });
+      const zone = rng.pick(validCrownZones);
+      const px = snap4(rng.int(Math.round(zone.x1 + 12), Math.round(zone.x2 - 28)));
+      pickups.push(UBProcgen.createPickup("crown", px, zone.y - 30, 28, 26));
     }
-
-    const bgPool = ["bg001", "bg002", "bg003"];
-    const bgTemplate = bgPool[randInt(0, bgPool.length - 1)];
 
     return {
       id: `random.${String(stageIndex).padStart(2, "0")}`,
       stageId: "001",
       roomType: "RANDOM",
       archetype,
-      bgTemplate,
+      bgTemplate: rng.pick(["bg001", "bg002", "bg003"]),
       worldW,
       worldH,
       pageLeft: stageIndex * 2 + 1,
@@ -810,17 +683,15 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
 
   for (let attempt = 0; attempt < PROCGEN_PARAMS_001.maxValidationAttempts; attempt++) {
     const candidate = buildCandidate(attempt);
-    if (isRoomPassable001(candidate, PROCGEN_PARAMS_001)) {
-      return candidate;
-    }
+    if (isRoomPassable001(candidate, PROCGEN_PARAMS_001)) return candidate;
   }
 
-  const fallbackSolids = [
-    { x: 0, y: 0, w: worldW, h: 28 },
-    { x: 0, y: Y1, w: worldW, h: 34, hatched: true },
-    { x: 0, y: 0, w: wallThick, h: worldH },
-    { x: innerR, y: 0, w: wallThick, h: worldH }
-  ];
+  const fallbackSolids = UBProcgen.createRoomBoundaries(worldW, worldH, {
+    ceilingH: 28,
+    wallW: wallThick,
+    floorH: 34,
+    floorExtras: { hatched: true }
+  });
   const fallbackOneWay = [];
   const fallbackLadders = [];
   const fbHatches = { Y2: [] };
@@ -834,7 +705,7 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
     stageId: "001",
     roomType: "RANDOM",
     archetype: "DIVIDED_CITADEL",
-    bgTemplate: ["bg001", "bg002", "bg003"][Math.floor(baseRng() * 3)],
+    bgTemplate: baseRng.pick(["bg001", "bg002", "bg003"]),
     worldW,
     worldH,
     pageLeft: stageIndex * 2 + 1,
@@ -844,7 +715,7 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
     solids: fallbackSolids,
     oneWay: fallbackOneWay,
     ladders: fallbackLadders,
-    pickups: [{ type: "crown", x: 480, y: Y2 - 30, w: 28, h: 26, collected: false }],
+    pickups: [UBProcgen.createPickup("crown", 480, Y2 - 30, 28, 26)],
     enemies: [
       createEnemyInstance001("blade", 360, Y1, 200, 465, stageIndex, false),
       createEnemyInstance001("knifer", 560, Y2, 320, 660, stageIndex, false)
@@ -853,7 +724,7 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
 }
 
 function generateBossScreen001(transitions) {
-  const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
+  const { h: heroH } = UBProcgen.getHeroSize();
   const floorBaseY = H - 34;
   const outerPlatY = floorBaseY - 66;
   const innerPlatY = floorBaseY - 94;
@@ -868,20 +739,13 @@ function generateBossScreen001(transitions) {
     pageLeft: "BOSS",
     pageRight: "ARENA",
     spawn: { x: 72, y: floorBaseY - heroH },
-    exit: {
-      x: W - 64,
-      y: floorBaseY - 72,
-      w: 36,
-      h: 72,
-      dir: "right",
-      lockedUntilBossDead: true
-    },
-    solids: [
-      { x: 0, y: 0, w: W, h: 28 },
-      { x: 0, y: floorBaseY, w: W, h: 34, hatched: true },
-      { x: 0, y: 0, w: 24, h: H },
-      { x: W - 24, y: 0, w: 24, h: H }
-    ],
+    exit: { x: W - 64, y: floorBaseY - 72, w: 36, h: 72, dir: "right", lockedUntilBossDead: true },
+    solids: UBProcgen.createRoomBoundaries(W, H, {
+      ceilingH: 28,
+      wallW: 24,
+      floorH: 34,
+      floorExtras: { hatched: true }
+    }),
     oneWay: [
       { x: 165, y: outerPlatY, w: 112, h: 12 },
       { x: 345, y: innerPlatY, w: 112, h: 12 },
@@ -890,8 +754,8 @@ function generateBossScreen001(transitions) {
     ],
     ladders: [],
     pickups: [
-      { type: "chicken", x: 204, y: outerPlatY - 28, w: 34, h: 28, collected: false },
-      { type: "chicken", x: 746, y: outerPlatY - 28, w: 34, h: 28, collected: false }
+      UBProcgen.createPickup("chicken", 204, outerPlatY - 28, 34, 28),
+      UBProcgen.createPickup("chicken", 746, outerPlatY - 28, 34, 28)
     ],
     enemies: [
       createEnemyInstance001("giant", W * 0.68, floorBaseY, 64, W - 64, transitions, true)
@@ -899,9 +763,10 @@ function generateBossScreen001(transitions) {
   };
 }
 
-function generateTreasureScreen001(transitions) {
-  const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
+function generateTreasureScreen001() {
+  const { h: heroH } = UBProcgen.getHeroSize();
   const floorBaseY = H - 34;
+
   return {
     id: "treasure_vault",
     stageId: "001",
@@ -913,28 +778,30 @@ function generateTreasureScreen001(transitions) {
     pageLeft: "VAULT",
     pageRight: "END",
     spawn: { x: 84, y: floorBaseY - heroH },
-    exit: {
-      x: W - 92,
-      y: floorBaseY - 110,
-      w: 54,
-      h: 110,
-      dir: "right",
-      label: "VAULT"
-    },
-    solids: [
-      { x: 0, y: 0, w: W, h: 28 },
-      { x: 0, y: floorBaseY, w: W, h: 34, hatched: true },
-      { x: 0, y: 0, w: 24, h: H },
-      { x: W - 24, y: 0, w: 24, h: H }
-    ],
+    exit: { x: W - 92, y: floorBaseY - 110, w: 54, h: 110, dir: "right", label: "VAULT" },
+    solids: UBProcgen.createRoomBoundaries(W, H, {
+      ceilingH: 28,
+      wallW: 24,
+      floorH: 34,
+      floorExtras: { hatched: true }
+    }),
     oneWay: [],
     ladders: [],
     pickups: [
-      { type: "treasure", x: 300, y: floorBaseY - 36, w: 42, h: 36, collected: false },
-      { type: "treasure", x: 450, y: floorBaseY - 36, w: 42, h: 36, collected: false },
-      { type: "treasure", x: 600, y: floorBaseY - 36, w: 42, h: 36, collected: false },
-      { type: "crown",    x: 735, y: floorBaseY - 26, w: 28, h: 24, collected: false }
+      UBProcgen.createPickup("treasure", 300, floorBaseY - 36, 42, 36),
+      UBProcgen.createPickup("treasure", 450, floorBaseY - 36, 42, 36),
+      UBProcgen.createPickup("treasure", 600, floorBaseY - 36, 42, 36),
+      UBProcgen.createPickup("crown",    735, floorBaseY - 26, 28, 24)
     ],
     enemies: []
   };
+}
+
+// Self-attach Book 01 procgen hooks to UBBookRuntimes
+if (globalThis.UBBookRuntimes?.get?.("001")) {
+  Object.assign(globalThis.UBBookRuntimes.get("001"), {
+    ownsEnemyKind: (kind) => ENEMY_KINDS_001.has(kind),
+    createEnemy: createEnemyInstance001,
+    isRoomPassable: isRoomPassable001
+  });
 }
