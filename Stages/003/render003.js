@@ -746,7 +746,7 @@ function getCameraViewport003() {
   return { camX, camY, viewW, viewH };
 }
 
-function drawNotebookHeaderPinned003(camX, camY, viewW) {
+function drawNotebookHeaderPinned003() {
   if (typeof getDeviceDateTimeStrings !== "function") return;
   const { dateStr, timeStr } = getDeviceDateTimeStrings();
   const floorLabel = game.roomType === "BOSS"
@@ -754,40 +754,45 @@ function drawNotebookHeaderPinned003(camX, camY, viewW) {
     : (game.roomType === "TREASURE"
       ? "TREASURE VAULT 寶物庫 宝物庫"
       : (game.transitions === 0 ? "ENTRY 入口 入口" : `DEPTH ${String(game.transitions).padStart(2, "0")} 層 階`));
-  const roomTag = viewW < 360
+
+  const cw = (typeof canvas !== "undefined" && canvas && canvas.width) ? canvas.width : (ctx.canvas?.width || 984);
+  const isPortrait = (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait) || cw < 700;
+  const compact = cw < 640;
+  const boxMargin = compact ? 10 : 24;
+  const textInset = compact ? 18 : 34;
+  const barY = isPortrait ? 66 : 30;
+  const barH = 22;
+
+  const roomTag = cw < 380
     ? `SAND — ${game.roomType === "BOSS" ? "BOSS" : (game.roomType === "TREASURE" ? "VAULT" : `FL ${game.transitions}`)}`
     : `IN THE SAND 黃沙地穴 — ${floorLabel}`;
 
-  const compact = viewW < 640;
-  const boxMargin = compact ? 8 : 24;
-  const textInset = compact ? 14 : 34;
-  const isPortrait = typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait;
-  const barY = camY + (isPortrait ? 54 : 15);
-
   ctx.save();
-  ctx.fillStyle = "rgba(28, 19, 10, 0.78)";
-  ctx.fillRect(camX + boxMargin, barY, Math.max(120, viewW - boxMargin * 2), 20);
-  ctx.strokeStyle = "rgba(245, 158, 11, 0.48)";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(camX + boxMargin, barY, Math.max(120, viewW - boxMargin * 2), 20);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-  ctx.fillStyle = "rgba(254, 243, 199, 0.92)";
-  ctx.font = compact ? "bold 8.5px sans-serif" : "bold 11px sans-serif";
+  ctx.fillStyle = "rgba(28, 19, 10, 0.82)";
+  ctx.fillRect(boxMargin, barY, Math.max(120, cw - boxMargin * 2), barH);
+  ctx.strokeStyle = "rgba(245, 158, 11, 0.55)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(boxMargin, barY, Math.max(120, cw - boxMargin * 2), barH);
+
+  ctx.fillStyle = "rgba(254, 243, 199, 0.94)";
+  ctx.font = compact ? "bold 9.5px sans-serif" : "bold 11px sans-serif";
   ctx.textAlign = "left";
-  if (viewW >= 340) {
-    ctx.fillText(compact ? `${dateStr}` : `DATE 日付: ${dateStr}`, camX + textInset, barY + 13.5);
+  if (cw >= 340) {
+    ctx.fillText(compact ? `DATE: ${dateStr}` : `DATE 日付: ${dateStr}`, textInset, barY + 15);
   }
 
   ctx.textAlign = "center";
   ctx.fillStyle = "#fbbf24";
-  ctx.font = compact ? "bold 9.5px sans-serif" : "bold 12px sans-serif";
-  ctx.fillText(roomTag, camX + viewW * 0.5, barY + 13.5, Math.max(80, viewW - boxMargin * 2 - 16));
+  ctx.font = compact ? "bold 10.5px sans-serif" : "bold 12px sans-serif";
+  ctx.fillText(roomTag, cw * 0.5, barY + 15, Math.max(80, cw - boxMargin * 2 - 140));
 
   ctx.textAlign = "right";
-  ctx.fillStyle = "rgba(254, 243, 199, 0.92)";
-  ctx.font = compact ? "bold 8.5px sans-serif" : "bold 11px sans-serif";
-  if (viewW >= 340) {
-    ctx.fillText(compact ? `${timeStr}` : `TIME 時刻: ${timeStr}`, camX + viewW - textInset, barY + 13.5);
+  ctx.fillStyle = "rgba(254, 243, 199, 0.94)";
+  ctx.font = compact ? "bold 9.5px sans-serif" : "bold 11px sans-serif";
+  if (cw >= 340) {
+    ctx.fillText(compact ? `TIME: ${timeStr}` : `TIME 時刻: ${timeStr}`, cw - textInset, barY + 15);
   }
   ctx.restore();
 }
@@ -862,7 +867,7 @@ const stage003Renderer = {
     ctx.stroke();
     ctx.restore();
 
-    if (scr) drawNotebookHeaderPinned003(camX, camY, viewW);
+ 
   },
 
   drawLandscape(scr) {
@@ -923,7 +928,7 @@ const stage003Renderer = {
     }
   },
 
-  drawFront(scr) {
+drawFront(scr) {
     const now = typeof game !== "undefined" ? game.elapsedTime : performance.now() * 0.001;
 
     for (const e of (scr?.enemies || [])) {
@@ -972,7 +977,7 @@ const stage003Renderer = {
 
     const { camX, camY, viewW } = getCameraViewport003();
     const isPortrait = typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait;
-    const bannerTop = camY + (isPortrait ? 78 : 42);
+    const bannerTop = camY + (isPortrait ? 92 : 56);
     const isPoisoned = typeof hero !== "undefined" && hero && hero.poisoned && game.state === "PLAY";
     const isMucusSlowed = typeof hero !== "undefined" && hero && (hero.mucusSlowTimer || 0) > 0 && game.state === "PLAY";
 
@@ -1029,6 +1034,8 @@ const stage003Renderer = {
       ctx.fillText("POISON HEALED • 毒素已解除 • 毒解除", camX + viewW * 0.5, boxY + 17, boxW - 12);
       ctx.restore();
     }
+
+  if (scr) drawNotebookHeaderPinned003();
   }
 };
 
