@@ -1,6 +1,8 @@
 // Stages/002/procgen002.js // Book 02 Snow Peak Slopes, Chasms & Enemies
 "use strict";
 
+const SNOW_STAGE_SALT_002 = 0x5A17C0DE;
+
 const SNOW_ARCHETYPES_002 = [
   "FOOTHILL_SWITCHBACKS",
   "TWIN_PEAKS_VALLEY",
@@ -11,45 +13,12 @@ const SNOW_ARCHETYPES_002 = [
   "ICE_CAVERN_OVERPASS"
 ];
 
-function getCompoundAttackMultiplier002(transitions) {
-  const depth = Math.max(0, Math.min(100, transitions || 0));
-  return Math.pow(1.02, depth);
-}
-
-function getFloorSeed002(floorNum) {
-  let h = (Math.floor(floorNum) * 0x9e3779b9) >>> 0;
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x85ebca6b) >>> 0;
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35) >>> 0;
-  h ^= h >>> 16;
-  const stageHash = 0x5A17C0DE;
-  return ((h ^ stageHash) >>> 0) || 1;
-}
+const ENEMY_KINDS_002 = new Set(["wolf", "alpha_wolf", "bowman", "yeti_hand"]);
 
 function createFloorRng002(floorNum, runSeed = 0) {
-  const base = getFloorSeed002(floorNum);
+  const base = UBProcgen.hashFloorSeed(floorNum, SNOW_STAGE_SALT_002);
   const mix = (typeof runSeed === "number" && Number.isFinite(runSeed)) ? (runSeed >>> 0) : 0;
-  let state = ((base ^ mix) >>> 0) || 1;
-  const next = () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  return {
-    seed: state,
-    next,
-    range(min, max) {
-      return min + next() * (max - min);
-    },
-    int(min, max) {
-      return Math.floor(min + next() * (max - min + 1));
-    },
-    pick(arr) {
-      return arr[Math.floor(next() * arr.length)];
-    }
-  };
+  return UBProcgen.createRng((base ^ mix) >>> 0, true);
 }
 
 function pickEnemyKind002(rng = Math.random, stageIndex = 1) {
@@ -68,20 +37,20 @@ function pickEnemyKind002(rng = Math.random, stageIndex = 1) {
 }
 
 function createEnemyInstance002(kind, centerX, floorY, minX, maxX, transitions = 0, isBoss = false) {
-  const atkMult = getCompoundAttackMultiplier002(transitions);
+  const atkMult = UBProcgen.getAttackMultiplier(transitions);
   const scale = 1 + Math.min(2.5, transitions * 0.04);
 
   if (isBoss) {
-    const w = 84;
-    const h = 138;
-    return {
+    const w = 84, h = 138;
+    const hp = Math.round(720 * (1 + transitions * 0.03));
+    const atk = Math.round(25 * atkMult);
+    return UBProcgen.createEnemyBase({
       kind: "giant",
       isBoss: true,
       name: "THE FROST TITAN",
       x: Math.round(centerX - w * 0.5),
       y: floorY - h,
-      w,
-      h,
+      w, h,
       vx: -72,
       chaseSpeed: 118,
       chargeSpeed: 147.5,
@@ -92,39 +61,27 @@ function createEnemyInstance002(kind, centerX, floorY, minX, maxX, transitions =
       alerted: true,
       alertTimer: 0,
       aggroTimer: 999,
-      minX,
-      maxX,
-      facing: -1,
-      hp: Math.round(720 * (1 + transitions * 0.03)),
-      maxHp: Math.round(720 * (1 + transitions * 0.03)),
-      atk: Math.round(25 * atkMult),
-      cleaveAtk: Math.round(25 * atkMult),
-      chargeAtk: Math.round(25 * atkMult),
+      minX, maxX,
+      hp, maxHp: hp,
+      atk, cleaveAtk: atk, chargeAtk: atk,
       scoreValue: 5500,
       aiState: "CHASE",
       aiTimer: 0,
-      animTimer: 0,
       weaponAngle: -0.35,
       weaponLength: 96,
-      struckThisSwing: false,
-      hurtTimer: 0,
-      alive: true
-    };
+      struckThisSwing: false
+    });
   }
 
   if (kind === "yeti_hand") {
-    const w = 34;
-    const h = 42;
-    return {
+    const w = 34, h = 42;
+    return UBProcgen.createEnemyBase({
       kind: "yeti_hand",
       isBoss: false,
       name: "YETI HAND",
       x: Math.round(centerX - w * 0.5),
       y: floorY - h,
-      w,
-      h,
-      vx: 0,
-      vy: 0,
+      w, h,
       triggerRangeX: 58,
       triggerRangeY: 56,
       strikeReach: 44,
@@ -132,68 +89,50 @@ function createEnemyInstance002(kind, centerX, floorY, minX, maxX, transitions =
       hasStruck: false,
       strikeFlashTimer: 0,
       alerted: false,
-      minX,
-      maxX,
-      facing: -1,
-      hp: 35,
-      maxHp: 35,
+      minX, maxX,
+      hp: 35, maxHp: 35,
       atk: 5,
       scoreValue: 200,
       aiState: "IDLE",
-      aiTimer: 0,
-      animTimer: 0,
-      hurtTimer: 0,
-      alive: true
-    };
+      aiTimer: 0
+    });
   }
 
   if (kind === "bowman") {
-    const w = 36;
-    const h = 58;
+    const w = 36, h = 58;
     const hp = Math.round(48 * scale);
-    return {
+    return UBProcgen.createEnemyBase({
       kind: "bowman",
       isBoss: false,
       name: "SNOW CROSSBOWMAN",
       x: Math.round(centerX - w * 0.5),
       y: floorY - h,
-      w,
-      h,
-      vx: 0,
+      w, h,
       visionRange: typeof BOWMAN_SIGHT_RANGE !== "undefined" ? BOWMAN_SIGHT_RANGE : 350,
       arrowSpeed: typeof BOWMAN_ARROW_SPEED !== "undefined" ? BOWMAN_ARROW_SPEED : 110,
       reloadSec: typeof BOWMAN_RELOAD_SEC !== "undefined" ? BOWMAN_RELOAD_SEC : 4.5,
       shootCooldown: 0.55,
       alerted: false,
-      minX,
-      maxX,
-      facing: -1,
-      hp,
-      maxHp: hp,
+      minX, maxX,
+      hp, maxHp: hp,
       atk: Math.round(10 * atkMult),
       scoreValue: 320,
       aiState: "IDLE",
-      aiTimer: 0,
-      animTimer: 0,
-      hurtTimer: 0,
-      alive: true
-    };
+      aiTimer: 0
+    });
   }
 
   if (kind === "alpha_wolf") {
-    const w = 58;
-    const h = 40;
+    const w = 58, h = 40;
     const hp = Math.round(74 * scale);
-    return {
+    return UBProcgen.createEnemyBase({
       kind: "alpha_wolf",
       isBoss: false,
       name: "SILVER ALPHA WOLF",
       x: Math.round(centerX - w * 0.5),
       y: floorY - h,
-      w,
-      h,
+      w, h,
       vx: -19.8 * Math.min(1.35, scale),
-      vy: 0,
       grounded: true,
       chaseSpeed: 44.4 * Math.min(1.35, scale),
       jumpVx: 76.5 * Math.min(1.25, scale),
@@ -209,34 +148,25 @@ function createEnemyInstance002(kind, centerX, floorY, minX, maxX, transitions =
       visionRange: 360,
       alerted: false,
       aggroTimer: 0,
-      minX,
-      maxX,
-      facing: -1,
-      hp,
-      maxHp: hp,
+      minX, maxX,
+      hp, maxHp: hp,
       atk: Math.max(1, Math.round(18 * 0.4 * atkMult)),
       scoreValue: 520,
       aiState: "PATROL",
-      aiTimer: 0,
-      animTimer: 0,
-      hurtTimer: 0,
-      alive: true
-    };
+      aiTimer: 0
+    });
   }
 
-  const w = 50;
-  const h = 34;
+  const w = 50, h = 34;
   const hp = Math.round(30 * scale);
-  return {
+  return UBProcgen.createEnemyBase({
     kind: "wolf",
     isBoss: false,
     name: "FROST WOLF",
     x: Math.round(centerX - w * 0.5),
     y: floorY - h,
-    w,
-    h,
+    w, h,
     vx: -22.2 * Math.min(1.4, scale),
-    vy: 0,
     grounded: true,
     chaseSpeed: 47.4 * Math.min(1.4, scale),
     jumpVx: 73.5 * Math.min(1.25, scale),
@@ -247,19 +177,13 @@ function createEnemyInstance002(kind, centerX, floorY, minX, maxX, transitions =
     visionRange: 330,
     alerted: false,
     aggroTimer: 0,
-    minX,
-    maxX,
-    facing: -1,
-    hp,
-    maxHp: hp,
+    minX, maxX,
+    hp, maxHp: hp,
     atk: Math.max(1, Math.round(14 * 0.4 * atkMult)),
     scoreValue: 240,
     aiState: "PATROL",
-    aiTimer: 0,
-    animTimer: 0,
-    hurtTimer: 0,
-    alive: true
-  };
+    aiTimer: 0
+  });
 }
 
 function getSnowSurfaceY002(slopes, x) {
@@ -291,11 +215,9 @@ function sanitizeSnowChains002(chains, maxGrade = 0.44, minY = 230, maxY = 562) 
 }
 
 function enforceSafeSpawn002(scr, safeRadiusX = 185, safeBandY = 110) {
-  if (!scr || !scr.spawn || !Array.isArray(scr.enemies) || scr.enemies.length === 0) {
-    return scr;
-  }
-  const heroW = (typeof hero !== "undefined" && hero.w) ? hero.w : 34;
-  const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
+  if (!scr || !scr.spawn || !Array.isArray(scr.enemies) || scr.enemies.length === 0) return scr;
+
+  const { w: heroW, h: heroH } = UBProcgen.getHeroSize();
   const spawnCx = scr.spawn.x + heroW * 0.5;
   const spawnCy = scr.spawn.y + heroH * 0.5;
 
@@ -332,15 +254,10 @@ function buildSnowTerrainFromChains002(chains, worldW = 984, worldH = 621) {
   const innerL = wallT;
   const innerR = worldW - wallT;
 
-  const solids = [
-    { x: 0, y: 0, w: worldW, h: 28 },
-    { x: 0, y: 0, w: wallT, h: worldH },
-    { x: innerR, y: 0, w: wallT, h: worldH }
-  ];
+  const solids = UBProcgen.createRoomBoundaries(worldW, worldH, { ceilingH: 28, wallW: wallT });
   const slopes = [];
   const chasms = [];
   const cliffStakes = [];
-
   const sortedChains = [...chains].sort((a, b) => a[0][0] - b[0][0]);
 
   for (let c = 0; c < sortedChains.length; c++) {
@@ -351,41 +268,19 @@ function buildSnowTerrainFromChains002(chains, worldW = 984, worldH = 621) {
       const x2 = Math.round(pts[i + 1][0]);
       const y2 = Math.round(pts[i + 1][1]);
       if (x2 > x1) {
-        slopes.push({
-          x1,
-          y1,
-          x2,
-          y2,
-          fillDepth: Math.max(120, worldH - Math.min(y1, y2) + 40)
-        });
+        slopes.push({ x1, y1, x2, y2, fillDepth: Math.max(120, worldH - Math.min(y1, y2) + 40) });
       }
     }
 
     const chainStart = pts[0];
     const chainEnd = pts[pts.length - 1];
-
-    if (chainStart[0] > innerL + 18) {
-      cliffStakes.push({
-        x: Math.round(chainStart[0] + 12),
-        y: Math.round(chainStart[1]),
-        side: "left"
-      });
-    }
-    if (chainEnd[0] < innerR - 18) {
-      cliffStakes.push({
-        x: Math.round(chainEnd[0] - 12),
-        y: Math.round(chainEnd[1]),
-        side: "right"
-      });
-    }
+    if (chainStart[0] > innerL + 18) cliffStakes.push({ x: Math.round(chainStart[0] + 12), y: Math.round(chainStart[1]), side: "left" });
+    if (chainEnd[0] < innerR - 18) cliffStakes.push({ x: Math.round(chainEnd[0] - 12), y: Math.round(chainEnd[1]), side: "right" });
 
     if (c + 1 < sortedChains.length) {
       const nextStart = sortedChains[c + 1][0];
       if (nextStart[0] > chainEnd[0] + 12) {
-        chasms.push({
-          x1: Math.round(chainEnd[0]),
-          x2: Math.round(nextStart[0])
-        });
+        chasms.push({ x1: Math.round(chainEnd[0]), x2: Math.round(nextStart[0]) });
       }
     }
   }
@@ -394,9 +289,7 @@ function buildSnowTerrainFromChains002(chains, worldW = 984, worldH = 621) {
 }
 
 function isRoomPassable002(room) {
-  if (!room || !room.spawn || !room.exit || !Array.isArray(room.slopes) || room.slopes.length === 0) {
-    return false;
-  }
+  if (!room || !room.spawn || !room.exit || !Array.isArray(room.slopes) || room.slopes.length === 0) return false;
 
   const maxChasmGap = 54;
   const maxStepUp = 78;
@@ -404,19 +297,14 @@ function isRoomPassable002(room) {
 
   for (const sl of room.slopes) {
     const dx = sl.x2 - sl.x1;
-    if (dx <= 0) return false;
-    const grade = Math.abs(sl.y2 - sl.y1) / dx;
-    if (grade > maxSlopeGrade) return false;
+    if (dx <= 0 || Math.abs(sl.y2 - sl.y1) / dx > maxSlopeGrade) return false;
   }
 
   for (const ch of (room.chasms || [])) {
-    const gapW = ch.x2 - ch.x1;
-    if (gapW > maxChasmGap) return false;
-
+    if (ch.x2 - ch.x1 > maxChasmGap) return false;
     const leftY = getSnowSurfaceY002(room.slopes, ch.x1 - 4);
     const rightY = getSnowSurfaceY002(room.slopes, ch.x2 + 4);
-    if (leftY === null || rightY === null) return false;
-    if (leftY - rightY > maxStepUp) return false;
+    if (leftY === null || rightY === null || leftY - rightY > maxStepUp) return false;
 
     let landSpan = 0;
     for (let sx = ch.x2; sx <= ch.x2 + 120; sx += 8) {
@@ -426,12 +314,8 @@ function isRoomPassable002(room) {
     if (landSpan < 84) return false;
   }
 
-  const spawnFootX = room.spawn.x + 17;
-  if (getSnowSurfaceY002(room.slopes, spawnFootX) === null) return false;
-
-  const exitCenterX = room.exit.x + room.exit.w * 0.5;
-  if (getSnowSurfaceY002(room.slopes, exitCenterX) === null) return false;
-
+  if (getSnowSurfaceY002(room.slopes, room.spawn.x + 17) === null) return false;
+  if (getSnowSurfaceY002(room.slopes, room.exit.x + room.exit.w * 0.5) === null) return false;
   return true;
 }
 
@@ -442,101 +326,66 @@ function createSnowEnemy002(kind, centerX, slopes, minX, maxX, transitions, isBo
 }
 
 function generateStart002(runSeed = 0) {
-  const worldW = W;
-  const worldH = H;
-  const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
-  const innerL = 24;
-  const innerR = worldW - 24;
+  const worldW = W, worldH = H;
+  const { h: heroH } = UBProcgen.getHeroSize();
+  const innerL = 24, innerR = worldW - 24;
 
-  const chains = [
-    [
-      [innerL, 488],
-      [220, 488],
-      [380, 556],
-      [innerR, 556]
-    ]
-  ];
-
+  const chains = [[[innerL, 488], [220, 488], [380, 556], [innerR, 556]]];
   const { solids, slopes, chasms, cliffStakes } = buildSnowTerrainFromChains002(chains, worldW, worldH);
-  const spawnY = getSnowSurfaceY002(slopes, 76) - heroH;
-  const exitY = getSnowSurfaceY002(slopes, innerR - 42) - 72;
+  const spawnPos = { x: 60, y: Math.round(getSnowSurfaceY002(slopes, 76) - heroH) };
+  const exitY = Math.round(getSnowSurfaceY002(slopes, innerR - 42) - 72);
 
   const scr = {
     id: "stage002_start",
     stageId: "002",
     roomType: "START",
     bgTemplate: "bg001",
-    seed: getFloorSeed002(0) ^ (runSeed >>> 0),
+    seed: UBProcgen.hashFloorSeed(0, SNOW_STAGE_SALT_002) ^ (runSeed >>> 0),
     worldW,
     worldH,
     pageLeft: "1",
     pageRight: "2",
-    spawn: { x: 60, y: Math.round(spawnY) },
-    heroSpawn: { x: 60, y: Math.round(spawnY) },
-    exit: { x: innerR - 42, y: Math.round(exitY), w: 36, h: 72, dir: "right" },
+    spawn: spawnPos,
+    heroSpawn: { ...spawnPos },
+    exit: { x: innerR - 42, y: exitY, w: 36, h: 72, dir: "right" },
     solids,
     slopes,
     chasms,
     cliffStakes,
-    oneWay: [
-      { x: 250, y: 416, w: 120, h: 10 }
-    ],
+    oneWay: [{ x: 250, y: 416, w: 120, h: 10 }],
     ladders: [],
-    pickups: [
-      { type: "crown", x: 296, y: 386, w: 28, h: 26, collected: false }
-    ],
+    pickups: [UBProcgen.createPickup("crown", 296, 386, 28, 26)],
     enemies: []
   };
 
-  if (typeof ensureStartScreenAlien === "function") {
-    ensureStartScreenAlien(scr);
-  }
+  if (typeof ensureStartScreenAlien === "function") ensureStartScreenAlien(scr);
   return scr;
 }
 
 function generateFloor002(runSeed, stageIndex = 1) {
-  const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
-  const worldW = W;
-  const worldH = H;
-  const innerL = 24;
-  const innerR = worldW - 24;
+  const { h: heroH } = UBProcgen.getHeroSize();
+  const worldW = W, worldH = H;
+  const innerL = 24, innerR = worldW - 24;
 
-  const seed = (typeof runSeed === "number" && Number.isFinite(runSeed))
-    ? (runSeed >>> 0)
-    : ((Date.now() ^ Math.floor(Math.random() * 0xFFFFFFFF)) >>> 0);
-
+  const seed = UBProcgen.normalizeSeed(runSeed);
   const stageSalt = Math.imul((stageIndex + 1) >>> 0, 0x9E3779B1) >>> 0;
-  const baseSeed = (seed ^ stageSalt ^ 0x5A17C0DE) >>> 0;
+  const baseSeed = (seed ^ stageSalt ^ SNOW_STAGE_SALT_002) >>> 0;
   const baseRng = createFloorRng002(stageIndex, baseSeed);
 
   const prevRng = stageIndex > 1
-    ? createFloorRng002(stageIndex - 1, (seed ^ Math.imul(stageIndex >>> 0, 0x9E3779B1) ^ 0x5A17C0DE) >>> 0)
+    ? createFloorRng002(stageIndex - 1, (seed ^ Math.imul(stageIndex >>> 0, 0x9E3779B1) ^ SNOW_STAGE_SALT_002) >>> 0)
     : null;
   const prevPick = prevRng ? Math.floor(prevRng.next() * SNOW_ARCHETYPES_002.length) : -1;
   let primaryIdx = Math.floor(baseRng.next() * SNOW_ARCHETYPES_002.length);
-  if (primaryIdx === prevPick) {
-    primaryIdx = (primaryIdx + 1) % SNOW_ARCHETYPES_002.length;
-  }
+  if (primaryIdx === prevPick) primaryIdx = (primaryIdx + 1) % SNOW_ARCHETYPES_002.length;
 
-  const archOrder = [];
-  for (let i = 0; i < SNOW_ARCHETYPES_002.length; i++) {
-    archOrder.push(SNOW_ARCHETYPES_002[(primaryIdx + i) % SNOW_ARCHETYPES_002.length]);
-  }
+  const archOrder = SNOW_ARCHETYPES_002.map((_, i) => SNOW_ARCHETYPES_002[(primaryIdx + i) % SNOW_ARCHETYPES_002.length]);
 
   function pickStage2Bg(rngObj) {
-    if (stageIndex <= 2) {
-      return rngObj.next() < 0.72 ? "bg001" : "bg002";
-    }
-    if (stageIndex <= 5) {
-      const r = rngObj.next();
-      if (r < 0.30) return "bg001";
-      if (r < 0.80) return "bg002";
-      return "bg003";
-    }
+    if (stageIndex <= 2) return rngObj.next() < 0.72 ? "bg001" : "bg002";
     const r = rngObj.next();
-    if (r < 0.25) return "bg002";
-    if (r < 0.78) return "bg003";
-    return "bg004";
+    if (stageIndex <= 5) return r < 0.30 ? "bg001" : (r < 0.80 ? "bg002" : "bg003");
+    return r < 0.25 ? "bg002" : (r < 0.78 ? "bg003" : "bg004");
   }
 
   function buildCandidate(attempt) {
@@ -549,13 +398,9 @@ function generateFloor002(runSeed, stageIndex = 1) {
 
     if (archetype === "FOOTHILL_SWITCHBACKS") {
       const startY = rng.int(520, 554);
-      const gap1X = rng.int(325, 385);
-      const gap1W = rng.int(36, 46);
-      const gap2X = rng.int(650, 715);
-      const gap2W = rng.int(36, 46);
-      const peak1Y = rng.int(448, 495);
-      const midY = rng.int(490, 540);
-      const exitY = rng.int(395, 455);
+      const gap1X = rng.int(325, 385), gap1W = rng.int(36, 46);
+      const gap2X = rng.int(650, 715), gap2W = rng.int(36, 46);
+      const peak1Y = rng.int(448, 495), midY = rng.int(490, 540), exitY = rng.int(395, 455);
 
       rawChains = [
         [[innerL, startY], [136, startY], [gap1X, peak1Y]],
@@ -569,52 +414,31 @@ function generateFloor002(runSeed, stageIndex = 1) {
         { minX: gap2X + gap2W + 16, maxX: innerR - 64 }
       );
     } else if (archetype === "TWIN_PEAKS_VALLEY") {
-      const startY = rng.int(515, 548);
-      const ridge1Y = rng.int(445, 478);
-      const gapX = rng.int(455, 520);
-      const gapW = rng.int(40, 48);
-      const valleyY = rng.int(522, 556);
-      const exitY = rng.int(440, 485);
+      const startY = rng.int(515, 548), ridge1Y = rng.int(445, 478);
+      const gapX = rng.int(455, 520), gapW = rng.int(40, 48);
+      const valleyY = rng.int(522, 556), exitY = rng.int(440, 485);
 
       rawChains = [
         [[innerL, startY], [130, startY], [305, ridge1Y], [gapX, ridge1Y + 24]],
         [[gapX + gapW, ridge1Y + 32], [670, valleyY], [820, exitY], [innerR, exitY]]
       ];
       oneWay.push({ x: gapX - 24, y: ridge1Y - 54, w: gapW + 48, h: 12 });
-      patrolSegments.push(
-        { minX: 205, maxX: gapX - 16 },
-        { minX: gapX + gapW + 16, maxX: innerR - 64 }
-      );
+      patrolSegments.push({ minX: 205, maxX: gapX - 16 }, { minX: gapX + gapW + 16, maxX: innerR - 64 });
     } else if (archetype === "GLACIER_STEPPES") {
-      const y0 = rng.int(530, 556);
-      const y1 = rng.int(455, 495);
-      const y2 = rng.int(490, 535);
-      const y3 = rng.int(395, 445);
-      const y4 = rng.int(340, 390);
-      const x1 = rng.int(260, 320);
-      const x2 = rng.int(450, 520);
-      const x3 = rng.int(650, 720);
+      const y0 = rng.int(530, 556), y1 = rng.int(455, 495), y2 = rng.int(490, 535);
+      const y3 = rng.int(395, 445), y4 = rng.int(340, 390);
+      const x1 = rng.int(260, 320), x2 = rng.int(450, 520), x3 = rng.int(650, 720);
 
-      rawChains = [
-        [[innerL, y0], [140, y0], [x1, y1], [x2, y2], [x3, y3], [835, y4], [innerR, y4]]
-      ];
+      rawChains = [[[innerL, y0], [140, y0], [x1, y1], [x2, y2], [x3, y3], [835, y4], [innerR, y4]]];
       oneWay.push(
         { x: x1 - 30, y: y1 - 76, w: 136, h: 12 },
         { x: x2 + 20, y: Math.min(y2, y3) - 78, w: 140, h: 12 }
       );
-      patrolSegments.push(
-        { minX: 215, maxX: 460 },
-        { minX: 480, maxX: 710 },
-        { minX: 720, maxX: innerR - 64 }
-      );
+      patrolSegments.push({ minX: 215, maxX: 460 }, { minX: 480, maxX: 710 }, { minX: 720, maxX: innerR - 64 });
     } else if (archetype === "CRAG_BRIDGES") {
-      const leftY = rng.int(440, 480);
-      const g1X = rng.int(255, 310);
-      const g1W = rng.int(38, 46);
-      const midPeakY = rng.int(435, 475);
-      const g2X = rng.int(625, 690);
-      const g2W = rng.int(38, 46);
-      const exitY = rng.int(425, 470);
+      const leftY = rng.int(440, 480), midPeakY = rng.int(435, 475), exitY = rng.int(425, 470);
+      const g1X = rng.int(255, 310), g1W = rng.int(38, 46);
+      const g2X = rng.int(625, 690), g2W = rng.int(38, 46);
 
       rawChains = [
         [[innerL, leftY], [135, leftY], [g1X, leftY + 34]],
@@ -631,26 +455,18 @@ function generateFloor002(runSeed, stageIndex = 1) {
         { minX: g2X + g2W + 16, maxX: innerR - 64 }
       );
     } else if (archetype === "AVALANCHE_RIDGE") {
-      const topY = rng.int(390, 435);
-      const canyonY = rng.int(532, 558);
-      const gapX = rng.int(500, 575);
-      const gapW = rng.int(40, 48);
-      const farRiseY = rng.int(455, 505);
+      const topY = rng.int(390, 435), canyonY = rng.int(532, 558);
+      const gapX = rng.int(500, 575), gapW = rng.int(40, 48), farRiseY = rng.int(455, 505);
 
       rawChains = [
         [[innerL, topY], [140, topY], [320, canyonY - 35], [gapX, canyonY]],
         [[gapX + gapW, canyonY], [740, farRiseY], [855, farRiseY + 25], [innerR, farRiseY + 25]]
       ];
       oneWay.push({ x: 355, y: canyonY - 96, w: 148, h: 12 });
-      patrolSegments.push(
-        { minX: 210, maxX: gapX - 16 },
-        { minX: gapX + gapW + 16, maxX: innerR - 64 }
-      );
+      patrolSegments.push({ minX: 210, maxX: gapX - 16 }, { minX: gapX + gapW + 16, maxX: innerR - 64 });
     } else if (archetype === "SUMMIT_ASCENT") {
-      const g1X = rng.int(345, 395);
-      const g1W = rng.int(37, 44);
-      const midStepY = rng.int(420, 455);
-      const summitY = rng.int(315, 365);
+      const g1X = rng.int(345, 395), g1W = rng.int(37, 44);
+      const midStepY = rng.int(420, 455), summitY = rng.int(315, 365);
 
       rawChains = [
         [[innerL, 556], [145, 556], [g1X, 474]],
@@ -666,10 +482,8 @@ function generateFloor002(runSeed, stageIndex = 1) {
         { minX: 685, maxX: innerR - 64 }
       );
     } else {
-      const floorY = rng.int(526, 554);
-      const gapX = rng.int(545, 625);
-      const gapW = rng.int(39, 47);
-      const rightY = rng.int(485, 535);
+      const floorY = rng.int(526, 554), rightY = rng.int(485, 535);
+      const gapX = rng.int(545, 625), gapW = rng.int(39, 47);
 
       rawChains = [
         [[innerL, floorY], [240, floorY], [410, floorY - 34], [gapX, floorY - 12]],
@@ -680,10 +494,7 @@ function generateFloor002(runSeed, stageIndex = 1) {
         { x: 355, y: floorY - 148, w: 240, h: 12 },
         { x: 650, y: rightY - 84, w: 136, h: 12 }
       );
-      patrolSegments.push(
-        { minX: 215, maxX: gapX - 16 },
-        { minX: gapX + gapW + 16, maxX: innerR - 64 }
-      );
+      patrolSegments.push({ minX: 215, maxX: gapX - 16 }, { minX: gapX + gapW + 16, maxX: innerR - 64 });
     }
 
     const chains = sanitizeSnowChains002(rawChains, 0.44, 240, 560);
@@ -703,15 +514,9 @@ function generateFloor002(runSeed, stageIndex = 1) {
       const lo = segMin + 14;
       const hi = Math.min(innerR - 44, segMax + 16);
       if (lo > hi) return null;
-      const isValidSnowAt = (px) => {
-        for (const sl of slopes) {
-          if (px >= sl.x1 + 12 && px <= sl.x2 - 12 && sl.x2 > sl.x1) {
-            const grade = Math.abs(sl.y2 - sl.y1) / (sl.x2 - sl.x1);
-            if (grade <= 0.42) return true;
-          }
-        }
-        return false;
-      };
+      const isValidSnowAt = (px) => slopes.some(
+        sl => px >= sl.x1 + 12 && px <= sl.x2 - 12 && sl.x2 > sl.x1 && Math.abs(sl.y2 - sl.y1) / (sl.x2 - sl.x1) <= 0.42
+      );
       if (isValidSnowAt(preferredX)) return preferredX;
       for (let offset = 12; offset <= (hi - lo); offset += 12) {
         if (preferredX + offset <= hi && isValidSnowAt(preferredX + offset)) return preferredX + offset;
@@ -720,8 +525,7 @@ function generateFloor002(runSeed, stageIndex = 1) {
       return null;
     };
 
-    for (let sIdx = 0; sIdx < patrolSegments.length; sIdx++) {
-      const seg = patrolSegments[sIdx];
+    for (const seg of patrolSegments) {
       if (enemies.length >= maxRoomEnemies) break;
       const span = seg.maxX - seg.minX;
       if (span < 96) continue;
@@ -729,13 +533,12 @@ function generateFloor002(runSeed, stageIndex = 1) {
       const count = span > 270 && enemies.length + 2 <= maxRoomEnemies ? 2 : 1;
       for (let i = 0; i < count; i++) {
         let cx = Math.round(seg.minX + ((i + 0.5) / count) * span);
-        let pickedKind = pickEnemyKind002(() => rng.next(), stageIndex);
+        let pickedKind = pickEnemyKind002(rng, stageIndex);
 
         if (pickedKind === "alpha_wolf") {
           if (alphaSpawnedInRoom) pickedKind = "wolf";
           else alphaSpawnedInRoom = true;
         }
-
         if (pickedKind === "yeti_hand") {
           const flatX = yetiHandCountInRoom < 2 ? findFlatSnowX(seg.minX, seg.maxX, cx) : null;
           if (flatX !== null) {
@@ -759,8 +562,7 @@ function generateFloor002(runSeed, stageIndex = 1) {
     if (yetiHandCountInRoom === 0 && patrolSegments.length > 0) {
       for (let sIdx = patrolSegments.length - 1; sIdx >= 0; sIdx--) {
         const seg = patrolSegments[sIdx];
-        const midX = Math.round((seg.minX + seg.maxX) * 0.5);
-        const handX = findFlatSnowX(seg.minX, seg.maxX, midX);
+        const handX = findFlatSnowX(seg.minX, seg.maxX, Math.round((seg.minX + seg.maxX) * 0.5));
         if (handX !== null) {
           const handEnemy = createSnowEnemy002("yeti_hand", handX, slopes, seg.minX, seg.maxX, stageIndex, false);
           handEnemy.vx = 0;
@@ -768,12 +570,10 @@ function generateFloor002(runSeed, stageIndex = 1) {
           handEnemy.animTimer = rng.next() * 6;
           if (enemies.length >= maxRoomEnemies) {
             const replaceIdx = enemies.findIndex(e => e.kind === "wolf");
-            if (replaceIdx !== -1) enemies[replaceIdx] = handEnemy;
-            else enemies[enemies.length - 1] = handEnemy;
+            enemies[replaceIdx !== -1 ? replaceIdx : enemies.length - 1] = handEnemy;
           } else {
             enemies.push(handEnemy);
           }
-          yetiHandCountInRoom++;
           break;
         }
       }
@@ -781,29 +581,16 @@ function generateFloor002(runSeed, stageIndex = 1) {
 
     if (stageIndex > 0 && stageIndex % 10 === 0 && enemies.length > 0) {
       const host = enemies[enemies.length - 1];
-      pickups.push({
-        type: "chicken",
-        x: Math.round(host.x + host.w * 0.5 - 16),
-        y: Math.round(host.y + host.h - 28),
-        w: 32,
-        h: 28,
-        collected: false
-      });
+      pickups.push(UBProcgen.createPickup("chicken", host.x + host.w * 0.5 - 16, host.y + host.h - 28, 32, 28));
     }
 
     if (oneWay.length > 0) {
-      const p = oneWay[rng.int(0, oneWay.length - 1)];
-      pickups.push({
-        type: "crown",
-        x: Math.round(p.x + p.w * 0.5 - 14),
-        y: p.y - 30,
-        w: 28,
-        h: 26,
-        collected: false
-      });
+      const p = rng.pick(oneWay);
+      pickups.push(UBProcgen.createPickup("crown", p.x + p.w * 0.5 - 14, p.y - 30, 28, 26));
     }
 
-    const candidate = {
+    const spawnPos = { x: spawnX, y: Math.round(spawnFootY - heroH) };
+    return enforceSafeSpawn002({
       id: `stage002_floor_${String(stageIndex).padStart(3, "0")}`,
       stageId: "002",
       roomType: "RANDOM",
@@ -815,8 +602,8 @@ function generateFloor002(runSeed, stageIndex = 1) {
       worldH,
       pageLeft: stageIndex * 2 + 1,
       pageRight: stageIndex * 2 + 2,
-      spawn: { x: spawnX, y: Math.round(spawnFootY - heroH) },
-      heroSpawn: { x: spawnX, y: Math.round(spawnFootY - heroH) },
+      spawn: spawnPos,
+      heroSpawn: { ...spawnPos },
       exit: { x: exitX, y: Math.round(exitFootY - 72), w: 36, h: 72, dir: "right" },
       solids,
       slopes,
@@ -826,16 +613,12 @@ function generateFloor002(runSeed, stageIndex = 1) {
       ladders: [],
       pickups,
       enemies
-    };
-
-    return enforceSafeSpawn002(candidate);
+    });
   }
 
   for (let attempt = 0; attempt < 24; attempt++) {
     const candidate = buildCandidate(attempt);
-    if (isRoomPassable002(candidate)) {
-      return candidate;
-    }
+    if (isRoomPassable002(candidate)) return candidate;
   }
 
   const fbChains = [
@@ -843,6 +626,7 @@ function generateFloor002(runSeed, stageIndex = 1) {
     [[482, 480], [720, 530], [innerR, 530]]
   ];
   const { solids, slopes, chasms, cliffStakes } = buildSnowTerrainFromChains002(fbChains, worldW, worldH);
+  const fbSpawn = { x: 56, y: 540 - heroH };
   return enforceSafeSpawn002({
     id: `stage002_floor_${String(stageIndex).padStart(3, "0")}`,
     stageId: "002",
@@ -855,8 +639,8 @@ function generateFloor002(runSeed, stageIndex = 1) {
     worldH,
     pageLeft: stageIndex * 2 + 1,
     pageRight: stageIndex * 2 + 2,
-    spawn: { x: 56, y: 540 - heroH },
-    heroSpawn: { x: 56, y: 540 - heroH },
+    spawn: fbSpawn,
+    heroSpawn: { ...fbSpawn },
     exit: { x: innerR - 42, y: 530 - 72, w: 36, h: 72, dir: "right" },
     solids,
     slopes,
@@ -864,7 +648,7 @@ function generateFloor002(runSeed, stageIndex = 1) {
     cliffStakes,
     oneWay: [],
     ladders: [],
-    pickups: [{ type: "crown", x: 600, y: 470, w: 28, h: 26, collected: false }],
+    pickups: [UBProcgen.createPickup("crown", 600, 470, 28, 26)],
     enemies: [
       createSnowEnemy002("wolf", 360, slopes, 220, 425, stageIndex, false),
       createSnowEnemy002("bowman", 660, slopes, 500, 820, stageIndex, false)
@@ -873,9 +657,8 @@ function generateFloor002(runSeed, stageIndex = 1) {
 }
 
 function generateBoss002(transitions = 10) {
-  const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
-  const innerL = 24;
-  const innerR = W - 24;
+  const { h: heroH } = UBProcgen.getHeroSize();
+  const innerL = 24, innerR = W - 24;
   const mesaY = 548;
 
   const chains = [
@@ -884,6 +667,7 @@ function generateBoss002(transitions = 10) {
     [[838, 534], [innerR, 534]]
   ];
   const { solids, slopes, chasms, cliffStakes } = buildSnowTerrainFromChains002(chains, W, H);
+  const spawnPos = { x: 46, y: 534 - heroH };
 
   return {
     id: "stage002_boss_chamber",
@@ -894,16 +678,9 @@ function generateBoss002(transitions = 10) {
     worldH: H,
     pageLeft: "SUMMIT",
     pageRight: "BOSS",
-    spawn: { x: 46, y: 534 - heroH },
-    heroSpawn: { x: 46, y: 534 - heroH },
-    exit: {
-      x: innerR - 44,
-      y: 534 - 72,
-      w: 36,
-      h: 72,
-      dir: "right",
-      lockedUntilBossDead: true
-    },
+    spawn: spawnPos,
+    heroSpawn: { ...spawnPos },
+    exit: { x: innerR - 44, y: 534 - 72, w: 36, h: 72, dir: "right", lockedUntilBossDead: true },
     solids,
     slopes,
     chasms,
@@ -914,8 +691,8 @@ function generateBoss002(transitions = 10) {
     ],
     ladders: [],
     pickups: [
-      { type: "chicken", x: 294, y: 462 - 28, w: 34, h: 28, collected: false },
-      { type: "chicken", x: 654, y: 462 - 28, w: 34, h: 28, collected: false }
+      UBProcgen.createPickup("chicken", 294, 462 - 28, 34, 28),
+      UBProcgen.createPickup("chicken", 654, 462 - 28, 34, 28)
     ],
     enemies: [
       createSnowEnemy002("giant", W * 0.64, slopes, 210, 775, transitions, true)
@@ -924,15 +701,12 @@ function generateBoss002(transitions = 10) {
 }
 
 function generateVault002() {
-  const heroH = (typeof hero !== "undefined" && hero.h) ? hero.h : 56;
-  const innerL = 24;
-  const innerR = W - 24;
+  const { h: heroH } = UBProcgen.getHeroSize();
+  const innerL = 24, innerR = W - 24;
   const floorY = H - 34;
 
-  const chains = [
-    [[innerL, floorY], [innerR, floorY]]
-  ];
-  const { solids, slopes, chasms, cliffStakes } = buildSnowTerrainFromChains002(chains, W, H);
+  const { solids, slopes, chasms, cliffStakes } = buildSnowTerrainFromChains002([[[innerL, floorY], [innerR, floorY]]], W, H);
+  const spawnPos = { x: 76, y: floorY - heroH };
 
   return {
     id: "stage002_treasure_vault",
@@ -944,16 +718,9 @@ function generateVault002() {
     worldH: H,
     pageLeft: "SUMMIT",
     pageRight: "VAULT",
-    spawn: { x: 76, y: floorY - heroH },
-    heroSpawn: { x: 76, y: floorY - heroH },
-    exit: {
-      x: W - 92,
-      y: floorY - 110,
-      w: 54,
-      h: 110,
-      dir: "right",
-      label: "VAULT"
-    },
+    spawn: spawnPos,
+    heroSpawn: { ...spawnPos },
+    exit: { x: W - 92, y: floorY - 110, w: 54, h: 110, dir: "right", label: "VAULT" },
     solids,
     slopes,
     chasms,
@@ -963,9 +730,17 @@ function generateVault002() {
       { x: 584, y: 440, w: 180, h: 12 }
     ],
     ladders: [],
-    pickups: [
-      { type: "crown", x: 735, y: floorY - 26, w: 28, h: 24, collected: false }
-    ],
+    pickups: [UBProcgen.createPickup("crown", 735, floorY - 26, 28, 24)],
     enemies: []
   };
+}
+
+// Self-attach Book 02 procgen hooks to UBBookRuntimes
+if (globalThis.UBBookRuntimes?.get?.("002")) {
+  Object.assign(globalThis.UBBookRuntimes.get("002"), {
+    ownsEnemyKind: (kind, isBoss) => ENEMY_KINDS_002.has(kind) || (Boolean(isBoss) && kind === "giant"),
+    createEnemy: createEnemyInstance002,
+    isRoomPassable: isRoomPassable002,
+    sampleSurfaceY: getSnowSurfaceY002
+  });
 }
