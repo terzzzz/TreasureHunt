@@ -739,30 +739,37 @@ const stage003Generators = {
   generateVault: (...args) => generateVault003(...args)
 };
 
-if (typeof globalThis !== "undefined" && globalThis.UBBookRuntimes && typeof globalThis.UBBookRuntimes.register === "function") {
-  globalThis.UBBookRuntimes.register("003", {
-    id: "003",
-    stageName: "IN THE SAND 黃沙地穴",
-    bgm: "music/music003.mp3",
-    onScreenLoad(scr) {
-      if (scr && (scr.roomType === "START" || (typeof game !== "undefined" && game.transitions === 0)) && Array.isArray(scr.enemies)) {
-        scr.enemies = scr.enemies.filter((e) => e && e.kind === "alien");
-      }
-    },
-    generators: stage003Generators,
-    physics: {
-      isActive: (scr) => typeof isSandStageActive003 === "function" && isSandStageActive003(scr),
-      stepEnemy: (e, scr, atkMult, playerSawEnemy) =>
-        typeof stepEnemy003 === "function" ? stepEnemy003(e, scr, atkMult, playerSawEnemy) : false,
-      stepWeather: (scr) => {
-        if (typeof stepWeather003 === "function") stepWeather003(scr);
-      },
-      onEnemyDamaged: (enemy) => {
-        if (typeof onEnemyDamaged003 === "function") onEnemyDamaged003(enemy);
-      }
+const existingRenderer003 =
+  globalThis.UBBookRuntimes?.get("003")?.renderer ||
+  (typeof window !== "undefined" ? window.STAGE_RENDERERS?.["003"] : null) ||
+  null;
+
+(globalThis.UBBookRuntimes ||= new Map()).set("003", {
+  id: "003",
+  stageName: "IN THE SAND 黃沙地穴",
+  bgm: "music/music003.mp3",
+  renderer: existingRenderer003,
+  onScreenLoad(scr) {
+    if (scr && (scr.roomType === "START" || (typeof game !== "undefined" && game.transitions === 0)) && Array.isArray(scr.enemies)) {
+      scr.enemies = scr.enemies.filter((e) => e && e.kind === "alien");
     }
-  });
-}
+  },
+  generators: stage003Generators,
+  physics: {
+    isActive: (scr) => typeof isSandStageActive003 === "function" && isSandStageActive003(scr),
+    stepEnemy: (e, scr, atkMult, playerSawEnemy) =>
+      typeof stepEnemy003 === "function" ? stepEnemy003(e, scr, atkMult, playerSawEnemy) : false,
+    stepWeather: (scr) => {
+      if (typeof stepWeather003 === "function") stepWeather003(scr);
+    },
+    onEnemyDamaged: (enemy) => {
+      if (typeof onEnemyDamaged003 === "function") onEnemyDamaged003(enemy);
+    }
+  },
+  sprites() {
+    return {};
+  }
+});
 
 if (globalThis.UBBooks?.registerCartridge) {
   globalThis.UBBooks.registerCartridge("003", {
