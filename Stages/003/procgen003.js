@@ -1,4 +1,4 @@
-// Stages/003/procgen003.js // Updated: 2026-12-10 (Book 3 Sand Worm Boss Lair + 70% Larger Boss)
+// Stages/003/procgen003.js // Book 03 Sand Crypt Descending Shafts, Low Tunnels & Venom Foes
 "use strict";
 
 // ============================================================================
@@ -20,8 +20,8 @@ const BOOK003_CFG = {
   narrowTunnelsPerFloor: 2,
   minGapW: 72,
   maxGapW: 96,
-  maxJumpableGapW: 76,     // Max horizontal gap width when crossing between sibling platforms
-  landingCatchMargin: 28,  // Solid exposed bridge margin on both sides beneath every upper drop
+  maxJumpableGapW: 76,
+  landingCatchMargin: 28,
 
   // Pickups & Enemies
   coinsPerFloor: [4, 7],
@@ -35,26 +35,100 @@ const BOOK003_CFG = {
   vaultStageIndex: 1
 };
 
-function createRng003(seed) {
-  let s = (Number(seed) || 1) >>> 0;
-  return () => {
-    s = (s + 0x6D2B79F5) >>> 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const ENEMY_KINDS_003 = new Set(["snake", "scorpion", "dartman", "sandworm"]);
 
-function randInt003(rng, min, max) {
-  return Math.floor(rng() * (max - min + 1)) + min;
+function createEnemyInstance003(kind, centerX, floorY, minX, maxX, transitions = 0, isBoss = false) {
+  if (isBoss || kind === "sandworm") {
+    const diffMult = (typeof setup !== "undefined" && setup.difficulty === "ULTIMATE")
+      ? 1.45
+      : ((typeof setup !== "undefined" && setup.difficulty === "HARD") ? 1.2 : 1.0);
+    const w = 216, h = 104;
+    const bossHp = Math.round(1600 * diffMult);
+    return UBProcgen.createEnemyBase({
+      kind: "sandworm",
+      isBoss: true,
+      name: "SAND WORM 沙蟲巨獸",
+      x: Math.round(centerX - w * 0.5),
+      y: floorY - h,
+      w, h,
+      hp: bossHp, maxHp: bossHp,
+      atk: 24,
+      contactDamage: 18,
+      scoreValue: 5000,
+      state: "WALK",
+      stateTimer: 0,
+      shootCooldown: 1.5,
+      shootTimer: 0,
+      deathTimer: 0,
+      floorY,
+      patrolMinX: minX,
+      patrolMaxX: maxX
+    });
+  }
+
+  if (kind === "snake") {
+    const w = 76, h = 22;
+    return UBProcgen.createEnemyBase({
+      kind: "snake",
+      x: Math.round(centerX - w * 0.5),
+      y: floorY - h,
+      w, h,
+      hp: 28, maxHp: 28,
+      atk: 8,
+      contactDamage: 0,
+      scoreValue: 300,
+      state: "COILED",
+      stateTimer: 0,
+      biteCooldown: 0,
+      patrolMinX: minX,
+      patrolMaxX: maxX,
+      mouthBox: null
+    });
+  }
+
+  if (kind === "scorpion") {
+    const w = 56, h = 38;
+    return UBProcgen.createEnemyBase({
+      kind: "scorpion",
+      x: Math.round(centerX - w * 0.5),
+      y: floorY - h,
+      w, h,
+      hp: 52, maxHp: 52,
+      atk: 12,
+      contactDamage: 0,
+      scoreValue: 500,
+      state: "PATROL",
+      stateTimer: 0,
+      strikeCooldown: 0,
+      deadTimer: 0,
+      patrolMinX: minX,
+      patrolMaxX: maxX,
+      stingerBox: null
+    });
+  }
+
+  const w = 34, h = 56;
+  return UBProcgen.createEnemyBase({
+    kind: "dartman",
+    x: Math.round(centerX - w * 0.5),
+    y: floorY - h,
+    w, h,
+    hp: 38, maxHp: 38,
+    atk: 7,
+    contactDamage: 0,
+    scoreValue: 400,
+    state: "PATROL",
+    stateTimer: 0,
+    shootCooldown: 0.45,
+    deadTimer: 0,
+    patrolMinX: minX,
+    patrolMaxX: maxX
+  });
 }
 
 function findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, catchMargin) {
   const protectedZones = [];
-
-  if (tierIdx === 0) {
-    protectedZones.push({ start: innerLeft, end: innerLeft + 175 });
-  }
+  if (tierIdx === 0) protectedZones.push({ start: innerLeft, end: innerLeft + 175 });
 
   for (const ug of (upperGaps || [])) {
     protectedZones.push({
@@ -66,34 +140,21 @@ function findValidGapStarts003(innerLeft, innerRight, gapW, upperGaps, tierIdx, 
   const minSideShelf = 52;
   const maxStart = innerRight - gapW;
   const rawStarts = [];
-
-  for (let gx = innerLeft; gx <= maxStart; gx += 2) {
-    rawStarts.push(gx);
-  }
-  if (rawStarts.length === 0 || rawStarts[rawStarts.length - 1] !== maxStart) {
-    if (maxStart >= innerLeft) rawStarts.push(maxStart);
+  for (let gx = innerLeft; gx <= maxStart; gx += 2) rawStarts.push(gx);
+  if ((rawStarts.length === 0 || rawStarts[rawStarts.length - 1] !== maxStart) && maxStart >= innerLeft) {
+    rawStarts.push(maxStart);
   }
 
   const candidates = [];
   for (const gx of rawStarts) {
     const leftShelfW = gx - innerLeft;
     const rightShelfW = innerRight - (gx + gapW);
+    if ((leftShelfW > 0 && leftShelfW < minSideShelf) || (rightShelfW > 0 && rightShelfW < minSideShelf)) continue;
 
-    if (leftShelfW > 0 && leftShelfW < minSideShelf) continue;
-    if (rightShelfW > 0 && rightShelfW < minSideShelf) continue;
-
-    let overlapsLanding = false;
-    for (const pz of protectedZones) {
-      if (gx < pz.end && (gx + gapW) > pz.start) {
-        overlapsLanding = true;
-        break;
-      }
-    }
-    if (!overlapsLanding) {
+    if (!protectedZones.some(pz => gx < pz.end && (gx + gapW) > pz.start)) {
       candidates.push(gx);
     }
   }
-
   return candidates;
 }
 
@@ -101,7 +162,6 @@ function verifyMazeReachability003(tiers, spawnX) {
   if (!Array.isArray(tiers) || tiers.length === 0) return false;
 
   const reachable = tiers.map(t => t.segments.map(() => false));
-
   const t0 = tiers[0];
   let foundSpawnSeg = false;
   for (let i = 0; i < t0.segments.length; i++) {
@@ -111,46 +171,31 @@ function verifyMazeReachability003(tiers, spawnX) {
       foundSpawnSeg = true;
     }
   }
-  if (!foundSpawnSeg && t0.segments.length > 0) {
-    reachable[0][0] = true;
-  }
+  if (!foundSpawnSeg && t0.segments.length > 0) reachable[0][0] = true;
 
   for (let t = 0; t < tiers.length; t++) {
     const tier = tiers[t];
     const segs = tier.segments;
-    const canJumpAcross = tier.headroom >= 140;
-
-    if (canJumpAcross && segs.length > 1) {
+    if (tier.headroom >= 140 && segs.length > 1) {
       let changed = true;
       while (changed) {
         changed = false;
         for (let i = 0; i < segs.length - 1; i++) {
-          const gapBetween = segs[i + 1].x - (segs[i].x + segs[i].w);
-          if (gapBetween <= BOOK003_CFG.maxJumpableGapW) {
-            if (reachable[t][i] && !reachable[t][i + 1]) {
-              reachable[t][i + 1] = true;
-              changed = true;
-            } else if (reachable[t][i + 1] && !reachable[t][i]) {
-              reachable[t][i] = true;
-              changed = true;
-            }
+          if (segs[i + 1].x - (segs[i].x + segs[i].w) <= BOOK003_CFG.maxJumpableGapW) {
+            if (reachable[t][i] && !reachable[t][i + 1]) { reachable[t][i + 1] = true; changed = true; }
+            else if (reachable[t][i + 1] && !reachable[t][i]) { reachable[t][i] = true; changed = true; }
           }
         }
       }
     }
 
-    for (let i = 0; i < segs.length; i++) {
-      if (!reachable[t][i]) return false;
-    }
+    if (reachable[t].some(r => !r)) return false;
 
     if (t + 1 < tiers.length) {
       const nextSegs = tiers[t + 1].segments;
       for (const g of (tier.gaps || [])) {
         const gapBorderReachable = segs.some((seg, idx) =>
-          reachable[t][idx] && (
-            Math.abs((seg.x + seg.w) - g.x) <= 6 ||
-            Math.abs(seg.x - (g.x + g.w)) <= 6
-          )
+          reachable[t][idx] && (Math.abs((seg.x + seg.w) - g.x) <= 6 || Math.abs(seg.x - (g.x + g.w)) <= 6)
         );
         if (!gapBorderReachable) continue;
 
@@ -165,8 +210,13 @@ function verifyMazeReachability003(tiers, spawnX) {
       }
     }
   }
-
   return true;
+}
+
+function isRoomPassable003(room) {
+  if (!room || !room.spawn) return false;
+  if (!Array.isArray(room.tiers) || room.tiers.length === 0) return true;
+  return verifyMazeReachability003(room.tiers, room.spawn.x);
 }
 
 function carveShelfSegments003(rng, tierIdx, shelfY, headroom, upperGaps, isStartRoom, forceSimpleWallDrop = false) {
@@ -181,32 +231,12 @@ function carveShelfSegments003(rng, tierIdx, shelfY, headroom, upperGaps, isStar
     const segments = [];
     let cursor = innerLeft;
     for (const g of gaps) {
-      if (g.x - cursor >= 44) {
-        segments.push({
-          x: cursor,
-          y: shelfY,
-          w: g.x - cursor,
-          h: BOOK003_CFG.shelfH,
-          tier: tierIdx
-        });
-      }
+      if (g.x - cursor >= 44) segments.push({ x: cursor, y: shelfY, w: g.x - cursor, h: BOOK003_CFG.shelfH, tier: tierIdx });
       cursor = Math.max(cursor, g.x + g.w);
     }
-    if (innerRight - cursor >= 44) {
-      segments.push({
-        x: cursor,
-        y: shelfY,
-        w: innerRight - cursor,
-        h: BOOK003_CFG.shelfH,
-        tier: tierIdx
-      });
-    }
-    const primaryGap = gaps[Math.floor(rng() * gaps.length)];
-    return {
-      segments,
-      gaps,
-      primaryGapCenterX: primaryGap.x + primaryGap.w * 0.5
-    };
+    if (innerRight - cursor >= 44) segments.push({ x: cursor, y: shelfY, w: innerRight - cursor, h: BOOK003_CFG.shelfH, tier: tierIdx });
+    const primaryGap = rng.pick(gaps);
+    return { segments, gaps, primaryGapCenterX: primaryGap.x + primaryGap.w * 0.5 };
   };
 
   if (forceSimpleWallDrop) {
@@ -214,43 +244,23 @@ function carveShelfSegments003(rng, tierIdx, shelfY, headroom, upperGaps, isStar
     const upperAvgX = sortedUpper.length > 0
       ? sortedUpper.reduce((acc, g) => acc + g.x + g.w * 0.5, 0) / sortedUpper.length
       : innerLeft + 90;
-    const gx = (tierIdx === 0 || upperAvgX < shaftMidX)
-      ? (innerRight - gapW)
-      : innerLeft;
+    const gx = (tierIdx === 0 || upperAvgX < shaftMidX) ? (innerRight - gapW) : innerLeft;
     return buildResultFromGaps([{ x: gx, w: gapW }]);
   }
 
-  let patterns;
-  if (tierIdx === 0) {
-    patterns = isStartRoom
-      ? ["FAR_RIGHT"]
-      : ["FAR_RIGHT", "CENTER_RIGHT", "SPLIT_DOUBLE"];
-  } else if (isNarrow) {
-    patterns = sortedUpper.length >= 2
-      ? ["BETWEEN_TWO_DROPS", "FAR_LEFT", "FAR_RIGHT"]
-      : ["FAR_LEFT", "FAR_RIGHT"];
-  } else {
-    patterns = ["FAR_LEFT", "FAR_RIGHT", "SPLIT_DOUBLE", "CENTER_SHIFT"];
-  }
+  const patterns = tierIdx === 0
+    ? (isStartRoom ? ["FAR_RIGHT"] : ["FAR_RIGHT", "CENTER_RIGHT", "SPLIT_DOUBLE"])
+    : (isNarrow
+        ? (sortedUpper.length >= 2 ? ["BETWEEN_TWO_DROPS", "FAR_LEFT", "FAR_RIGHT"] : ["FAR_LEFT", "FAR_RIGHT"])
+        : ["FAR_LEFT", "FAR_RIGHT", "SPLIT_DOUBLE", "CENTER_SHIFT"]);
 
-  const chosenPattern = patterns[Math.floor(rng() * patterns.length)];
-  const needsJumpableGap = chosenPattern === "CENTER_RIGHT" ||
-    chosenPattern === "CENTER_SHIFT" ||
-    chosenPattern === "SPLIT_DOUBLE";
-
+  const chosenPattern = rng.pick(patterns);
+  const needsJumpableGap = chosenPattern === "CENTER_RIGHT" || chosenPattern === "CENTER_SHIFT" || chosenPattern === "SPLIT_DOUBLE";
   let gapW = needsJumpableGap
-    ? randInt003(rng, BOOK003_CFG.minGapW, BOOK003_CFG.maxJumpableGapW)
-    : randInt003(rng, BOOK003_CFG.minGapW, BOOK003_CFG.maxGapW);
+    ? rng.int(BOOK003_CFG.minGapW, BOOK003_CFG.maxJumpableGapW)
+    : rng.int(BOOK003_CFG.minGapW, BOOK003_CFG.maxGapW);
 
-  let candidates = findValidGapStarts003(
-    innerLeft,
-    innerRight,
-    gapW,
-    sortedUpper,
-    tierIdx,
-    BOOK003_CFG.landingCatchMargin
-  );
-
+  let candidates = findValidGapStarts003(innerLeft, innerRight, gapW, sortedUpper, tierIdx, BOOK003_CFG.landingCatchMargin);
   if (candidates.length === 0) {
     gapW = BOOK003_CFG.minGapW;
     candidates = findValidGapStarts003(innerLeft, innerRight, gapW, sortedUpper, tierIdx, 20);
@@ -264,65 +274,43 @@ function carveShelfSegments003(rng, tierIdx, shelfY, headroom, upperGaps, isStar
     let bestDist = Math.abs(best - targetX);
     for (const x of pool) {
       const d = Math.abs(x - targetX) + rng() * 14;
-      if (d < bestDist) {
-        bestDist = d;
-        best = x;
-      }
+      if (d < bestDist) { bestDist = d; best = x; }
     }
     return best;
   };
 
-  let gaps = [];
+  const gaps = [];
   if (candidates.length > 0) {
     if (chosenPattern === "FAR_LEFT") {
-      const gx = candidates.includes(innerLeft)
-        ? innerLeft
-        : pickClosestTo(innerLeft, candidates);
-      gaps.push({ x: gx, w: gapW });
+      gaps.push({ x: candidates.includes(innerLeft) ? innerLeft : pickClosestTo(innerLeft, candidates), w: gapW });
     } else if (chosenPattern === "FAR_RIGHT") {
       const flushRight = innerRight - gapW;
-      const gx = candidates.includes(flushRight)
-        ? flushRight
-        : pickClosestTo(flushRight, candidates);
-      gaps.push({ x: gx, w: gapW });
+      gaps.push({ x: candidates.includes(flushRight) ? flushRight : pickClosestTo(flushRight, candidates), w: gapW });
     } else if (chosenPattern === "BETWEEN_TWO_DROPS" && sortedUpper.length >= 2) {
       const leftDropEnd = sortedUpper[0].x + sortedUpper[0].w + 24;
       const rightDropStart = sortedUpper[sortedUpper.length - 1].x - gapW - 24;
       const betweenPool = candidates.filter(x => x >= leftDropEnd && x <= rightDropStart);
       if (betweenPool.length > 0) {
-        const midTarget = (leftDropEnd + rightDropStart) * 0.5;
-        gaps.push({ x: pickClosestTo(midTarget, betweenPool), w: gapW });
+        gaps.push({ x: pickClosestTo((leftDropEnd + rightDropStart) * 0.5, betweenPool), w: gapW });
       } else {
         const upperAvgX = sortedUpper.reduce((acc, g) => acc + g.x + g.w * 0.5, 0) / sortedUpper.length;
-        const wallTarget = upperAvgX < shaftMidX ? (innerRight - gapW) : innerLeft;
-        gaps.push({ x: pickClosestTo(wallTarget, candidates), w: gapW });
+        gaps.push({ x: pickClosestTo(upperAvgX < shaftMidX ? (innerRight - gapW) : innerLeft, candidates), w: gapW });
       }
     } else if (chosenPattern === "SPLIT_DOUBLE") {
-      const wUsed = randInt003(rng, BOOK003_CFG.minGapW, BOOK003_CFG.maxJumpableGapW);
-      const splitCandidates = findValidGapStarts003(
-        innerLeft,
-        innerRight,
-        wUsed,
-        sortedUpper,
-        tierIdx,
-        BOOK003_CFG.landingCatchMargin
-      );
+      const wUsed = rng.int(BOOK003_CFG.minGapW, BOOK003_CFG.maxJumpableGapW);
+      const splitCandidates = findValidGapStarts003(innerLeft, innerRight, wUsed, sortedUpper, tierIdx, BOOK003_CFG.landingCatchMargin);
       const pool = splitCandidates.length > 0 ? splitCandidates : candidates;
       const finalW = splitCandidates.length > 0 ? wUsed : gapW;
 
       const leftTarget = tierIdx === 0
-        ? randInt003(rng, innerLeft + 180, innerLeft + 235)
-        : randInt003(rng, innerLeft + 52, innerLeft + 165);
-      const rightTarget = randInt003(rng, innerRight - finalW - 165, innerRight - finalW - 52);
+        ? rng.int(innerLeft + 180, innerLeft + 235)
+        : rng.int(innerLeft + 52, innerLeft + 165);
+      const rightTarget = rng.int(innerRight - finalW - 165, innerRight - finalW - 52);
 
       const gx1 = pickClosestTo(leftTarget, pool);
       const secondPool = pool.filter(x => Math.abs(x - gx1) >= finalW + 68);
-      if (secondPool.length > 0) {
-        const gx2 = pickClosestTo(rightTarget, secondPool);
-        gaps.push({ x: gx1, w: finalW }, { x: gx2, w: finalW });
-      } else {
-        gaps.push({ x: gx1, w: finalW });
-      }
+      gaps.push({ x: gx1, w: finalW });
+      if (secondPool.length > 0) gaps.push({ x: pickClosestTo(rightTarget, secondPool), w: finalW });
     } else {
       const upperAvgX = sortedUpper.length > 0
         ? sortedUpper.reduce((acc, g) => acc + g.x + g.w * 0.5, 0) / sortedUpper.length
@@ -330,13 +318,11 @@ function carveShelfSegments003(rng, tierIdx, shelfY, headroom, upperGaps, isStar
       const minX = tierIdx === 0 ? innerLeft + 185 : innerLeft + 95;
       const maxX = innerRight - gapW - 95;
       const targetCenter = upperAvgX < shaftMidX ? (innerRight - 150) : (innerLeft + 150);
-      const clampedTarget = Math.max(minX, Math.min(maxX, targetCenter - gapW * 0.5));
-      gaps.push({ x: pickClosestTo(clampedTarget, candidates), w: gapW });
+      gaps.push({ x: pickClosestTo(Math.max(minX, Math.min(maxX, targetCenter - gapW * 0.5)), candidates), w: gapW });
     }
   } else {
     const upperAvgX = sortedUpper.length > 0 ? sortedUpper[0].x : innerLeft;
-    const fallbackX = upperAvgX < shaftMidX ? (innerRight - BOOK003_CFG.minGapW) : innerLeft;
-    gaps.push({ x: fallbackX, w: BOOK003_CFG.minGapW });
+    gaps.push({ x: upperAvgX < shaftMidX ? (innerRight - BOOK003_CFG.minGapW) : innerLeft, w: BOOK003_CFG.minGapW });
   }
 
   return buildResultFromGaps(gaps);
@@ -356,38 +342,26 @@ function buildSandMaze003(rng, opts = {}) {
 
   for (let attempt = 0; attempt < 8; attempt++) {
     const forceSimpleWallDrop = attempt >= 6;
-    const solids = [
-      { x: 0, y: 0, w: W, h: BOOK003_CFG.ceilingH, isBoundary: true },
-      { x: 0, y: 0, w: BOOK003_CFG.wallW, h: H, isBoundary: true },
-      { x: W - BOOK003_CFG.wallW, y: 0, w: BOOK003_CFG.wallW, h: H, isBoundary: true },
-      { x: 0, y: bottomFloorY, w: W, h: BOOK003_CFG.floorH, tier: dropCount, isBottomFloor: true }
-    ];
+    const solids = UBProcgen.createRoomBoundaries(W, H, {
+      ceilingH: BOOK003_CFG.ceilingH,
+      wallW: BOOK003_CFG.wallW,
+      markBoundary: true,
+      floorH: BOOK003_CFG.floorH,
+      floorExtras: { tier: dropCount, isBottomFloor: true }
+    });
 
-    const spaceIndices = [0, 1, 2, 3, 4];
-    for (let i = spaceIndices.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [spaceIndices[i], spaceIndices[j]] = [spaceIndices[j], spaceIndices[i]];
-    }
-    const narrowSet = new Set(spaceIndices.slice(0, BOOK003_CFG.narrowTunnelsPerFloor));
-
+    const narrowSet = new Set(rng.shuffle([0, 1, 2, 3, 4]).slice(0, BOOK003_CFG.narrowTunnelsPerFloor));
     const totalVerticalSpan = bottomFloorY - BOOK003_CFG.topShelfY;
     const narrowStep = BOOK003_CFG.narrowClearance + BOOK003_CFG.shelfH;
     const openCount = dropCount - narrowSet.size;
-    const remainingSpan = totalVerticalSpan - narrowSet.size * narrowStep;
-    const baseOpenStep = Math.floor(remainingSpan / Math.max(1, openCount));
+    const baseOpenStep = Math.floor((totalVerticalSpan - narrowSet.size * narrowStep) / Math.max(1, openCount));
 
     const shelfYs = [BOOK003_CFG.topShelfY];
     const spaceClearances = [];
     let currentY = BOOK003_CFG.topShelfY;
 
     for (let s = 0; s < dropCount - 1; s++) {
-      let step;
-      if (narrowSet.has(s)) {
-        step = narrowStep;
-      } else {
-        const jitter = randInt003(rng, -16, 16);
-        step = Math.max(175, baseOpenStep + jitter);
-      }
+      const step = narrowSet.has(s) ? narrowStep : Math.max(175, baseOpenStep + rng.int(-16, 16));
       spaceClearances.push(step - BOOK003_CFG.shelfH);
       currentY += step;
       shelfYs.push(currentY);
@@ -400,42 +374,23 @@ function buildSandMaze003(rng, opts = {}) {
 
     for (let t = 0; t < dropCount; t++) {
       const shelfY = shelfYs[t];
-      const headroom = t === 0
-        ? (shelfY - BOOK003_CFG.ceilingH)
-        : spaceClearances[t - 1];
+      const headroom = t === 0 ? (shelfY - BOOK003_CFG.ceilingH) : spaceClearances[t - 1];
       const isNarrow = headroom <= 95;
+      const carved = carveShelfSegments003(rng, t, shelfY, headroom, prevGaps, Boolean(opts.isStartRoom), forceSimpleWallDrop);
 
-      const carved = carveShelfSegments003(
-        rng,
-        t,
-        shelfY,
-        headroom,
-        prevGaps,
-        Boolean(opts.isStartRoom),
-        forceSimpleWallDrop
-      );
       prevGaps = carved.gaps;
       prevGapCenterX = carved.primaryGapCenterX;
-
       for (const seg of carved.segments) {
         seg.headroom = headroom;
         seg.isNarrow = isNarrow;
         solids.push(seg);
       }
 
-      tiers.push({
-        tier: t,
-        y: shelfY,
-        headroom,
-        isNarrow,
-        segments: carved.segments,
-        gaps: carved.gaps
-      });
+      tiers.push({ tier: t, y: shelfY, headroom, isNarrow, segments: carved.segments, gaps: carved.gaps });
     }
 
     const bottomHeadroom = spaceClearances[dropCount - 1];
     const exitOnRight = prevGapCenterX < (innerLeft + innerRight) * 0.5;
-    const exitX = exitOnRight ? (innerRight - 60) : (innerLeft + 16);
     const exitDir = exitOnRight ? "right" : "left";
 
     tiers.push({
@@ -450,7 +405,7 @@ function buildSandMaze003(rng, opts = {}) {
     if (verifyMazeReachability003(tiers, spawnPos.x) || attempt === 7) {
       return {
         stageId: BOOK003_CFG.stageId,
-        bgTemplate: `bg00${randInt003(rng, 1, 4)}`,
+        bgTemplate: `bg00${rng.int(1, 4)}`,
         worldW: W,
         worldH: H,
         solids,
@@ -462,7 +417,7 @@ function buildSandMaze003(rng, opts = {}) {
         canyonProps: [],
         spawn: spawnPos,
         exit: {
-          x: exitX,
+          x: exitOnRight ? (innerRight - 60) : (innerLeft + 16),
           y: bottomFloorY - 64,
           w: 44,
           h: 64,
@@ -476,7 +431,7 @@ function buildSandMaze003(rng, opts = {}) {
 }
 
 // ============================================================================
-// PASS 2: PICKUPS, NARROW-PLATFORM SNAKES, OPEN-PLATFORM SCORPIONS & DARTMEN
+// PASS 2: PICKUPS, NARROW-PLATFORM SNAKES & OPEN-PLATFORM FOES
 // ============================================================================
 function getWalkableShelfSpots003(scr, halfItemW = 18) {
   const innerLeft = BOOK003_CFG.wallW;
@@ -488,12 +443,7 @@ function getWalkableShelfSpots003(scr, halfItemW = 18) {
       for (let cx = seg.x + halfItemW + 14; cx <= seg.x + seg.w - halfItemW - 14; cx += 46) {
         if (tier.tier === 0 && cx < innerLeft + 145) continue;
         if (tier.tier === BOOK003_CFG.dropCount && Math.abs(cx - exitCx) < 64) continue;
-        spots.push({
-          x: Math.round(cx),
-          y: tier.y,
-          tier: tier.tier,
-          isNarrow: tier.isNarrow
-        });
+        spots.push({ x: Math.round(cx), y: tier.y, tier: tier.tier, isNarrow: tier.isNarrow });
       }
     }
   }
@@ -502,7 +452,6 @@ function getWalkableShelfSpots003(scr, halfItemW = 18) {
 
 function spawnSnakesOnNarrowEdges003(scr, rng) {
   const snakeW = 76;
-  const snakeH = 22;
   const exitCx = scr.exit ? scr.exit.x + scr.exit.w * 0.5 : -999;
   const candidateSites = [];
 
@@ -513,16 +462,10 @@ function spawnSnakesOnNarrowEdges003(scr, rng) {
 
     const ceilingSegs = aboveTier.segments || [];
     const upperGaps = aboveTier.gaps || [];
-
-    const hasCeilingAbove = (sx, sw) => {
-      const leftCheck = sx + 10;
-      const rightCheck = sx + sw - 10;
-      return ceilingSegs.some(cs => leftCheck >= cs.x && rightCheck <= cs.x + cs.w);
-    };
+    const hasCeilingAbove = (sx, sw) => ceilingSegs.some(cs => (sx + 10) >= cs.x && (sx + sw - 10) <= cs.x + cs.w);
 
     for (const seg of (tier.segments || [])) {
       if (seg.w < 155) continue;
-
       const leftEdgeX = Math.round(seg.x + 8);
       const rightEdgeX = Math.round(seg.x + seg.w - snakeW - 8);
       if (rightEdgeX <= leftEdgeX + 24) continue;
@@ -536,40 +479,19 @@ function spawnSnakesOnNarrowEdges003(scr, rng) {
       let bestOverlap = -1;
       for (const g of upperGaps) {
         const overlap = Math.min(g.x + g.w, seg.x + seg.w) - Math.max(g.x, seg.x);
-        if (overlap > bestOverlap) {
-          bestOverlap = overlap;
-          landingX = g.x + g.w * 0.5;
-        }
+        if (overlap > bestOverlap) { bestOverlap = overlap; landingX = g.x + g.w * 0.5; }
       }
 
-      const preferRightEdge = landingX <= segMid;
-      let spawnX = null;
-      let facing = -1;
+      const preferRight = landingX <= segMid;
+      const useRight = (preferRight && rightHasCeiling) || (!leftHasCeiling && rightHasCeiling);
+      const spawnX = useRight ? rightEdgeX : leftEdgeX;
+      const facing = useRight ? -1 : 1;
 
-      if (preferRightEdge && rightHasCeiling) {
-        spawnX = rightEdgeX;
-        facing = -1;
-      } else if (!preferRightEdge && leftHasCeiling) {
-        spawnX = leftEdgeX;
-        facing = 1;
-      } else if (rightHasCeiling) {
-        spawnX = rightEdgeX;
-        facing = -1;
-      } else if (leftHasCeiling) {
-        spawnX = leftEdgeX;
-        facing = 1;
-      }
-
-      if (spawnX === null) continue;
-      if (tier.tier === BOOK003_CFG.dropCount && Math.abs((spawnX + snakeW * 0.5) - exitCx) < 84) {
-        continue;
-      }
+      if (tier.tier === BOOK003_CFG.dropCount && Math.abs((spawnX + snakeW * 0.5) - exitCx) < 84) continue;
 
       candidateSites.push({
-        x: spawnX,
-        y: tier.y - snakeH,
-        w: snakeW,
-        h: snakeH,
+        centerX: spawnX + snakeW * 0.5,
+        floorY: tier.y,
         facing,
         tier: tier.tier,
         ceilingY: aboveTier.y + BOOK003_CFG.shelfH,
@@ -579,46 +501,18 @@ function spawnSnakesOnNarrowEdges003(scr, rng) {
     }
   }
 
-  for (let i = candidateSites.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [candidateSites[i], candidateSites[j]] = [candidateSites[j], candidateSites[i]];
-  }
-
-  const chosen = candidateSites.slice(0, BOOK003_CFG.maxSnakesPerFloor);
-  for (const site of chosen) {
-    scr.enemies.push({
-      kind: "snake",
-      x: site.x,
-      y: site.y,
-      w: site.w,
-      h: site.h,
-      vx: 0,
-      vy: 0,
-      hp: 28,
-      maxHp: 28,
-      atk: 8,
-      contactDamage: 0,
-      scoreValue: 300,
-      facing: site.facing,
-      state: "COILED",
-      stateTimer: 0,
-      animTimer: 0,
-      biteCooldown: 0,
-      hurtTimer: 0,
-      stunTimer: 0,
-      alive: true,
-      tier: site.tier,
-      ceilingY: site.ceilingY,
-      patrolMinX: site.patrolMinX,
-      patrolMaxX: site.patrolMaxX,
-      mouthBox: null
-    });
+  for (const site of rng.shuffle(candidateSites).slice(0, BOOK003_CFG.maxSnakesPerFloor)) {
+    const snake = createEnemyInstance003("snake", site.centerX, site.floorY, site.patrolMinX, site.patrolMaxX);
+    snake.facing = site.facing;
+    snake.tier = site.tier;
+    snake.ceilingY = site.ceilingY;
+    scr.enemies.push(snake);
   }
 }
 
-function spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex = 0) {
-  const scorpW = 56;
-  const scorpH = 38;
+// Unified open-platform enemy placement helper (shared by Scorpion & Dartman)
+function spawnOpenPlatformFoes003(scr, rng, opts) {
+  const { kind, w, minSegW, edgeMargin, minSpan, sideRatio, exitPad, maxCount, blockPredicate } = opts;
   const innerLeft = BOOK003_CFG.wallW;
   const exitCx = scr.exit ? scr.exit.x + scr.exit.w * 0.5 : -999;
   const candidateSites = [];
@@ -627,185 +521,51 @@ function spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex = 0) {
     const tier = scr.tiers[t];
     if (!tier || tier.isNarrow) continue;
 
-    const aboveTier = scr.tiers[t - 1];
-    const upperGaps = aboveTier ? (aboveTier.gaps || []) : [];
-
+    const upperGaps = scr.tiers[t - 1]?.gaps || [];
     for (const seg of (tier.segments || [])) {
-      if (seg.w < 190) continue;
+      if (seg.w < minSegW) continue;
+      if ((scr.enemies || []).some(en => en.tier === tier.tier && en.x >= seg.x && en.x <= seg.x + seg.w && blockPredicate(en))) {
+        continue;
+      }
 
-      const hasSnake = (scr.enemies || []).some(
-        en => en.kind === "snake" && en.tier === tier.tier && en.x >= seg.x && en.x <= seg.x + seg.w
-      );
-      if (hasSnake) continue;
-
-      const minX = Math.round(seg.x + 18);
-      const maxX = Math.round(seg.x + seg.w - scorpW - 18);
-      if (maxX <= minX + 36) continue;
+      const minX = Math.round(seg.x + edgeMargin);
+      const maxX = Math.round(seg.x + seg.w - w - edgeMargin);
+      if (maxX <= minX + minSpan) continue;
 
       const segMid = seg.x + seg.w * 0.5;
       let dropX = segMid;
       for (const g of upperGaps) {
-        const overlap = Math.min(g.x + g.w, seg.x + seg.w) - Math.max(g.x, seg.x);
-        if (overlap > 20) {
+        if (Math.min(g.x + g.w, seg.x + seg.w) - Math.max(g.x, seg.x) > 20) {
           dropX = g.x + g.w * 0.5;
           break;
         }
       }
 
       let spawnX = dropX <= segMid
-        ? Math.min(maxX, Math.round(seg.x + seg.w * 0.72 - scorpW * 0.5))
-        : Math.max(minX, Math.round(seg.x + seg.w * 0.28 - scorpW * 0.5));
+        ? Math.min(maxX, Math.round(seg.x + seg.w * sideRatio - w * 0.5))
+        : Math.max(minX, Math.round(seg.x + seg.w * (1 - sideRatio) - w * 0.5));
 
-      if (tier.tier === BOOK003_CFG.dropCount && Math.abs((spawnX + scorpW * 0.5) - exitCx) < 96) {
+      if (tier.tier === BOOK003_CFG.dropCount && Math.abs((spawnX + w * 0.5) - exitCx) < exitPad) {
         spawnX = exitCx > segMid ? minX : maxX;
       }
       if (tier.tier === 0 && spawnX < innerLeft + 180) continue;
 
       candidateSites.push({
-        x: spawnX,
-        y: tier.y - scorpH,
-        w: scorpW,
-        h: scorpH,
+        centerX: spawnX + w * 0.5,
+        floorY: tier.y,
         facing: dropX <= spawnX ? -1 : 1,
         tier: tier.tier,
         patrolMinX: seg.x + 8,
-        patrolMaxX: seg.x + seg.w - scorpW - 8
+        patrolMaxX: seg.x + seg.w - w - 8
       });
     }
   }
 
-  for (let i = candidateSites.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [candidateSites[i], candidateSites[j]] = [candidateSites[j], candidateSites[i]];
-  }
-
-  const maxCount = stageIndex === 0 ? 1 : BOOK003_CFG.maxScorpionsPerFloor;
-  const chosen = candidateSites.slice(0, maxCount);
-
-  for (const site of chosen) {
-    scr.enemies.push({
-      kind: "scorpion",
-      x: site.x,
-      y: site.y,
-      w: site.w,
-      h: site.h,
-      vx: 0,
-      vy: 0,
-      hp: 52,
-      maxHp: 52,
-      atk: 12,
-      contactDamage: 0,
-      scoreValue: 500,
-      facing: site.facing,
-      state: "PATROL",
-      stateTimer: 0,
-      animTimer: 0,
-      strikeCooldown: 0,
-      hurtTimer: 0,
-      stunTimer: 0,
-      deadTimer: 0,
-      alive: true,
-      tier: site.tier,
-      patrolMinX: site.patrolMinX,
-      patrolMaxX: site.patrolMaxX,
-      stingerBox: null
-    });
-  }
-}
-
-function spawnDartmenOnPlatforms003(scr, rng, stageIndex = 0) {
-  const dartW = 34;
-  const dartH = 56;
-  const innerLeft = BOOK003_CFG.wallW;
-  const exitCx = scr.exit ? scr.exit.x + scr.exit.w * 0.5 : -999;
-  const candidateSites = [];
-
-  for (let t = 1; t < (scr.tiers || []).length; t++) {
-    const tier = scr.tiers[t];
-    if (!tier || tier.isNarrow) continue;
-
-    const aboveTier = scr.tiers[t - 1];
-    const upperGaps = aboveTier ? (aboveTier.gaps || []) : [];
-
-    for (const seg of (tier.segments || [])) {
-      if (seg.w < 175) continue;
-
-      const hasOtherEnemy = (scr.enemies || []).some(
-        en => en.tier === tier.tier && en.x >= seg.x && en.x <= seg.x + seg.w
-      );
-      if (hasOtherEnemy) continue;
-
-      const minX = Math.round(seg.x + 14);
-      const maxX = Math.round(seg.x + seg.w - dartW - 14);
-      if (maxX <= minX + 28) continue;
-
-      const segMid = seg.x + seg.w * 0.5;
-      let dropX = segMid;
-      for (const g of upperGaps) {
-        const overlap = Math.min(g.x + g.w, seg.x + seg.w) - Math.max(g.x, seg.x);
-        if (overlap > 20) {
-          dropX = g.x + g.w * 0.5;
-          break;
-        }
-      }
-
-      let spawnX = dropX <= segMid
-        ? Math.min(maxX, Math.round(seg.x + seg.w * 0.78 - dartW * 0.5))
-        : Math.max(minX, Math.round(seg.x + seg.w * 0.22 - dartW * 0.5));
-
-      if (tier.tier === BOOK003_CFG.dropCount && Math.abs((spawnX + dartW * 0.5) - exitCx) < 105) {
-        spawnX = exitCx > segMid ? minX : maxX;
-      }
-      if (tier.tier === 0 && spawnX < innerLeft + 180) continue;
-
-      candidateSites.push({
-        x: spawnX,
-        y: tier.y - dartH,
-        w: dartW,
-        h: dartH,
-        facing: dropX <= spawnX ? -1 : 1,
-        tier: tier.tier,
-        patrolMinX: seg.x + 8,
-        patrolMaxX: seg.x + seg.w - dartW - 8
-      });
-    }
-  }
-
-  for (let i = candidateSites.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [candidateSites[i], candidateSites[j]] = [candidateSites[j], candidateSites[i]];
-  }
-
-  const maxCount = stageIndex <= 1 ? 1 : BOOK003_CFG.maxDartmenPerFloor;
-  const chosen = candidateSites.slice(0, maxCount);
-
-  for (const site of chosen) {
-    scr.enemies.push({
-      kind: "dartman",
-      x: site.x,
-      y: site.y,
-      w: site.w,
-      h: site.h,
-      vx: 0,
-      vy: 0,
-      hp: 38,
-      maxHp: 38,
-      atk: 7,
-      contactDamage: 0,
-      scoreValue: 400,
-      facing: site.facing,
-      state: "PATROL",
-      stateTimer: 0,
-      animTimer: 0,
-      shootCooldown: 0.45,
-      hurtTimer: 0,
-      stunTimer: 0,
-      deadTimer: 0,
-      alive: true,
-      tier: site.tier,
-      patrolMinX: site.patrolMinX,
-      patrolMaxX: site.patrolMaxX
-    });
+  for (const site of rng.shuffle(candidateSites).slice(0, maxCount)) {
+    const enemy = createEnemyInstance003(kind, site.centerX, site.floorY, site.patrolMinX, site.patrolMaxX);
+    enemy.facing = site.facing;
+    enemy.tier = site.tier;
+    scr.enemies.push(enemy);
   }
 }
 
@@ -815,39 +575,43 @@ function populateLandscapePickups003(scr, rng, stageIndex = 0) {
   scr.darts = [];
   scr.mucusBalls = [];
 
-  const spots = getWalkableShelfSpots003(scr, 18);
-  const pool = [...spots];
+  const pool = [...getWalkableShelfSpots003(scr, 18)];
+  const coinCount = Math.min(pool.length, rng.int(BOOK003_CFG.coinsPerFloor[0], BOOK003_CFG.coinsPerFloor[1]));
 
-  const coinCount = Math.min(pool.length, randInt003(rng, BOOK003_CFG.coinsPerFloor[0], BOOK003_CFG.coinsPerFloor[1]));
   for (let i = 0; i < coinCount && pool.length > 0; i++) {
-    const idx = Math.floor(rng() * pool.length);
-    const sp = pool.splice(idx, 1)[0];
-    scr.pickups.push({
-      type: "coin",
-      x: sp.x - 12,
-      y: sp.y - 26,
-      w: 24,
-      h: 24,
-      collected: false
-    });
+    const sp = pool.splice(Math.floor(rng() * pool.length), 1)[0];
+    scr.pickups.push(UBProcgen.createPickup("coin", sp.x - 12, sp.y - 26, 24, 24));
   }
 
   if (stageIndex > 0 && stageIndex % BOOK003_CFG.chickenEveryNFloors === 0 && pool.length > 0) {
-    const sp = pool[Math.floor(rng() * pool.length)];
-    scr.pickups.push({
-      type: "chicken",
-      x: sp.x - 17,
-      y: sp.y - 26,
-      w: 34,
-      h: 26,
-      collected: false
-    });
+    const sp = rng.pick(pool);
+    scr.pickups.push(UBProcgen.createPickup("chicken", sp.x - 17, sp.y - 26, 34, 26));
   }
 
   if (scr.roomType !== "START") {
     spawnSnakesOnNarrowEdges003(scr, rng);
-    spawnScorpionsOnOpenPlatforms003(scr, rng, stageIndex);
-    spawnDartmenOnPlatforms003(scr, rng, stageIndex);
+    spawnOpenPlatformFoes003(scr, rng, {
+      kind: "scorpion",
+      w: 56,
+      minSegW: 190,
+      edgeMargin: 18,
+      minSpan: 36,
+      sideRatio: 0.72,
+      exitPad: 96,
+      maxCount: stageIndex === 0 ? 1 : BOOK003_CFG.maxScorpionsPerFloor,
+      blockPredicate: (en) => en.kind === "snake"
+    });
+    spawnOpenPlatformFoes003(scr, rng, {
+      kind: "dartman",
+      w: 34,
+      minSegW: 175,
+      edgeMargin: 14,
+      minSpan: 28,
+      sideRatio: 0.78,
+      exitPad: 105,
+      maxCount: stageIndex <= 1 ? 1 : BOOK003_CFG.maxDartmenPerFloor,
+      blockPredicate: () => true
+    });
   }
 }
 
@@ -855,7 +619,7 @@ function populateLandscapePickups003(scr, rng, stageIndex = 0) {
 // EXPORTED STAGE GENERATORS
 // ============================================================================
 function generateStart003(runSeed) {
-  const rng = createRng003((runSeed || 1) + 303);
+  const rng = UBProcgen.createRng((runSeed || 1) + 303, true);
   const scr = buildSandMaze003(rng, { isStartRoom: true });
   scr.roomType = "START";
   populateLandscapePickups003(scr, rng, 0);
@@ -864,26 +628,8 @@ function generateStart003(runSeed) {
   const topTier = scr.tiers && scr.tiers[0];
   const topSeg = (topTier && topTier.segments.find(s => s.w >= 240)) || topTier?.segments[0];
   if (topSeg) {
-    const alienW = 44;
-    const alienH = 76;
-    const alienX = Math.max(topSeg.x + 210, Math.min(topSeg.x + topSeg.w - alienW - 18, innerLeft + 330));
-    scr.enemies.push({
-      kind: "alien",
-      name: "頂帽大炮",
-      x: Math.round(alienX),
-      y: topSeg.y - alienH,
-      w: alienW,
-      h: alienH,
-      vx: 0,
-      vy: 0,
-      hp: 60,
-      maxHp: 60,
-      facing: -1,
-      hasFiredCannon: false,
-      cannonWindingUp: false,
-      cannonWindupTimer: 0,
-      alive: true
-    });
+    const alienX = Math.max(topSeg.x + 210, Math.min(topSeg.x + topSeg.w - 44 - 18, innerLeft + 330));
+    scr.enemies.push(UBProcgen.createHatAlien(alienX, topSeg.y));
     scr._alienSpawned = true;
   }
 
@@ -891,7 +637,7 @@ function generateStart003(runSeed) {
 }
 
 function generateFloor003(runSeed, stageIndex = 1) {
-  const rng = createRng003((runSeed || 1) * 37 + stageIndex * 1013);
+  const rng = UBProcgen.createRng((runSeed || 1) * 37 + stageIndex * 1013, true);
   const scr = buildSandMaze003(rng, { isStartRoom: false });
   scr.roomType = "FLOOR";
   populateLandscapePickups003(scr, rng, stageIndex);
@@ -900,30 +646,25 @@ function generateFloor003(runSeed, stageIndex = 1) {
 
 function generateBoss003(transitions = 10) {
   const W = BOOK003_CFG.worldW;
-  const H = 720; // Open subterranean Sand Worm Boss Lair (headroom for 70%-larger boss + dodging ledges)
+  const H = 720;
   const innerLeft = BOOK003_CFG.wallW;
   const innerRight = W - BOOK003_CFG.wallW;
   const bottomFloorY = H - BOOK003_CFG.floorH;
-  const diffMult = (typeof setup !== "undefined" && setup.difficulty === "ULTIMATE")
-    ? 1.45
-    : ((typeof setup !== "undefined" && setup.difficulty === "HARD") ? 1.2 : 1.0);
-
-  // 70% larger Sand Worm Boss (base ~128x62 -> 216x104 hitbox, 248x116 rendered sprite)
   const bossW = 216;
-  const bossH = 104;
-  const bossHp = Math.round(1600 * diffMult);
 
   const solids = [
-    { x: 0, y: 0, w: W, h: BOOK003_CFG.ceilingH, isBoundary: true },
-    { x: 0, y: 0, w: BOOK003_CFG.wallW, h: H, isBoundary: true },
-    { x: innerRight, y: 0, w: BOOK003_CFG.wallW, h: H, isBoundary: true },
-    { x: 0, y: bottomFloorY, w: W, h: BOOK003_CFG.floorH, isBottomFloor: true },
-    // Elevated side ledges for dodging low mucus volleys
+    ...UBProcgen.createRoomBoundaries(W, H, {
+      ceilingH: BOOK003_CFG.ceilingH,
+      wallW: BOOK003_CFG.wallW,
+      markBoundary: true,
+      floorH: BOOK003_CFG.floorH,
+      floorExtras: { isBottomFloor: true }
+    }),
     { x: innerLeft, y: bottomFloorY - 148, w: 148, h: BOOK003_CFG.shelfH, isNarrow: false },
     { x: innerRight - 148, y: bottomFloorY - 148, w: 148, h: BOOK003_CFG.shelfH, isNarrow: false }
   ];
 
-  const scr = {
+  return {
     id: `boss_003_${transitions || 10}`,
     stageId: BOOK003_CFG.stageId,
     roomType: "BOSS",
@@ -951,43 +692,21 @@ function generateBoss003(transitions = 10) {
       lockedUntilBossDead: true
     },
     enemies: [
-      {
-        kind: "sandworm",
-        isBoss: true,
-        name: "SAND WORM 沙蟲巨獸",
-        x: innerRight - bossW - 26,
-        y: bottomFloorY - bossH,
-        w: bossW,
-        h: bossH,
-        vx: 0,
-        vy: 0,
-        hp: bossHp,
-        maxHp: bossHp,
-        atk: 24,
-        contactDamage: 18,
-        scoreValue: 5000,
-        facing: -1,
-        state: "WALK",
-        stateTimer: 0,
-        animTimer: 0,
-        shootCooldown: 1.5,
-        shootTimer: 0,
-        hurtTimer: 0,
-        stunTimer: 0,
-        deathTimer: 0,
-        alive: true,
-        floorY: bottomFloorY,
-        patrolMinX: innerLeft + 14,
-        patrolMaxX: innerRight - bossW - 14
-      }
+      createEnemyInstance003(
+        "sandworm",
+        innerRight - bossW * 0.5 - 26,
+        bottomFloorY,
+        innerLeft + 14,
+        innerRight - bossW - 14,
+        transitions,
+        true
+      )
     ]
   };
-
-  return scr;
 }
 
 function generateVault003() {
-  const rng = createRng003(BOOK003_CFG.vaultSeed * 37 + BOOK003_CFG.vaultStageIndex * 1013);
+  const rng = UBProcgen.createRng(BOOK003_CFG.vaultSeed * 37 + BOOK003_CFG.vaultStageIndex * 1013, true);
   const scr = buildSandMaze003(rng, { isStartRoom: false });
   scr.roomType = "TREASURE";
   scr.isFinal = true;
@@ -998,28 +717,22 @@ function generateVault003() {
   scr.exit.label = "VAULT";
 
   const spots = getWalkableShelfSpots003(scr, 25);
-  const relics = typeof TREASURE_RELIC_DEFS !== "undefined" ? TREASURE_RELIC_DEFS : [
-    { variant: 0, label: "GOLD COIN CHEST",     score: 1500, w: 50, h: 38 },
-    { variant: 1, label: "ROYAL JEWEL BOX",     score: 2000, w: 46, h: 38 },
-    { variant: 2, label: "CRYSTAL RELIC CHEST", score: 2500, w: 48, h: 38 }
-  ];
+  const relics = UBProcgen.getTreasureRelics();
 
   relics.forEach((def, idx) => {
     const sp = spots[Math.min(spots.length - 1, Math.floor(((idx + 0.5) * spots.length) / relics.length))];
-    if (!sp) return;
-    scr.pickups.push({
-      type: "treasure",
-      treasureVariant: def.variant,
-      label: def.label,
-      scoreValue: def.score,
-      x: Math.round(sp.x - def.w * 0.5),
-      y: Math.round(sp.y - def.h),
-      w: def.w,
-      h: def.h,
-      collected: false
-    });
+    if (sp) scr.pickups.push(UBProcgen.createTreasurePickup(def, sp.x, sp.y));
   });
 
   scr._treasureScattered = true;
   return scr;
+}
+
+// Self-attach Book 03 procgen hooks to UBBookRuntimes
+if (globalThis.UBBookRuntimes?.get?.("003")) {
+  Object.assign(globalThis.UBBookRuntimes.get("003"), {
+    ownsEnemyKind: (kind) => ENEMY_KINDS_003.has(kind),
+    createEnemy: createEnemyInstance003,
+    isRoomPassable: isRoomPassable003
+  });
 }
