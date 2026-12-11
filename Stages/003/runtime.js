@@ -1,4 +1,4 @@
-// Stages/003/runtime.js // Updated: 2026-12-10 (Unified Asset Slicers, Load Gate, Enemy Stat Boost, onScreenLoad & Book 003 Registration)
+// Stages/003/runtime.js // Updated: 2026-12-11 (PLiCy/Firefox Safe Pixel-Buffer Canvas Cropping)
 "use strict";
 
 const STAGE003_ENEMY_HP_MULT = 2.5;
@@ -36,6 +36,20 @@ function applyStage003EnemyHpBoost(e) {
   if (e.hp > 0) e.hp += delta;
 }
 
+function copyCanvasRegion003(src, sx, sy, sw, sh) {
+  const dst = document.createElement("canvas");
+  dst.width = sw;
+  dst.height = sh;
+  const dctx = dst.getContext("2d", { willReadFrequently: true });
+  if (src instanceof HTMLCanvasElement) {
+    const sctx = src.getContext("2d", { willReadFrequently: true });
+    dctx.putImageData(sctx.getImageData(sx, sy, sw, sh), 0, 0);
+  } else {
+    dctx.drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
+  }
+  return dst;
+}
+
 // ============================================================================
 // UNIFIED WHITE-BACKGROUND FLOOD-FILL & TRIMMER
 // ============================================================================
@@ -49,11 +63,8 @@ function floodFillRemoveWhiteBg003(img, opts = {}) {
   const edgeThreshold = opts.edgeThreshold ?? 198;
   const eightWay = Boolean(opts.eightWay);
 
-  const off = document.createElement("canvas");
-  off.width = w;
-  off.height = h;
-  const octx = off.getContext("2d");
-  octx.drawImage(img, 0, 0, w, h);
+  const off = copyCanvasRegion003(img, 0, 0, w, h);
+  const octx = off.getContext("2d", { willReadFrequently: true });
 
   const imgData = octx.getImageData(0, 0, w, h);
   const d = imgData.data;
@@ -147,11 +158,7 @@ function cleanAndTrimSingleSprite003(img, opts = {}) {
   if (maxX >= minX && maxY >= minY) {
     const cw = maxX - minX + 1;
     const ch = maxY - minY + 1;
-    const trimmed = document.createElement("canvas");
-    trimmed.width = cw;
-    trimmed.height = ch;
-    trimmed.getContext("2d").drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
-    return trimmed;
+    return copyCanvasRegion003(off, minX, minY, cw, ch);
   }
   return off;
 }
@@ -249,10 +256,7 @@ function cropAnchoredSpriteBox003(off, d, w, h, box, anchorStartFrac = 0.52) {
   const cw = Math.max(1, x1 - x0 + 1);
   const ch = Math.max(1, y1 - y0 + 1);
 
-  const canvas = document.createElement("canvas");
-  canvas.width = cw;
-  canvas.height = ch;
-  canvas.getContext("2d").drawImage(off, x0, y0, cw, ch, 0, 0, cw, ch);
+  const canvas = copyCanvasRegion003(off, x0, y0, cw, ch);
 
   let sumX = 0;
   let weight = 0;
@@ -321,11 +325,7 @@ function sliceSnakeSheet003(img) {
     }
     const cw = Math.max(1, maxX - minX + 1);
     const ch = Math.max(1, maxY - minY + 1);
-    const frameCanvas = document.createElement("canvas");
-    frameCanvas.width = cw;
-    frameCanvas.height = ch;
-    frameCanvas.getContext("2d").drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
-    return frameCanvas;
+    return copyCanvasRegion003(off, minX, minY, cw, ch);
   });
 }
 
@@ -346,7 +346,7 @@ function sliceScorpionSheet003(img) {
     const maxC = Math.max(d[p4], d[p4 + 1], d[p4 + 2]);
     if (minC >= 208 && (maxC - minC) <= 24) d[p4 + 3] = 0;
   }
-  off.getContext("2d").putImageData(new ImageData(d, w, h), 0, 0);
+  off.getContext("2d", { willReadFrequently: true }).putImageData(new ImageData(d, w, h), 0, 0);
 
   const blobs = extractMergedBlobs003(d, w, h, {
     maxLuma: 204,
@@ -496,11 +496,8 @@ function sliceFourPanelBoxedSheet003(img, opts = {}) {
   const h = img.naturalHeight || img.height || 0;
   if (w < 40 || h < 40) return null;
 
-  const probe = document.createElement("canvas");
-  probe.width = w;
-  probe.height = h;
+  const probe = copyCanvasRegion003(img, 0, 0, w, h);
   const pctx = probe.getContext("2d", { willReadFrequently: true });
-  pctx.drawImage(img, 0, 0, w, h);
 
   const rawData = pctx.getImageData(0, 0, w, h).data;
   const cells = detectGridBorders003(rawData, w, h);
@@ -510,10 +507,7 @@ function sliceFourPanelBoxedSheet003(img, opts = {}) {
   for (const cell of cells) {
     const cw = cell.x1 - cell.x0 + 1;
     const ch = cell.y1 - cell.y0 + 1;
-    const cellCanvas = document.createElement("canvas");
-    cellCanvas.width = cw;
-    cellCanvas.height = ch;
-    cellCanvas.getContext("2d").drawImage(probe, cell.x0, cell.y0, cw, ch, 0, 0, cw, ch);
+    const cellCanvas = copyCanvasRegion003(probe, cell.x0, cell.y0, cw, ch);
 
     const cleaned = floodFillRemoveWhiteBg003(cellCanvas, {
       whiteThreshold: opts.whiteThreshold ?? 228,
