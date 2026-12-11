@@ -1,31 +1,212 @@
-// js/render.js // Updated: 2026-12-08 (Dark-Screen Room Load Gate + Instant Camera Snap + Stage Pickup Priority)
+// js/render.js // Shared World Renderer, Camera, Load Gate & Book-Agnostic Utilities
 "use strict";
 
 window.STAGE_RENDERERS = window.STAGE_RENDERERS || {};
 
-/**
- * Unwraps an asset entry (`{ canvas, img }` or raw `HTMLImageElement`/`HTMLCanvasElement`).
- */
+// ============================================================================
+// SHARED RENDERING TOOLKIT (UBRender — Used by Core & All Stage Renderers)
+// ============================================================================
+
+const UBRender = (() => {
+  function unwrapDrawable(entry) {
+    if (!entry) return null;
+    if (entry.canvas) return entry.canvas;
+    if (entry.img) return entry.img;
+    if (entry instanceof HTMLImageElement || entry instanceof HTMLCanvasElement) return entry;
+    return null;
+  }
+
+  function captureTransform(targetCtx) {
+    const c = targetCtx || (typeof ctx !== "undefined" ? ctx : null);
+    if (c && typeof c.getTransform === "function") {
+      window._ubLastWorldMatrix = c.getTransform();
+    }
+  }
+
+  function ensureHeroSpawnValid(scr) {
+    if (typeof hero === "undefined" || !hero) return;
+    if (!Number.isFinite(hero.x) || !Number.isFinite(hero.y)) {
+      hero.x = scr?.spawn?.x ?? scr?.spawnX ?? 84;
+      hero.y = scr?.spawn?.y ?? scr?.spawnY ?? ((typeof H === "number" ? H : 621) - 120);
+      hero.vx = 0;
+      hero.vy = 0;
+    }
+  }
+
+  function drawHpBar(targetCtx, cx, y, w, hp, maxHp, color, opts = {}) {
+    const c = targetCtx || ctx;
+    const h = opts.h ?? 4;
+    const x = Math.round(cx - w * 0.5);
+    const barY = Math.round(y);
+    const ratio = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+    const pad = opts.border ? 1 : 0;
+
+    c.fillStyle = opts.bg || (h >= 6 ? "rgba(15, 23, 42, 0.88)" : "rgba(15, 23, 42, 0.82)");
+    c.fillRect(x - pad, barY - pad, w + pad * 2, h + pad * 2);
+    c.fillStyle = color;
+    c.fillRect(x, barY, Math.round(w * ratio), h);
+
+    if (opts.label) {
+      c.save();
+      c.font = "bold 10px sans-serif";
+      c.textAlign = "center";
+      c.fillStyle = opts.labelColor || "#fef3c7";
+      c.fillText(opts.label, cx, barY - 4);
+      c.restore();
+    }
+  }
+
+  function drawSpriteWithFlash(targetCtx, src, x, y, w, h, hurtTimer = 0, flashAlpha = 0.72) {
+    const c = targetCtx || ctx;
+    const drawable = unwrapDrawable(src);
+    if (!drawable) return;
+    c.imageSmoothingEnabled = false;
+    c.drawImage(drawable, x, y, w, h);
+    if (hurtTimer > 0 && typeof drawRedFlashSprite === "function") {
+      drawRedFlashSprite(drawable, x, y, w, h, flashAlpha);
+    }
+    c.imageSmoothingEnabled = true;
+  }
+
+  function drawFlipped(targetCtx, drawable, x, y, w, h, flipX) {
+    const c = targetCtx || ctx;
+    const src = unwrapDrawable(drawable);
+    if (!src) return;
+    c.save();
+    if (flipX) {
+      c.translate(Math.round(x + w), Math.round(y));
+      c.scale(-1, 1);
+      c.drawImage(src, 0, 0, Math.round(w), Math.round(h));
+    } else {
+      c.drawImage(src, Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+    c.restore();
+  }
+
+  function drawGlowingPickup(targetCtx, sprite, p, bob, opts = {}) {
+    const c = targetCtx || ctx;
+    const src = unwrapDrawable(sprite);
+    if (!src) return false;
+
+    const sw = src.naturalWidth || src.width || 1;
+    const sh = src.naturalHeight || src.height || 1;
+    const aspect = sw / Math.max(1, sh);
+    const t = (typeof game !== "undefined" ? game.elapsedTime : 0) + (opts.phaseSeed ?? (p.x * 0.019 + p.y * 0.013));
+    const pulse = 0.5 + 0.5 * Math.sin(t * (opts.pulseSpeed ?? 5.5));
+
+    let drawW, drawH;
+    if (opts.fitWidth) {
+      drawW = opts.fitWidth;
+      drawH = Math.max(16, Math.round(drawW / Math.max(0.5, aspect)));
+    } else {
+      drawH = opts.fitHeight || Math.max(p.h || 38, 42);
+      drawW = Math.round(drawH * aspect);
+    }
+
+    const pw = p.w || 48;
+    const ph = p.h || 38;
+    const floorY = p.y + ph;
+    const drawX = Math.round(p.x + (pw - drawW) * 0.5);
+    const drawY = Math.round(floorY - drawH + bob * (opts.bobScale ?? 0.5));
+    const cx = drawX + drawW * 0.5;
+    const cy = drawY + drawH * (opts.auraCenterY ?? 0.52);
+
+    c.save();
+    const glowR = Math.max(drawW, drawH) * ((opts.auraScale ?? 0.68) + pulse * 0.14);
+    const aura = c.createRadialGradient(cx, cy, 2, cx, cy, glowR);
+    const stops = opts.auraStops || [
+      [0.0, `rgba(250, 204, 21, ${0.38 + pulse * 0.22})`],
+      [0.6, `rgba(245, 158, 11, ${0.15 + pulse * 0.10})`],
+      [1.0, "rgba(217, 119, 6, 0)"]
+    ];
+    for (const [offset, color] of stops) aura.addColorStop(offset, color);
+    c.fillStyle = aura;
+    c.beginPath();
+    c.arc(cx, cy, glowR, 0, Math.PI * 2);
+    c.fill();
+
+    if (opts.shadow) {
+      c.fillStyle = "rgba(2, 6, 23, 0.40)";
+      c.beginPath();
+      c.ellipse(cx, floorY + 1, drawW * 0.42, 4, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(src, drawX, drawY, drawW, drawH);
+    c.restore();
+
+    if (Array.isArray(opts.sparkles) && typeof drawFourPointSparkle === "function") {
+      for (const sp of opts.sparkles) {
+        const wave = Math.sin(t * sp.speed + sp.offset);
+        if (wave > (sp.threshold ?? 0.3)) {
+          const intensity = (wave - (sp.threshold ?? 0.3)) / (1 - (sp.threshold ?? 0.3));
+          drawFourPointSparkle(
+            drawX + drawW * sp.rx,
+            drawY + drawH * sp.ry,
+            (sp.minR ?? 2.2) + intensity * (sp.ampR ?? 3.2),
+            0.45 + intensity * 0.55
+          );
+        }
+      }
+    }
+    return true;
+  }
+
+  function drawStatusBanner(targetCtx, camX, y, viewW, text, opts = {}) {
+    const c = targetCtx || ctx;
+    const h = opts.h ?? 20;
+    const boxW = Math.min(opts.maxW ?? 240, Math.max(140, viewW - 24));
+    const boxX = camX + (viewW - boxW) * 0.5;
+
+    c.save();
+    if (opts.alpha !== undefined) c.globalAlpha = opts.alpha;
+    c.fillStyle = opts.bg || "rgba(15, 23, 42, 0.88)";
+    c.strokeStyle = opts.border || "#facc15";
+    c.lineWidth = opts.lineWidth ?? 1.5;
+    c.fillRect(boxX, y, boxW, h);
+    c.strokeRect(boxX, y, boxW, h);
+    c.fillStyle = opts.color || "#ffffff";
+    c.font = opts.font || "bold 10px sans-serif";
+    c.textAlign = "center";
+    c.fillText(text, camX + viewW * 0.5, y + Math.round(h * 0.68), boxW - 10);
+    c.restore();
+  }
+
+  function registerRenderer(stageId, rendererObj) {
+    const id = String(stageId).padStart(3, "0");
+    window.STAGE_RENDERERS[id] = rendererObj;
+    const rt = globalThis.UBBookRuntimes?.get?.(id);
+    if (rt) rt.renderer = rendererObj;
+    return rendererObj;
+  }
+
+  return Object.freeze({
+    unwrapDrawable,
+    captureTransform,
+    ensureHeroSpawnValid,
+    drawHpBar,
+    drawSpriteWithFlash,
+    drawFlipped,
+    drawGlowingPickup,
+    drawStatusBanner,
+    registerRenderer
+  });
+})();
+
+globalThis.UBRender = UBRender;
+
 function unwrapRenderDrawable(entry) {
-  if (!entry) return null;
-  if (entry.canvas) return entry.canvas;
-  if (entry.img) return entry.img;
-  if (entry instanceof HTMLImageElement || entry instanceof HTMLCanvasElement) return entry;
-  return null;
+  return UBRender.unwrapDrawable(entry);
 }
 
-/**
- * Records the active world-to-canvas `DOMMatrix` so post-world overlays
- * (such as the `blind` trait sight mask) align 1:1 with camera pan and zoom.
- */
 function captureWorldTransformMatrix() {
-  if (typeof ctx !== "undefined" && ctx && typeof ctx.getTransform === "function") {
-    window._ubLastWorldMatrix = ctx.getTransform();
-  }
+  UBRender.captureTransform();
 }
 
 // ============================================================================
-// PORTRAIT / MOBILE CAMERA CONTROLLER (Governs visible viewport without altering rooms)
+// PORTRAIT / MOBILE CAMERA CONTROLLER
 // ============================================================================
 
 const GAME_CAMERA = {
@@ -38,10 +219,6 @@ const GAME_CAMERA = {
   _wasInGameplay: false
 };
 
-/**
- * Immediately snaps `GAME_CAMERA.x` (and `GAME_CAMERA.y` for tall rooms) onto the hero
- * so the camera never starts at `(0, 0)` and visibly pans/zooms across the room on frame 0.
- */
 function snapCameraToHero(scr) {
   const worldW = (scr && scr.worldW) || (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
   const worldH = (scr && scr.worldH) || (typeof game !== "undefined" && game.worldH) || (typeof H === "number" ? H : 621);
@@ -60,17 +237,10 @@ function snapCameraToHero(scr) {
     if (worldH > viewH && Number.isFinite(hero.y)) {
       const focusY = hero.y + (hero.h || 54) * 0.5 + 48;
       GAME_CAMERA.y = Math.max(0, Math.min(worldH - viewH, focusY - viewH * 0.45));
-      if (scr) scr._camY003 = GAME_CAMERA.y;
     }
   }
 }
 
-/**
- * Syncs the camera viewport and canvas resolution to the current orientation and game state.
- * Menus stay zoomed out to the full 984x621 notebook spread; active gameplay zooms into a
- * portrait-friendly horizontal window on portrait screens and preserves vertical scroll for
- * tall rooms (such as Book 3).
- */
 function syncCameraViewport() {
   const scr = typeof game !== "undefined" ? game.activeScreen : null;
   const worldW = (scr && scr.worldW) || (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
@@ -143,9 +313,7 @@ function syncCameraViewport() {
 }
 
 // ============================================================================
-// ROOM-LOAD BLACKOUT & ASSET READINESS GATE (Books 001, 002, 003+)
-// Keeps a full-viewport dark screen until stage backgrounds, pickup .jpeg sprites,
-// and zoomed camera framing are all ready.
+// ROOM-LOAD BLACKOUT & ASSET READINESS GATE (All Books)
 // ============================================================================
 
 function getActiveStageId000(scr) {
@@ -158,14 +326,10 @@ function getActiveStageId000(scr) {
 
 function areImageMapEntriesReady(mapObj, preferredKey = null) {
   if (!mapObj || typeof mapObj !== "object") return true;
-  const entries = preferredKey && mapObj[preferredKey]
-    ? [mapObj[preferredKey]]
-    : Object.values(mapObj);
+  const entries = preferredKey && mapObj[preferredKey] ? [mapObj[preferredKey]] : Object.values(mapObj);
 
   for (const entry of entries) {
-    if (!entry) continue;
-    if (entry.failed || entry.status === "missing" || entry.status === "error") continue;
-    if (entry.canvas) continue;
+    if (!entry || entry.failed || entry.status === "missing" || entry.status === "error" || entry.canvas) continue;
     const img = entry.img || (entry instanceof HTMLImageElement ? entry : null);
     if (img) {
       if (img._loadFailed) continue;
@@ -185,16 +349,12 @@ window.StageLoadGate = (() => {
   let settledFrames = 0;
 
   function track(img) {
-    if (img && typeof img === "object") {
-      trackedImages.add(img);
-    }
+    if (img && typeof img === "object") trackedImages.add(img);
     return img;
   }
 
   function registerCheck(fn) {
-    if (typeof fn === "function") {
-      extraChecks.add(fn);
-    }
+    if (typeof fn === "function") extraChecks.add(fn);
   }
 
   function onRoomStart(scr) {
@@ -205,65 +365,39 @@ window.StageLoadGate = (() => {
 
   function areSharedPickupsAndBgsReady(scr) {
     const stageId = getActiveStageId000(scr);
-
-    // 1. Check stage backgrounds across Books 001 / 002 / 003
     const bgKey = scr?.bgTemplate || null;
-    if (typeof STAGE_BG_IMAGES !== "undefined" && STAGE_BG_IMAGES?.[stageId]) {
-      if (!areImageMapEntriesReady(STAGE_BG_IMAGES[stageId], bgKey)) return false;
-    }
-    if (typeof STAGE_ASSETS !== "undefined" && STAGE_ASSETS?.[stageId]?.bgs) {
-      if (!areImageMapEntriesReady(STAGE_ASSETS[stageId].bgs, bgKey)) return false;
-    }
-    if (typeof EXTRA_SPRITES !== "undefined" && EXTRA_SPRITES?.stageBgs?.[stageId]) {
-      if (!areImageMapEntriesReady(EXTRA_SPRITES.stageBgs[stageId], bgKey)) return false;
-    }
 
-    // 2. Kick off & wait for stage pickup .jpeg sprites (e.g. coins.jpeg in Books 001–003)
-    if (typeof getStageCoinsCanvas === "function") {
-      getStageCoinsCanvas();
-    }
+    if (typeof STAGE_BG_IMAGES !== "undefined" && STAGE_BG_IMAGES?.[stageId] && !areImageMapEntriesReady(STAGE_BG_IMAGES[stageId], bgKey)) return false;
+    if (typeof STAGE_ASSETS !== "undefined" && STAGE_ASSETS?.[stageId]?.bgs && !areImageMapEntriesReady(STAGE_ASSETS[stageId].bgs, bgKey)) return false;
+    if (typeof EXTRA_SPRITES !== "undefined" && EXTRA_SPRITES?.stageBgs?.[stageId] && !areImageMapEntriesReady(EXTRA_SPRITES.stageBgs[stageId], bgKey)) return false;
+
+    if (typeof getStageCoinsCanvas === "function") getStageCoinsCanvas();
     if (typeof _stageCoinsCache !== "undefined" && _stageCoinsCache?.[stageId]) {
       const coinEntry = _stageCoinsCache[stageId];
       if (coinEntry.status === "loading") return false;
-      if (coinEntry.img && !coinEntry.img._loadFailed && (!coinEntry.img.complete || (coinEntry.img.naturalWidth || 0) <= 0)) {
-        return false;
-      }
+      if (coinEntry.img && !coinEntry.img._loadFailed && (!coinEntry.img.complete || (coinEntry.img.naturalWidth || 0) <= 0)) return false;
     }
 
-    // 3. Check any active pickups in the room (chicken .jpeg, hat, treasure chests)
     for (const p of (scr?.pickups || [])) {
       if (!p || p.collected) continue;
       if (p.type === "chicken" && typeof EXTRA_SPRITES !== "undefined" && EXTRA_SPRITES.chicken) {
         const spr = EXTRA_SPRITES.chicken;
         if (!spr.loaded && !spr.failed) return false;
-        if (spr.loaded && !spr.canvas && !spr._cleanFailed && typeof cleanChickenSprite === "function") {
-          cleanChickenSprite(spr);
-        }
+        if (spr.loaded && !spr.canvas && !spr._cleanFailed && typeof cleanChickenSprite === "function") cleanChickenSprite(spr);
       } else if (p.type === "hat" && typeof EXTRA_SPRITES !== "undefined" && EXTRA_SPRITES.hat) {
         if (!EXTRA_SPRITES.hat.loaded && !EXTRA_SPRITES.hat.failed) return false;
       } else if (p.type === "treasure" && typeof EXTRA_SPRITES !== "undefined") {
-        if (EXTRA_SPRITES.treasureSheet && !EXTRA_SPRITES.treasureSheet.loaded && !EXTRA_SPRITES.treasureSheet.failed) {
-          return false;
-        }
-        if (EXTRA_SPRITES.treasure && !EXTRA_SPRITES.treasure.loaded && !EXTRA_SPRITES.treasure.failed) {
-          return false;
-        }
+        if (EXTRA_SPRITES.treasureSheet && !EXTRA_SPRITES.treasureSheet.loaded && !EXTRA_SPRITES.treasureSheet.failed) return false;
+        if (EXTRA_SPRITES.treasure && !EXTRA_SPRITES.treasure.loaded && !EXTRA_SPRITES.treasure.failed) return false;
       }
     }
-
     return true;
   }
 
   function isReady(scr) {
     const state = typeof game !== "undefined" ? game.state : "TITLE";
-    const inGameplay = state === "PLAY" || state === "VICTORY_WALK";
-    if (!inGameplay || !scr) return true;
-
-    if (scr !== lastScreenRef) {
-      onRoomStart(scr);
-    }
-
-    // Hard 1.4s ceiling so a missing asset never soft-locks the screen
+    if ((state !== "PLAY" && state !== "VICTORY_WALK") || !scr) return true;
+    if (scr !== lastScreenRef) onRoomStart(scr);
     if (performance.now() - roomStartMs > 1400) return true;
 
     for (const img of trackedImages) {
@@ -273,35 +407,27 @@ window.StageLoadGate = (() => {
         return false;
       }
     }
-
     if (!areSharedPickupsAndBgsReady(scr)) {
       settledFrames = 0;
       return false;
     }
-
     for (const checkFn of extraChecks) {
       if (!checkFn(scr)) {
         settledFrames = 0;
         return false;
       }
     }
-
-    // Hold dark screen for 2 settled frames after assets decode so camera zoom/pan is already applied
     settledFrames++;
     return settledFrames >= 2;
   }
 
   function drawCurtainIfLoading(targetCtx, scr) {
-    if (!targetCtx || !targetCtx.canvas) return false;
-    if (isReady(scr)) return false;
-
-    const elapsedMs = performance.now() - roomStartMs;
+    if (!targetCtx || !targetCtx.canvas || isReady(scr)) return false;
     targetCtx.save();
     targetCtx.setTransform(1, 0, 0, 1, 0, 0);
     targetCtx.fillStyle = "#080604";
     targetCtx.fillRect(0, 0, targetCtx.canvas.width, targetCtx.canvas.height);
-
-    if (elapsedMs > 180) {
+    if (performance.now() - roomStartMs > 180) {
       targetCtx.fillStyle = "rgba(254, 243, 199, 0.72)";
       targetCtx.font = "bold 13px sans-serif";
       targetCtx.textAlign = "center";
@@ -314,9 +440,6 @@ window.StageLoadGate = (() => {
   return { track, registerCheck, onRoomStart, isReady, drawCurtainIfLoading };
 })();
 
-/**
- * Smoothly tracks the hero horizontally with a slight look-ahead in their facing direction.
- */
 function updateCameraFollow(dt = 1 / 60) {
   const worldW = (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
   const viewW = GAME_CAMERA.viewW;
@@ -329,13 +452,9 @@ function updateCameraFollow(dt = 1 / 60) {
   const lookAhead = (hero.facing === -1 ? -1 : 1) * 44;
   const focusX = hero.x + (hero.w || 36) * 0.5 + lookAhead;
   const targetX = Math.max(0, Math.min(worldW - viewW, focusX - viewW * 0.5));
-  const lerp = 1 - Math.pow(0.0012, Math.max(0.001, dt));
-  GAME_CAMERA.x += (targetX - GAME_CAMERA.x) * lerp;
+  GAME_CAMERA.x += (targetX - GAME_CAMERA.x) * (1 - Math.pow(0.0012, Math.max(0.001, dt)));
 }
 
-/**
- * Begins world-space camera translation. Call before drawing background, terrain, and entities.
- */
 function beginWorldCamera() {
   syncCameraViewport();
   if (GAME_CAMERA.y < 0) {
@@ -344,27 +463,18 @@ function beginWorldCamera() {
   }
   ctx.save();
   ctx.translate(-Math.round(GAME_CAMERA.x), -Math.round(GAME_CAMERA.y));
-  captureWorldTransformMatrix();
+  UBRender.captureTransform();
 }
 
-/**
- * Ends world-space camera translation so HUD overlays draw in fixed screen coordinates,
- * while maintaining the full-screen dark curtain if the current room is still loading.
- */
 function endWorldCamera() {
-  captureWorldTransformMatrix();
+  UBRender.captureTransform();
   ctx.restore();
-
   const scr = typeof game !== "undefined" ? game.activeScreen : null;
   if (typeof ctx !== "undefined" && window.StageLoadGate) {
     window.StageLoadGate.drawCurtainIfLoading(ctx, scr);
   }
 }
 
-/**
- * Converts a mouse/touch client position on `canvas` into world-space `(x, y)` coordinates,
- * accounting for portrait camera panning.
- */
 function screenToWorldPoint(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / Math.max(1, rect.width);
@@ -375,20 +485,14 @@ function screenToWorldPoint(clientX, clientY) {
   };
 }
 
-/**
- * Resolves the registered stage renderer module for `scr` (defaulting to stage `"001"`).
- */
 function getActiveStageRenderer(scr) {
   const id = String((scr && scr.stageId) || (typeof game !== "undefined" && game.stageId) || "001").padStart(3, "0");
   const rt = globalThis.UBBookRuntimes?.get?.(id);
   return (rt && rt.renderer) || window.STAGE_RENDERERS[id] || window.STAGE_RENDERERS["001"];
 }
 
-/**
- * Invokes the active stage renderer's background pass (`drawBack`).
- */
 function drawStageBack(scr) {
-  captureWorldTransformMatrix();
+  UBRender.captureTransform();
   const renderer = getActiveStageRenderer(scr);
   if (renderer && typeof renderer.drawBack === "function") {
     renderer.drawBack(scr);
@@ -398,69 +502,47 @@ function drawStageBack(scr) {
   }
 }
 
-/**
- * Invokes the active stage renderer's terrain and mid-ground pass (`drawLandscape`).
- */
 function drawStageLandscape(scr) {
-  captureWorldTransformMatrix();
+  UBRender.captureTransform();
   const renderer = getActiveStageRenderer(scr);
   if (renderer && typeof renderer.drawLandscape === "function") {
     renderer.drawLandscape(scr);
   } else if (scr) {
-    drawSharedSolidsAndLadders(scr, { dark: false, snow: false });
+    drawSharedSolidsAndLadders(scr, { dark: false });
   }
 }
 
-/**
- * Invokes the active stage renderer's foreground weather/overlay pass (`drawFront`)
- * and enforces the dark loading screen until all room assets and pickups are ready.
- */
 function drawStageFront(scr) {
-  captureWorldTransformMatrix();
+  UBRender.captureTransform();
   const renderer = getActiveStageRenderer(scr);
   if (renderer && typeof renderer.drawFront === "function") renderer.drawFront(scr);
-
   if (typeof ctx !== "undefined" && window.StageLoadGate) {
     window.StageLoadGate.drawCurtainIfLoading(ctx, scr);
   }
 }
 
-/**
- * Draws both the background and landscape layers for the active screen.
- */
 function drawActiveScreenBackground(scr) {
   drawStageBack(scr);
   drawStageLandscape(scr);
 }
 
 // ============================================================================
-// SHARED NOTEBOOK PAPER, HEADER & PLATFORM HELPERS (Used by render001 / 002 / ...)
+// SHARED NOTEBOOK PAPER, HEADER & PLATFORM HELPERS
 // ============================================================================
 
-/**
- * Renders the two-page open notebook spread with optional custom background art, color tint,
- * ruled page lines, page numbers, and center spine crease.
- */
 function drawNotebookPaperBase(scr, isDarkDungeon, customBg, opts = {}) {
   const worldW = (typeof game !== "undefined" && game.worldW) || W;
   const worldH = (typeof game !== "undefined" && game.worldH) || H;
 
   const grad = ctx.createLinearGradient(0, 0, worldW, 0);
-  if (Array.isArray(opts.fallbackStops)) {
-    for (const [stop, color] of opts.fallbackStops) {
-      grad.addColorStop(stop, color);
-    }
-  } else {
-    grad.addColorStop(0.00, "#ede7d8");
-    grad.addColorStop(0.47, "#f7f4eb");
-    grad.addColorStop(0.50, "#d8d0be");
-    grad.addColorStop(0.53, "#f7f4eb");
-    grad.addColorStop(1.00, "#ede7d8");
-  }
+  const stops = Array.isArray(opts.fallbackStops) ? opts.fallbackStops : [
+    [0.00, "#ede7d8"], [0.47, "#f7f4eb"], [0.50, "#d8d0be"], [0.53, "#f7f4eb"], [1.00, "#ede7d8"]
+  ];
+  for (const [stop, color] of stops) grad.addColorStop(stop, color);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, worldW, worldH);
 
-  const bgDrawable = unwrapRenderDrawable(customBg);
+  const bgDrawable = UBRender.unwrapDrawable(customBg);
   if (bgDrawable) {
     ctx.save();
     ctx.globalAlpha = opts.alpha ?? 0.72;
@@ -489,21 +571,16 @@ function drawNotebookPaperBase(scr, isDarkDungeon, customBg, opts = {}) {
   ctx.restore();
 }
 
-/**
- * Draws horizontal ruled notebook lines, vertical red margin rule, and footer page number
- * on either the left or right half-page.
- */
 function drawRuledPage(px, py, pageNum, isLeft, isDarkDungeon = false) {
   const padX = 28;
   const headerY = py + 52;
   const footerY = py + H - 28;
-  const lineGap = 24;
 
   ctx.save();
   ctx.strokeStyle = isDarkDungeon ? "rgba(226, 232, 240, 0.22)" : "rgba(130, 145, 165, 0.35)";
   ctx.lineWidth = 1;
   ctx.beginPath();
-  for (let y = headerY; y <= footerY; y += lineGap) {
+  for (let y = headerY; y <= footerY; y += 24) {
     ctx.moveTo(px + padX, y + 0.5);
     ctx.lineTo(px + HALF_W - padX, y + 0.5);
   }
@@ -511,7 +588,6 @@ function drawRuledPage(px, py, pageNum, isLeft, isDarkDungeon = false) {
 
   const marginX = isLeft ? (px + padX + 26) : (px + HALF_W - padX - 26);
   ctx.strokeStyle = isDarkDungeon ? "rgba(248, 113, 113, 0.22)" : "rgba(220, 38, 38, 0.22)";
-  ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(marginX + 0.5, headerY - 12);
   ctx.lineTo(marginX + 0.5, footerY + 6);
@@ -526,8 +602,8 @@ function drawRuledPage(px, py, pageNum, isLeft, isDarkDungeon = false) {
 }
 
 /**
- * Renders the top notebook header banner pinned to the active camera viewport so DATE,
- * stage/floor title, and TIME remain readable in both landscape and portrait views.
+- Renders the top notebook header banner (DATE, Stage/Floor title, TIME).
+- Pass `opts.pinned = true` from `drawFront` for tall/scrolling books to pin in screen space.
  */
 function drawNotebookHeaderOverlay(
   isDarkDungeon = false,
@@ -535,66 +611,82 @@ function drawNotebookHeaderOverlay(
   accentColor = "#facc15",
   opts = {}
 ) {
+  if (typeof getDeviceDateTimeStrings !== "function") return;
   const { dateStr, timeStr } = getDeviceDateTimeStrings();
   const bossTitle = opts.bossLabel || "BOSS CHAMBER 首領殿堂 ボス部屋";
+  const floorPrefix = opts.floorPrefix || "FLOOR";
   const floorLabel = game.roomType === "BOSS"
     ? bossTitle
     : (game.roomType === "TREASURE"
       ? "TREASURE VAULT 寶物庫 宝物庫"
       : (game.transitions === 0
         ? "ENTRY 入口 入口"
-        : `FLOOR ${String(game.transitions).padStart(2, "0")} 層 階`));
-  const roomTag = `${stageTitle} — ${floorLabel}`;
+        : `${floorPrefix} ${String(game.transitions).padStart(2, "0")} 層 階`));
 
-  const camX = Math.round(GAME_CAMERA.x || 0);
-  const viewW = GAME_CAMERA.viewW || W;
+  const pinned = Boolean(opts.pinned);
+  const viewW = pinned
+    ? ((typeof canvas !== "undefined" && canvas && canvas.width) ? canvas.width : (ctx.canvas?.width || W))
+    : (GAME_CAMERA.viewW || W);
+  const originX = pinned ? 0 : Math.round(GAME_CAMERA.x || 0);
+  const isPortrait = (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait) || viewW < 700;
   const compact = viewW < 640;
-  const boxMargin = compact ? 12 : 24;
+  const boxMargin = compact ? (pinned ? 10 : 12) : 24;
   const textInset = compact ? 18 : 34;
+  const barY = pinned ? (isPortrait ? 66 : 30) : 30;
+  const barH = 22;
+
+  const roomTag = (pinned && viewW < 380 && opts.shortTitle)
+    ? `${opts.shortTitle} — ${game.roomType === "BOSS" ? "BOSS" : (game.roomType === "TREASURE" ? "VAULT" : `FL ${game.transitions}`)}`
+    : `${stageTitle} — ${floorLabel}`;
+
+  const textColor = opts.textColor || (isDarkDungeon ? "rgba(226, 232, 240, 0.92)" : "rgba(45, 55, 72, 0.88)");
 
   ctx.save();
+  if (pinned) ctx.setTransform(1, 0, 0, 1, 0, 0);
+
   if (isDarkDungeon) {
     ctx.fillStyle = opts.boxFill || "rgba(15, 23, 42, 0.58)";
-    ctx.fillRect(camX + boxMargin, 30, viewW - boxMargin * 2, 22);
+    ctx.fillRect(originX + boxMargin, barY, Math.max(120, viewW - boxMargin * 2), barH);
     ctx.strokeStyle = opts.boxStroke || "rgba(250, 204, 21, 0.35)";
     ctx.lineWidth = 1;
-    ctx.strokeRect(camX + boxMargin, 30, viewW - boxMargin * 2, 22);
+    ctx.strokeRect(originX + boxMargin, barY, Math.max(120, viewW - boxMargin * 2), barH);
   }
 
-  ctx.fillStyle = isDarkDungeon ? "rgba(226, 232, 240, 0.92)" : "rgba(45, 55, 72, 0.88)";
+  ctx.fillStyle = textColor;
   ctx.font = compact ? "bold 9.5px sans-serif" : "bold 11px sans-serif";
 
-  ctx.textAlign = "left";
-  ctx.fillText(compact ? `DATE: ${dateStr}` : `DATE 日付: ${dateStr}`, camX + textInset, 45);
+  if (!pinned || viewW >= 340) {
+    ctx.textAlign = "left";
+    ctx.fillText(compact ? `DATE: ${dateStr}` : `DATE 日付: ${dateStr}`, originX + textInset, barY + 15);
+  }
 
   ctx.textAlign = "center";
   ctx.fillStyle = isDarkDungeon ? accentColor : "#1e293b";
   ctx.font = compact ? "bold 10.5px sans-serif" : "bold 12px sans-serif";
-  ctx.fillText(roomTag, camX + viewW * 0.5, 45);
+  if (pinned) {
+    ctx.fillText(roomTag, originX + viewW * 0.5, barY + 15, Math.max(80, viewW - boxMargin * 2 - 140));
+  } else {
+    ctx.fillText(roomTag, originX + viewW * 0.5, barY + 15);
+  }
 
-  ctx.textAlign = "right";
-  ctx.fillStyle = isDarkDungeon ? "rgba(226, 232, 240, 0.92)" : "rgba(45, 55, 72, 0.88)";
-  ctx.font = compact ? "bold 9.5px sans-serif" : "bold 11px sans-serif";
-  ctx.fillText(compact ? `TIME: ${timeStr}` : `TIME 時刻: ${timeStr}`, camX + viewW - textInset, 45);
+  if (!pinned || viewW >= 340) {
+    ctx.textAlign = "right";
+    ctx.fillStyle = textColor;
+    ctx.font = compact ? "bold 9.5px sans-serif" : "bold 11px sans-serif";
+    ctx.fillText(compact ? `TIME: ${timeStr}` : `TIME 時刻: ${timeStr}`, originX + viewW - textInset, barY + 15);
+  }
   ctx.restore();
 }
 
-/**
- * Draws solid blocks (including hatched ladder-top blocks), one-way platforms, and climbable
- * ladders using either light notebook ink or dark dungeon/snow palette styling.
- */
 function drawSharedSolidsAndLadders(scr, opts = {}) {
   const isDarkDungeon = Boolean(opts.dark);
-  const isSnow = Boolean(opts.snow);
 
   for (const s of (scr?.solids || [])) {
     if (isDarkDungeon) {
-      ctx.fillStyle = s.hatched ? "#1c1917" : (isSnow ? "#1e293b" : "#44403c");
+      ctx.fillStyle = s.hatched ? "#1c1917" : (opts.solidFill || "#44403c");
       ctx.fillRect(s.x, s.y, s.w, s.h);
-
-      ctx.fillStyle = s.hatched ? "#57534e" : (isSnow ? "#bae6fd" : "#a8a29e");
+      ctx.fillStyle = s.hatched ? "#57534e" : (opts.solidTop || "#a8a29e");
       ctx.fillRect(s.x, s.y, s.w, 3);
-
       ctx.strokeStyle = "#0c0a09";
       ctx.lineWidth = 2;
       ctx.strokeRect(s.x, s.y, s.w, s.h);
@@ -635,84 +727,52 @@ function drawSharedSolidsAndLadders(scr, opts = {}) {
   }
 
   for (const p of (scr?.oneWay || [])) {
-    if (isSnow) {
-      ctx.fillStyle = "#e0f2fe";
-      ctx.fillRect(p.x, p.y, p.w, 5);
-      ctx.fillStyle = "#38bdf8";
-      ctx.fillRect(p.x, p.y + 5, p.w, 4);
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(p.x, p.y, p.w, 9);
-    } else {
-      ctx.fillStyle = isDarkDungeon ? "#f87171" : "#dc2626";
-      ctx.fillRect(p.x, p.y, p.w, 4);
-      ctx.fillStyle = isDarkDungeon ? "#b91c1c" : "#dc2626";
-      ctx.fillRect(p.x, p.y + 7, p.w, 2.5);
-    }
+    ctx.fillStyle = isDarkDungeon ? "#f87171" : "#dc2626";
+    ctx.fillRect(p.x, p.y, p.w, 4);
+    ctx.fillStyle = isDarkDungeon ? "#b91c1c" : "#dc2626";
+    ctx.fillRect(p.x, p.y + 7, p.w, 2.5);
   }
 
   for (const l of (scr?.ladders || [])) {
+    const drawLadderPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(l.x + 5, l.y);
+      ctx.lineTo(l.x + 5, l.y + l.h);
+      ctx.moveTo(l.x + l.w - 5, l.y);
+      ctx.lineTo(l.x + l.w - 5, l.y + l.h);
+      for (let ry = l.y + 14; ry < l.y + l.h; ry += 22) {
+        ctx.moveTo(l.x + 5, ry);
+        ctx.lineTo(l.x + l.w - 5, ry);
+      }
+      ctx.stroke();
+    };
+
     if (isDarkDungeon) {
       ctx.strokeStyle = "#0c0a09";
       ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(l.x + 5, l.y);
-      ctx.lineTo(l.x + 5, l.y + l.h);
-      ctx.moveTo(l.x + l.w - 5, l.y);
-      ctx.lineTo(l.x + l.w - 5, l.y + l.h);
-      for (let ry = l.y + 14; ry < l.y + l.h; ry += 22) {
-        ctx.moveTo(l.x + 5, ry);
-        ctx.lineTo(l.x + l.w - 5, ry);
-      }
-      ctx.stroke();
-
+      drawLadderPath();
       ctx.strokeStyle = "#f59e0b";
       ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(l.x + 5, l.y);
-      ctx.lineTo(l.x + 5, l.y + l.h);
-      ctx.moveTo(l.x + l.w - 5, l.y);
-      ctx.lineTo(l.x + l.w - 5, l.y + l.h);
-      for (let ry = l.y + 14; ry < l.y + l.h; ry += 22) {
-        ctx.moveTo(l.x + 5, ry);
-        ctx.lineTo(l.x + l.w - 5, ry);
-      }
-      ctx.stroke();
+      drawLadderPath();
     } else {
       ctx.strokeStyle = "#1e293b";
       ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(l.x + 5, l.y);
-      ctx.lineTo(l.x + 5, l.y + l.h);
-      ctx.moveTo(l.x + l.w - 5, l.y);
-      ctx.lineTo(l.x + l.w - 5, l.y + l.h);
-      for (let ry = l.y + 14; ry < l.y + l.h; ry += 22) {
-        ctx.moveTo(l.x + 5, ry);
-        ctx.lineTo(l.x + l.w - 5, ry);
-      }
-      ctx.stroke();
+      drawLadderPath();
     }
   }
 }
 
 // ============================================================================
-// EXIT MARK, PICKUPS & ENTITIES (Delegates stage-specific items/foes first)
+// EXIT MARK, SHARED PICKUPS & ENTITY DISPATCH
 // ============================================================================
 
-/**
- * Draws the pulsing exit chevron (`• >` on right exits, `< •` on left exits) or the
- * trilingual `FINISH` banner once unlocked.
- */
 function drawSubtleExitMark(scr) {
   const exit = scr?.exit;
   if (!exit) return;
 
   const renderer = getActiveStageRenderer(scr);
-  const isDarkDungeon = renderer && typeof renderer.isDarkDungeon === "function"
-    ? renderer.isDarkDungeon(scr)
-    : false;
-  const isLocked = Boolean((exit.lockedUntilBossDead || game.roomType === "BOSS") && !game.bossDefeated);
-  if (isLocked) return;
+  const isDarkDungeon = renderer && typeof renderer.isDarkDungeon === "function" ? renderer.isDarkDungeon(scr) : false;
+  if ((exit.lockedUntilBossDead || game.roomType === "BOSS") && !game.bossDefeated) return;
 
   const worldW = (scr && scr.worldW) || (typeof game !== "undefined" && game.worldW) || (typeof W === "number" ? W : 984);
   const isVault = Boolean(scr.isFinal || exit.label === "VAULT");
@@ -720,11 +780,7 @@ function drawSubtleExitMark(scr) {
   const wobble = Math.sin(game.elapsedTime * 5) * 3;
   const cx = exit.x + exit.w / 2;
   const isUp = exit.dir === "up" || exit.side === "up" || (exit.w >= exit.h && exit.y < H * 0.72);
-  const isLeft = !isUp && (
-    exit.dir === "left" ||
-    exit.side === "left" ||
-    (!exit.dir && !exit.side && cx < worldW * 0.5)
-  );
+  const isLeft = !isUp && (exit.dir === "left" || exit.side === "left" || (!exit.dir && !exit.side && cx < worldW * 0.5));
 
   if (isVault) {
     const dirSign = isLeft ? -1 : 1;
@@ -764,11 +820,8 @@ function drawSubtleExitMark(scr) {
 
   ctx.save();
   ctx.translate(cx + offsetX, cy);
-  if (isUp) {
-    ctx.rotate(-Math.PI / 2);
-  } else if (isLeft) {
-    ctx.scale(-1, 1);
-  }
+  if (isUp) ctx.rotate(-Math.PI / 2);
+  else if (isLeft) ctx.scale(-1, 1);
 
   ctx.strokeStyle = isDarkDungeon ? `rgba(250, 204, 21, ${pulse})` : `rgba(30, 41, 59, ${pulse})`;
   ctx.fillStyle = game.bossArmed ? `rgba(239, 68, 68, ${pulse})` : `rgba(250, 204, 21, ${pulse})`;
@@ -788,10 +841,6 @@ function drawSubtleExitMark(scr) {
   ctx.restore();
 }
 
-/**
- * Renders a coin or crown pickup with a pulsing radial glow, diagonal specular sheen sweep,
- * and twinkling four-point sparkles.
- */
 function drawShinyCoinPickup(p, bob) {
   const cleanCoins = typeof getStageCoinsCanvas === "function" ? getStageCoinsCanvas() : null;
   const stageKey = typeof getCurrentStageFolderKey === "function" ? getCurrentStageFolderKey() : "001";
@@ -799,7 +848,7 @@ function drawShinyCoinPickup(p, bob) {
 
   if (!cleanCoins && stageStatus === "missing") {
     const crownSrc = typeof EXTRA_SPRITES !== "undefined" && EXTRA_SPRITES.crown?.loaded
-      ? unwrapRenderDrawable(EXTRA_SPRITES.crown)
+      ? UBRender.unwrapDrawable(EXTRA_SPRITES.crown)
       : null;
     if (crownSrc) {
       ctx.drawImage(crownSrc, p.x, p.y + bob, p.w, p.h);
@@ -820,10 +869,8 @@ function drawShinyCoinPickup(p, bob) {
     return;
   }
 
-  const phaseOffset = p.x * 0.019 + p.y * 0.013;
-  const t = game.elapsedTime + phaseOffset;
+  const t = game.elapsedTime + p.x * 0.019 + p.y * 0.013;
   const pulse = 0.5 + 0.5 * Math.sin(t * 6.5);
-
   const aspect = cleanCoins ? (cleanCoins.width / Math.max(1, cleanCoins.height)) : 1.42;
   const drawH = Math.max(p.h * 1.18, 29);
   const drawW = Math.round(drawH * aspect);
@@ -862,8 +909,7 @@ function drawShinyCoinPickup(p, bob) {
 
     const sweepCycle = (t * 0.62) % 1.0;
     if (sweepCycle < 0.45) {
-      const progress = sweepCycle / 0.45;
-      const bandCenter = -bw * 0.35 + progress * (bw * 1.70);
+      const bandCenter = -bw * 0.35 + (sweepCycle / 0.45) * (bw * 1.70);
       sctx.globalCompositeOperation = "source-atop";
       const sheen = sctx.createLinearGradient(bandCenter - bw * 0.22, 0, bandCenter + bw * 0.22, bh * 0.75);
       sheen.addColorStop(0.0, "rgba(255, 255, 255, 0)");
@@ -903,9 +949,6 @@ function drawShinyCoinPickup(p, bob) {
   }
 }
 
-/**
- * Draws three orbiting yellow stun stars above an enemy while `e.stunTimer > 0`.
- */
 function drawEnemyStunStars(e) {
   if (!e || !e.alive || (e.stunTimer || 0) <= 0) return;
   const cx = e.x + e.w * 0.5;
@@ -917,113 +960,94 @@ function drawEnemyStunStars(e) {
   ctx.lineWidth = 1;
   for (let i = 0; i < 3; i++) {
     const ang = t + (i * Math.PI * 2) / 3;
-    const sx = cx + Math.cos(ang) * 14;
-    const sy = cy + Math.sin(ang) * 4;
     ctx.beginPath();
-    ctx.arc(sx, sy, 2.5, 0, Math.PI * 2);
+    ctx.arc(cx + Math.cos(ang) * 14, cy + Math.sin(ang) * 4, 2.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
   ctx.restore();
 }
 
-/**
- * Flood-fills and trims any opaque white background on the roast chicken `.jpeg` sprite.
- */
 function cleanChickenSprite(spr) {
   if (!spr || spr.canvas || spr._cleanFailed) return;
   try {
-    const rawSrc = unwrapRenderDrawable(spr);
+    const rawSrc = UBRender.unwrapDrawable(spr);
     const w = rawSrc ? (rawSrc.naturalWidth || rawSrc.width) : 0;
     const h = rawSrc ? (rawSrc.naturalHeight || rawSrc.height) : 0;
-    if (rawSrc && w > 0 && h > 0) {
-      const off = document.createElement("canvas");
-      off.width = w;
-      off.height = h;
-      const octx = off.getContext("2d");
-      octx.drawImage(rawSrc, 0, 0, w, h);
+    if (!rawSrc || w <= 0 || h <= 0) return;
 
-      const imgData = octx.getImageData(0, 0, w, h);
-      const d = imgData.data;
-      const visited = new Uint8Array(w * h);
-      const stack = [];
-      const isNearWhite = (idx) => {
-        const p4 = idx * 4;
-        return d[p4] >= 230 && d[p4 + 1] >= 230 && d[p4 + 2] >= 230;
-      };
+    const off = document.createElement("canvas");
+    off.width = w;
+    off.height = h;
+    const octx = off.getContext("2d");
+    octx.drawImage(rawSrc, 0, 0, w, h);
 
+    const imgData = octx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    const visited = new Uint8Array(w * h);
+    const stack = [];
+    const isNearWhite = (idx) => {
+      const p4 = idx * 4;
+      return d[p4] >= 230 && d[p4 + 1] >= 230 && d[p4 + 2] >= 230;
+    };
+
+    for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
+    for (let y = 1; y < h - 1; y++) stack.push(y * w, y * w + (w - 1));
+
+    while (stack.length > 0) {
+      const idx = stack.pop();
+      if (visited[idx]) continue;
+      visited[idx] = 1;
+      if (!isNearWhite(idx)) continue;
+      d[idx * 4 + 3] = 0;
+      const x = idx % w;
+      const y = (idx - x) / w;
+      if (x > 0 && !visited[idx - 1]) stack.push(idx - 1);
+      if (x < w - 1 && !visited[idx + 1]) stack.push(idx + 1);
+      if (y > 0 && !visited[idx - w]) stack.push(idx - w);
+      if (y < h - 1 && !visited[idx + w]) stack.push(idx + w);
+    }
+
+    let minX = w, minY = h, maxX = -1, maxY = -1;
+    for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
-        stack.push(x, (h - 1) * w + x);
-      }
-      for (let y = 1; y < h - 1; y++) {
-        stack.push(y * w, y * w + (w - 1));
-      }
-
-      while (stack.length > 0) {
-        const idx = stack.pop();
-        if (visited[idx]) continue;
-        visited[idx] = 1;
-        if (!isNearWhite(idx)) continue;
-
-        d[idx * 4 + 3] = 0;
-        const x = idx % w;
-        const y = (idx - x) / w;
-        if (x > 0 && !visited[idx - 1]) stack.push(idx - 1);
-        if (x < w - 1 && !visited[idx + 1]) stack.push(idx + 1);
-        if (y > 0 && !visited[idx - w]) stack.push(idx - w);
-        if (y < h - 1 && !visited[idx + w]) stack.push(idx + w);
-      }
-
-      let minX = w, minY = h, maxX = -1, maxY = -1;
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          if (d[(y * w + x) * 4 + 3] > 0) {
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
+        if (d[(y * w + x) * 4 + 3] > 0) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
         }
       }
+    }
 
-      octx.putImageData(imgData, 0, 0);
-      if (maxX >= minX && maxY >= minY) {
-        const cw = maxX - minX + 1;
-        const ch = maxY - minY + 1;
-        const trimmed = document.createElement("canvas");
-        trimmed.width = cw;
-        trimmed.height = ch;
-        trimmed.getContext("2d").drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
-        spr.canvas = trimmed;
-      } else {
-        spr.canvas = off;
-      }
+    octx.putImageData(imgData, 0, 0);
+    if (maxX >= minX && maxY >= minY) {
+      const cw = maxX - minX + 1, ch = maxY - minY + 1;
+      const trimmed = document.createElement("canvas");
+      trimmed.width = cw;
+      trimmed.height = ch;
+      trimmed.getContext("2d").drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
+      spr.canvas = trimmed;
+    } else {
+      spr.canvas = off;
     }
   } catch (_) {
     spr._cleanFailed = true;
   }
 }
 
-/**
- * Renders a roast chicken pickup, flood-filling and trimming any opaque white background
- * on first draw if needed.
- */
 function drawChickenPickup(p, bob) {
   const spr = typeof EXTRA_SPRITES !== "undefined" ? EXTRA_SPRITES.chicken : null;
   if (spr && spr.loaded) {
     cleanChickenSprite(spr);
-
-    const src = unwrapRenderDrawable(spr);
+    const src = UBRender.unwrapDrawable(spr);
     if (src) {
       const sw = src.naturalWidth || src.width || p.w;
       const sh = src.naturalHeight || src.height || p.h;
       const drawW = Math.max(p.w, 36);
       const drawH = Math.round(drawW * (sh / Math.max(1, sw)));
-      const drawX = Math.round(p.x + (p.w - drawW) * 0.5);
-      const drawY = Math.round(p.y + p.h - drawH + bob);
-
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(src, drawX, drawY, drawW, drawH);
+      ctx.drawImage(src, Math.round(p.x + (p.w - drawW) * 0.5), Math.round(p.y + p.h - drawH + bob), drawW, drawH);
       ctx.imageSmoothingEnabled = true;
       return;
     }
@@ -1041,19 +1065,11 @@ function drawChickenPickup(p, bob) {
   ctx.stroke();
 }
 
-/**
- * Draws subtle directional edge markers in portrait mode when alerted enemies
- * are just outside the horizontal camera bounds.
- */
 function drawOffscreenThreatIndicators(scr) {
   const worldW = (typeof game !== "undefined" && game.worldW) || W;
   const worldH = (typeof game !== "undefined" && game.worldH) || H;
-  const camX = (typeof game !== "undefined" && Number.isFinite(game.viewW) && game.viewW > 0)
-    ? (game.camX || 0)
-    : (GAME_CAMERA.x || 0);
-  const camY = (typeof game !== "undefined" && Number.isFinite(game.viewH) && game.viewH > 0)
-    ? (game.camY || 0)
-    : (GAME_CAMERA.y || 0);
+  const camX = (typeof game !== "undefined" && Number.isFinite(game.viewW) && game.viewW > 0) ? (game.camX || 0) : (GAME_CAMERA.x || 0);
+  const camY = (typeof game !== "undefined" && Number.isFinite(game.viewH) && game.viewH > 0) ? (game.camY || 0) : (GAME_CAMERA.y || 0);
   const viewW = (typeof game !== "undefined" && game.viewW) || GAME_CAMERA.viewW || W;
   const viewH = (typeof game !== "undefined" && game.viewH) || GAME_CAMERA.viewH || H;
   if (viewW >= worldW) return;
@@ -1068,9 +1084,7 @@ function drawOffscreenThreatIndicators(scr) {
   ctx.save();
   for (const e of (scr?.enemies || [])) {
     if (!e || !e.alive || e.hideOffscreenIndicator) continue;
-    if (renderer && typeof renderer.hideOffscreenIndicator === "function" && renderer.hideOffscreenIndicator(e)) {
-      continue;
-    }
+    if (renderer && typeof renderer.hideOffscreenIndicator === "function" && renderer.hideOffscreenIndicator(e)) continue;
 
     const ex = e.x + (e.w || 30) * 0.5;
     if (ex < leftEdge - 8) {
@@ -1096,46 +1110,28 @@ function drawOffscreenThreatIndicators(scr) {
   ctx.restore();
 }
 
-/**
- * Draws the room exit marker, active pickups, and living enemies, delegating stage-custom
- * items and enemies to the active stage renderer first with per-entity fault isolation so a
- * stage asset/renderer error never aborts `drawHero()` or `drawHUD()`.
- */
 function drawScreenEntities(scr) {
   if (!scr) return;
-  captureWorldTransformMatrix();
+  UBRender.captureTransform();
 
   const renderer = getActiveStageRenderer(scr);
-  const isDarkDungeon = renderer && typeof renderer.isDarkDungeon === "function"
-    ? renderer.isDarkDungeon(scr)
-    : false;
+  const isDarkDungeon = renderer && typeof renderer.isDarkDungeon === "function" ? renderer.isDarkDungeon(scr) : false;
 
-  if (scr.exit) {
-    drawSubtleExitMark(scr);
-  }
+  if (scr.exit) drawSubtleExitMark(scr);
 
   for (const p of (scr.pickups || [])) {
     if (!p || p.collected) continue;
     const bob = Math.sin(game.elapsedTime * 5) * 3;
 
     try {
-      // Allow active stage renderer (e.g. render002.js / render003.js) to draw custom pickups first
-      if (renderer && typeof renderer.drawPickup === "function" && renderer.drawPickup(p, bob, isDarkDungeon)) {
-        continue;
-      }
+      if (renderer && typeof renderer.drawPickup === "function" && renderer.drawPickup(p, bob, isDarkDungeon)) continue;
 
       if (p.type === "crown" || p.type === "coin") {
         drawShinyCoinPickup(p, bob);
-        continue;
-      }
-
-      if (p.type === "chicken") {
+      } else if (p.type === "chicken") {
         drawChickenPickup(p, bob);
-        continue;
-      }
-
-      if (p.type === "hat") {
-        const hatSrc = EXTRA_SPRITES?.hat?.loaded ? unwrapRenderDrawable(EXTRA_SPRITES.hat) : null;
+      } else if (p.type === "hat") {
+        const hatSrc = EXTRA_SPRITES?.hat?.loaded ? UBRender.unwrapDrawable(EXTRA_SPRITES.hat) : null;
         if (hatSrc) {
           ctx.imageSmoothingEnabled = false;
           ctx.drawImage(hatSrc, p.x, p.y + bob, p.w, p.h);
@@ -1154,16 +1150,13 @@ function drawScreenEntities(scr) {
         const sheetItems = EXTRA_SPRITES?.treasureSheet?.items;
         const variant = p.treasureVariant ?? 0;
         const chestCanvas = (EXTRA_SPRITES?.treasureSheet?.loaded && sheetItems && sheetItems.length > 0)
-          ? unwrapRenderDrawable(sheetItems[variant % sheetItems.length])
+          ? UBRender.unwrapDrawable(sheetItems[variant % sheetItems.length])
           : null;
-        const singleTreasure = EXTRA_SPRITES?.treasure?.loaded
-          ? unwrapRenderDrawable(EXTRA_SPRITES.treasure)
-          : null;
+        const singleTreasure = EXTRA_SPRITES?.treasure?.loaded ? UBRender.unwrapDrawable(EXTRA_SPRITES.treasure) : null;
 
         if (chestCanvas) {
-          const aspect = chestCanvas.width / Math.max(1, chestCanvas.height);
           const drawH = p.h;
-          const drawW = Math.round(drawH * aspect);
+          const drawW = Math.round(drawH * (chestCanvas.width / Math.max(1, chestCanvas.height)));
           ctx.imageSmoothingEnabled = false;
           ctx.drawImage(chestCanvas, Math.round(p.x + (p.w - drawW) * 0.5), Math.round(p.y), drawW, drawH);
           ctx.imageSmoothingEnabled = true;
@@ -1176,7 +1169,7 @@ function drawScreenEntities(scr) {
           ctx.fillRect(p.x - 2, p.y + 2, p.w + 4, 9);
         }
       }
-    } catch (err) {
+    } catch (_) {
       ctx.fillStyle = "#facc15";
       ctx.fillRect(p.x, p.y + bob, p.w || 24, p.h || 24);
     }
@@ -1186,10 +1179,7 @@ function drawScreenEntities(scr) {
     if (!e || !e.alive) continue;
 
     try {
-      // Allow active stage renderer (e.g. render001.js / render002.js / render003.js) to draw stage-exclusive monsters first
-      if (renderer && typeof renderer.drawEnemy === "function" && renderer.drawEnemy(e, isDarkDungeon)) {
-        continue;
-      }
+      if (renderer && typeof renderer.drawEnemy === "function" && renderer.drawEnemy(e, isDarkDungeon)) continue;
 
       if (e.kind === "alien") {
         drawAlienEnemy(e, isDarkDungeon);
@@ -1198,10 +1188,8 @@ function drawScreenEntities(scr) {
         ctx.fillRect(e.x, e.y, e.w, e.h);
       }
 
-      if ((e.stunTimer || 0) > 0) {
-        drawEnemyStunStars(e);
-      }
-    } catch (err) {
+      if ((e.stunTimer || 0) > 0) drawEnemyStunStars(e);
+    } catch (_) {
       ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#dc2626";
       ctx.fillRect(e.x, e.y, e.w || 32, e.h || 44);
     }
@@ -1211,27 +1199,18 @@ function drawScreenEntities(scr) {
 }
 
 // ============================================================================
-// SHARED ENEMY (HAT ALIEN) & HERO RENDERERS
+// SHARED HAT ALIEN & LAYERED HERO RENDERERS
 // ============================================================================
 
-/**
- * Renders the Start-Screen Hat Alien enemy, its health bar, trilingual label, and wind-up alert.
- */
 function drawAlienEnemy(e, isDarkDungeon = false) {
   ctx.save();
   ctx.translate(e.x + e.w / 2, e.y + e.h);
   ctx.scale(e.facing === -1 ? 1 : -1, 1);
 
-  const alienSrc = EXTRA_SPRITES?.alien?.loaded ? unwrapRenderDrawable(EXTRA_SPRITES.alien) : null;
+  const alienSrc = EXTRA_SPRITES?.alien?.loaded ? UBRender.unwrapDrawable(EXTRA_SPRITES.alien) : null;
   if (alienSrc) {
     const drawW = e.w * 1.45;
-    const drawH = e.h;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(alienSrc, -drawW * 0.5, -drawH, drawW, drawH);
-    if (e.hurtTimer > 0 && typeof drawRedFlashSprite === "function") {
-      drawRedFlashSprite(alienSrc, -drawW * 0.5, -drawH, drawW, drawH, 0.72);
-    }
-    ctx.imageSmoothingEnabled = true;
+    UBRender.drawSpriteWithFlash(ctx, alienSrc, -drawW * 0.5, -e.h, drawW, e.h, e.hurtTimer);
   } else {
     ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#22c55e";
     ctx.fillRect(-12, -52, 24, 52);
@@ -1240,10 +1219,7 @@ function drawAlienEnemy(e, isDarkDungeon = false) {
   }
   ctx.restore();
 
-  ctx.fillStyle = "#1e293b";
-  ctx.fillRect(e.x, e.y - 10, e.w, 4);
-  ctx.fillStyle = (e.stunTimer || 0) > 0 ? "#fde047" : "#38bdf8";
-  ctx.fillRect(e.x, e.y - 10, e.w * Math.max(0, e.hp / Math.max(1, e.maxHp)), 4);
+  UBRender.drawHpBar(ctx, e.x + e.w * 0.5, e.y - 10, e.w, e.hp, e.maxHp, (e.stunTimer || 0) > 0 ? "#fde047" : "#38bdf8");
 
   ctx.fillStyle = isDarkDungeon ? "#facc15" : "#0f172a";
   ctx.font = "bold 9px sans-serif";
@@ -1257,13 +1233,9 @@ function drawAlienEnemy(e, isDarkDungeon = false) {
   ctx.textAlign = "left";
 }
 
-/**
- * Draws a character sprite layer with pixel-art nearest-neighbor filtering and optional
- * normalized `[rx, ry, rw, rh]` rectangular clipping.
- */
 function drawSpriteLayer(layer, dx, dy, dw, dh, clipZone = null) {
   if (!layer || !layer.loaded) return false;
-  const src = unwrapRenderDrawable(layer);
+  const src = UBRender.unwrapDrawable(layer);
   if (!src) return false;
   const prevSmooth = ctx.imageSmoothingEnabled;
   ctx.imageSmoothingEnabled = false;
@@ -1282,12 +1254,8 @@ function drawSpriteLayer(layer, dx, dy, dw, dh, clipZone = null) {
   return true;
 }
 
-/**
- * Draws the lower-body leg sprite slice with alternating stride offsets during `RUN`, `CLIMB`,
- * and `JUMP` states.
- */
 function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer) {
-  const src = unwrapRenderDrawable(legLayer);
+  const src = UBRender.unwrapDrawable(legLayer);
   if (!src) return;
   const legTopRatio = 0.66;
   const legY = -spriteH * (1 - legTopRatio);
@@ -1323,9 +1291,6 @@ function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer
   ctx.imageSmoothingEnabled = prevSmooth;
 }
 
-/**
- * Draws the hunter's aiming arm, machine gun, recoil kickback, and muzzle flash at the shoulder.
- */
 function drawAimingGunArm(localAimAngle, hasGunRecoil, isTremor) {
   const clampedAngle = Math.max(-1.25, Math.min(1.25, localAimAngle));
   const jitter = isTremor ? Math.sin(game.elapsedTime * 55) * 0.06 : 0;
@@ -1360,13 +1325,10 @@ function drawAimingGunArm(localAimAngle, hasGunRecoil, isTremor) {
   ctx.restore();
 }
 
-/**
- * Draws the equipped Super Cannon top hat perched above the character's head.
- */
 function drawEquippedCannonHat(topHeadY) {
   ctx.save();
   ctx.scale(-1, 1);
-  const hatSrc = EXTRA_SPRITES?.hat?.loaded ? unwrapRenderDrawable(EXTRA_SPRITES.hat) : null;
+  const hatSrc = EXTRA_SPRITES?.hat?.loaded ? UBRender.unwrapDrawable(EXTRA_SPRITES.hat) : null;
   if (hatSrc) {
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(hatSrc, -36 * 0.56, topHeadY - 26 + 5, 36, 26);
@@ -1379,42 +1341,29 @@ function drawEquippedCannonHat(topHeadY) {
   ctx.restore();
 }
 
-/**
- * Composites the modular layered hunter character (torso, animated legs, active physical trait
- * overlays, tilting head, Cannon Hat, and aiming gun arm) for both gameplay and roster previews.
- */
 function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, opts = {}) {
-  const spriteW = 54;
-  const spriteH = 66;
+  const spriteW = 54, spriteH = 66;
   const facing = opts.facing === -1 ? -1 : 1;
-  const runTilt = opts.runTilt ?? 0;
-  const animState = opts.animState ?? "IDLE";
-  const animTimer = opts.animTimer ?? 0;
   const traits = activeTraits || {};
   const orderList = opts.selectedOrder && opts.selectedOrder.length > 0
     ? opts.selectedOrder
     : TRAIT_ORDER.filter(id => traits[id]);
-
-  const rawHeadAngle = opts.showAimGun ? (opts.localAimAngle ?? 0) * 0.65 : 0;
-  const headAngle = Math.max(-0.75, Math.min(0.75, rawHeadAngle));
+  const headAngle = Math.max(-0.75, Math.min(0.75, opts.showAimGun ? (opts.localAimAngle ?? 0) * 0.65 : 0));
 
   ctx.save();
   ctx.translate(footX, footY);
   ctx.scale(facing * scaleFactor, scaleFactor);
-  ctx.rotate(runTilt);
+  ctx.rotate(opts.runTilt ?? 0);
 
   if (typeof CHAR_LAYERS !== "undefined" && CHAR_LAYERS.base && CHAR_LAYERS.base.loaded) {
     drawSpriteLayer(CHAR_LAYERS.base, -spriteW / 2, -spriteH, spriteW, spriteH, [0, 0.37, 1, 0.34]);
-    const legLayer = (traits.prosthesis && CHAR_LAYERS.prosthesis?.loaded)
-      ? CHAR_LAYERS.prosthesis
-      : CHAR_LAYERS.base;
-    drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer);
+    const legLayer = (traits.prosthesis && CHAR_LAYERS.prosthesis?.loaded) ? CHAR_LAYERS.prosthesis : CHAR_LAYERS.base;
+    drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, opts.animState ?? "IDLE", opts.animTimer ?? 0);
 
     for (const traitId of orderList) {
       if (!traits[traitId] || traitId === "prosthesis" || traitId === "blind" || traitId === "deaf") continue;
-      const layer = CHAR_LAYERS[traitId];
-      if (layer && layer.loaded) {
-        drawSpriteLayer(layer, -spriteW / 2, -spriteH, spriteW, spriteH, TRAIT_BODY_ZONES[traitId] || null);
+      if (CHAR_LAYERS[traitId]?.loaded) {
+        drawSpriteLayer(CHAR_LAYERS[traitId], -spriteW / 2, -spriteH, spriteW, spriteH, TRAIT_BODY_ZONES[traitId] || null);
       }
     }
 
@@ -1426,9 +1375,8 @@ function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, 
     drawSpriteLayer(CHAR_LAYERS.base, -spriteW / 2, -spriteH, spriteW, spriteH, [0, 0, 1, 0.415]);
     for (const traitId of orderList) {
       if (!traits[traitId] || (traitId !== "blind" && traitId !== "deaf")) continue;
-      const layer = CHAR_LAYERS[traitId];
-      if (layer && layer.loaded) {
-        drawSpriteLayer(layer, -spriteW / 2, -spriteH, spriteW, spriteH, TRAIT_BODY_ZONES[traitId] || null);
+      if (CHAR_LAYERS[traitId]?.loaded) {
+        drawSpriteLayer(CHAR_LAYERS[traitId], -spriteW / 2, -spriteH, spriteW, spriteH, TRAIT_BODY_ZONES[traitId] || null);
       }
     }
     if (opts.hasMissileHat) drawEquippedCannonHat(-56);
@@ -1459,23 +1407,11 @@ function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, 
   ctx.restore();
 }
 
-/**
- * Renders the player hunter with invulnerability blinking, movement bob/tilt, and the overhead
- * asthma fatigue meter when applicable. Also caches the exact world transform and screen-space
- * center of the hunter for post-world overlays (such as the `blind` trait sight mask).
- */
 function drawHero() {
   if (typeof hero === "undefined" || !hero) return;
+  UBRender.ensureHeroSpawnValid(typeof game !== "undefined" ? game.activeScreen : null);
+  UBRender.captureTransform();
 
-  if (!Number.isFinite(hero.x) || !Number.isFinite(hero.y)) {
-    const scr = typeof game !== "undefined" ? game.activeScreen : null;
-    hero.x = scr?.spawn?.x ?? scr?.spawnX ?? 84;
-    hero.y = scr?.spawn?.y ?? scr?.spawnY ?? ((typeof H === "number" ? H : 621) - 120);
-    hero.vx = 0;
-    hero.vy = 0;
-  }
-
-  captureWorldTransformMatrix();
   if (typeof ctx !== "undefined" && ctx && typeof ctx.getTransform === "function") {
     const m = ctx.getTransform();
     const hx = hero.x + (hero.w || 36) * 0.5;
@@ -1497,13 +1433,10 @@ function drawHero() {
   const climbBobX = hero.animState === "CLIMB" ? Math.sin(hero.animTimer) * 2.5 : 0;
   const jumpSquashY = hero.animState === "JUMP" ? -2.5 : 0;
 
-  const footOffsetY = 6;
   const footX = hero.x + hero.w / 2 + climbBobX;
-  const footY = hero.y + hero.h + footOffsetY + pantY + runBobY + jumpSquashY;
+  const footY = hero.y + hero.h + 6 + pantY + runBobY + jumpSquashY;
   const aimAngle = Number.isFinite(hero.aimAngle) ? hero.aimAngle : 0;
-  const localAimAngle = facing === 1
-    ? aimAngle
-    : Math.atan2(Math.sin(aimAngle), -Math.cos(aimAngle));
+  const localAimAngle = facing === 1 ? aimAngle : Math.atan2(Math.sin(aimAngle), -Math.cos(aimAngle));
 
   drawLayeredCharacter(footX, footY, 1.0, hero.traits, time, {
     facing,
@@ -1536,18 +1469,17 @@ function drawHero() {
   }
 }
 
-/**
- * Renders a spinning Super Cannon bomb projectile `m`.
- */
+// ============================================================================
+// PROJECTILES, PARTICLES & AIM RETICLE
+// ============================================================================
+
 function drawCannonBallSprite(m) {
   const r = m.r || 11;
   ctx.save();
   ctx.translate(m.x, m.y);
   ctx.rotate(m.rot || 0);
 
-  const cannonSrc = EXTRA_SPRITES?.cannonball?.loaded
-    ? unwrapRenderDrawable(EXTRA_SPRITES.cannonball)
-    : null;
+  const cannonSrc = EXTRA_SPRITES?.cannonball?.loaded ? UBRender.unwrapDrawable(EXTRA_SPRITES.cannonball) : null;
   if (cannonSrc) {
     const size = r * 2.7;
     ctx.imageSmoothingEnabled = false;
@@ -1565,56 +1497,29 @@ function drawCannonBallSprite(m) {
   ctx.restore();
 }
 
-/**
- * Draws an enemy arrow projectile aligned along its velocity vector.
- */
 function drawFallbackEnemyArrow(proj) {
-  const rawArrow =
-    typeof EXTRA_SPRITES !== "undefined" &&
-    EXTRA_SPRITES.bowman &&
-    EXTRA_SPRITES.bowman.loaded &&
-    EXTRA_SPRITES.bowman.frames
-      ? EXTRA_SPRITES.bowman.frames.arrow
-      : null;
-  const arrowSprite = unwrapRenderDrawable(rawArrow);
-
   const cx = proj.x + (proj.w || 28) * 0.5;
   const cy = proj.y + (proj.h || 6) * 0.5;
   const vx = proj.vx ?? -390;
   const vy = proj.vy ?? 0;
   const facing = vx < 0 ? -1 : 1;
-  const tilt = Math.atan2(vy, Math.abs(vx) || 1) * facing;
 
   ctx.save();
-  ctx.imageSmoothingEnabled = false;
   ctx.translate(cx, cy);
   if (facing < 0) ctx.scale(-1, 1);
-  if (tilt) ctx.rotate(tilt);
-
-  if (arrowSprite) {
-    const sw = arrowSprite.naturalWidth || arrowSprite.width || 1;
-    const sh = arrowSprite.naturalHeight || arrowSprite.height || 1;
-    const drawW = 46;
-    const drawH = Math.max(8, Math.round(drawW * (sh / Math.max(1, sw))));
-    ctx.drawImage(arrowSprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
-  } else {
-    ctx.fillStyle = "#cbd5e1";
-    ctx.fillRect(-16, -1.5, 28, 3);
-    ctx.fillStyle = "#38bdf8";
-    ctx.beginPath();
-    ctx.moveTo(16, 0);
-    ctx.lineTo(10, -4);
-    ctx.lineTo(10, 4);
-    ctx.closePath();
-    ctx.fill();
-  }
+  ctx.rotate(Math.atan2(vy, Math.abs(vx) || 1) * facing);
+  ctx.fillStyle = "#cbd5e1";
+  ctx.fillRect(-16, -1.5, 28, 3);
+  ctx.fillStyle = "#38bdf8";
+  ctx.beginPath();
+  ctx.moveTo(16, 0);
+  ctx.lineTo(10, -4);
+  ctx.lineTo(10, 4);
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
 }
 
-/**
- * Renders all active player bullets, thrown bones, cannonballs, enemy projectiles, blast
- * shockwaves, particles, and the world-space aiming reticle during `PLAY`.
- */
 function drawProjectilesAndAimMark() {
   const renderer = getActiveStageRenderer(game.activeScreen);
 
@@ -1629,7 +1534,7 @@ function drawProjectilesAndAimMark() {
     ctx.save();
     ctx.translate(bone.x, bone.y);
     ctx.rotate(bone.rot);
-    const boneSrc = EXTRA_SPRITES?.bone?.loaded ? unwrapRenderDrawable(EXTRA_SPRITES.bone) : null;
+    const boneSrc = EXTRA_SPRITES?.bone?.loaded ? UBRender.unwrapDrawable(EXTRA_SPRITES.bone) : null;
     if (boneSrc) {
       ctx.drawImage(boneSrc, -10, -5, 20, 10);
     } else {
@@ -1646,9 +1551,7 @@ function drawProjectilesAndAimMark() {
 
   for (const proj of (game.enemyProjectiles || [])) {
     try {
-      if (renderer && typeof renderer.drawProjectile === "function" && renderer.drawProjectile(proj)) {
-        continue;
-      }
+      if (renderer && typeof renderer.drawProjectile === "function" && renderer.drawProjectile(proj)) continue;
       drawFallbackEnemyArrow(proj);
     } catch (_) {
       ctx.fillStyle = "#f87171";
@@ -1690,8 +1593,7 @@ function drawProjectilesAndAimMark() {
   ctx.globalAlpha = 1;
 
   if (game.state === "PLAY") {
-    const ax = game.aimWorldX;
-    const ay = game.aimWorldY;
+    const ax = game.aimWorldX, ay = game.aimWorldY;
     ctx.save();
     ctx.strokeStyle = hero.gunReloadTimer > 0 ? "#94a3b8" : (hero.traits?.tremor ? "#ea580c" : "#dc2626");
     ctx.lineWidth = 2;
