@@ -1,4 +1,4 @@
-// Stages/002/render002.js // Book 02 Snow Peak Renderer
+// Stages/002/render002.js // Book 02 Snow Peak Renderer (PLiCy/Firefox Safe Pixel-Buffer Cropping)
 "use strict";
 
 const WOLF_SPRITE_NATIVE_FACING = -1;
@@ -126,9 +126,12 @@ function getAlignedSnowPathSprite() {
     const probe = document.createElement("canvas");
     probe.width = w;
     probe.height = h;
-    const pc = probe.getContext("2d");
-    pc.drawImage(src, 0, 0);
-    const image = pc.getImageData(0, 0, w, h);
+    const pc = probe.getContext("2d", { willReadFrequently: true });
+
+    const image = (src instanceof HTMLCanvasElement)
+      ? src.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h)
+      : (pc.drawImage(src, 0, 0), pc.getImageData(0, 0, w, h));
+
     const d = image.data;
     const tops = [];
     let bottom = -1;
@@ -157,10 +160,13 @@ function getAlignedSnowPathSprite() {
       pc.putImageData(image, 0, 0);
       tops.sort((a, b) => a - b);
       const top = tops[Math.floor(tops.length / 2)];
+      const outH = Math.max(8, bottom - top + 1);
+      const copyH = Math.min(outH, h - top);
       const out = document.createElement("canvas");
       out.width = w;
-      out.height = Math.max(8, bottom - top + 1);
-      out.getContext("2d").drawImage(probe, 0, -top);
+      out.height = outH;
+      const octx = out.getContext("2d", { willReadFrequently: true });
+      octx.putImageData(pc.getImageData(0, top, w, copyH), 0, 0);
       holder._alignedCanvas = out;
       return out;
     }
@@ -627,7 +633,9 @@ function extractCroppedYetiFrame(source, d, sheetW, x0, y0, x1, y1) {
   const out = document.createElement("canvas");
   out.width = w;
   out.height = h;
-  out.getContext("2d").drawImage(source, left, top, w, h, 0, 0, w, h);
+  const sctx = source.getContext("2d", { willReadFrequently: true });
+  const octx = out.getContext("2d", { willReadFrequently: true });
+  octx.putImageData(sctx.getImageData(left, top, w, h), 0, 0);
 
   let sx = 0, n = 0;
   for (let y = Math.max(top, bottom - Math.round(h * 0.18)); y <= bottom; y++) {
