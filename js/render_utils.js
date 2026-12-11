@@ -14,8 +14,8 @@ const _coinsShineBuffer = (() => {
 const _stageCoinsCache = Object.create(null);
 
 /**
- * Draws a red-tinted flash silhouette of `src` at `(dx, dy, dw, dh)` using `_hitFlashBuffer`
- * to indicate hit feedback on damaged enemies.
+- Draws a red-tinted flash silhouette of `src` at `(dx, dy, dw, dh)` using `_hitFlashBuffer`
+- to indicate hit feedback on damaged enemies.
  */
 function drawRedFlashSprite(src, dx, dy, dw, dh, alpha = 0.72) {
   const sw = src.naturalWidth || src.width;
@@ -41,8 +41,8 @@ function drawRedFlashSprite(src, dx, dy, dw, dh, alpha = 0.72) {
 }
 
 /**
- * Resolves the active stage folder key from `game.stageId` or `stageManager`, zero-padding
- * numeric IDs to three digits (defaulting to `"001"`).
+- Resolves the active stage folder key from `game.stageId` or `stageManager`, zero-padding
+- numeric IDs to three digits (defaulting to `"001"`).
  */
 function getCurrentStageFolderKey() {
   if (typeof game !== "undefined" && game && game.stageId) {
@@ -63,8 +63,8 @@ function getCurrentStageFolderKey() {
 }
 
 /**
- * Flood-fills away near-white background pixels starting from the image edges, feathers
- * 1px white fringe pixels, and returns a tightly cropped offscreen canvas.
+- Flood-fills away near-white background pixels starting from the image edges, feathers
+- 1px white fringe pixels, and returns a tightly cropped offscreen canvas.
  */
 function stripNearWhiteBorderAndTrim(rawSrc, bgThreshold = 222, edgeThreshold = 195) {
   const sw = rawSrc.naturalWidth || rawSrc.width;
@@ -74,12 +74,17 @@ function stripNearWhiteBorderAndTrim(rawSrc, bgThreshold = 222, edgeThreshold = 
   const work = document.createElement("canvas");
   work.width = sw;
   work.height = sh;
-  const wctx = work.getContext("2d");
-  wctx.drawImage(rawSrc, 0, 0, sw, sh);
+  const wctx = work.getContext("2d", { willReadFrequently: true });
 
   let imgData;
   try {
-    imgData = wctx.getImageData(0, 0, sw, sh);
+    if (rawSrc instanceof HTMLCanvasElement) {
+      const sctx = rawSrc.getContext("2d", { willReadFrequently: true });
+      imgData = sctx.getImageData(0, 0, sw, sh);
+    } else {
+      wctx.drawImage(rawSrc, 0, 0, sw, sh);
+      imgData = wctx.getImageData(0, 0, sw, sh);
+    }
   } catch (_) {
     return rawSrc;
   }
@@ -175,21 +180,22 @@ function stripNearWhiteBorderAndTrim(rawSrc, bgThreshold = 222, edgeThreshold = 
   const trimmed = document.createElement("canvas");
   trimmed.width = trimW;
   trimmed.height = trimH;
-  trimmed.getContext("2d").drawImage(work, minX, minY, trimW, trimH, 0, 0, trimW, trimH);
+  const tctx = trimmed.getContext("2d", { willReadFrequently: true });
+  tctx.putImageData(wctx.getImageData(minX, minY, trimW, trimH), 0, 0);
   return trimmed;
 }
 
 /**
- * Strips the near-white background and trims a raw coin sprite image into a clean canvas.
+- Strips the near-white background and trims a raw coin sprite image into a clean canvas.
  */
 function buildCleanCoinCanvas(rawSrc) {
   return stripNearWhiteBorderAndTrim(rawSrc, 222, 195);
 }
 
 /**
- * Lazily probes, loads, cleans, and caches the current stage's `coins` asset
- * (via `UBAssetIO` if available, plus `.jpeg`/`.jpg`/`.png` fallbacks and `Stages/001/coins.jpeg`),
- * returning the cleaned canvas once ready.
+- Lazily probes, loads, cleans, and caches the current stage's `coins` asset
+- (via `UBAssetIO` if available, plus `.jpeg`/`.jpg`/`.png` fallbacks and `Stages/001/coins.jpeg`),
+- returning the cleaned canvas once ready.
  */
 function getStageCoinsCanvas() {
   const stageKey = getCurrentStageFolderKey();
@@ -253,8 +259,8 @@ function getStageCoinsCanvas() {
 }
 
 /**
- * Returns a background-stripped, trimmed canvas for `EXTRA_SPRITES.knifer`, caching the
- * result on the sprite entry.
+- Returns a background-stripped, trimmed canvas for `EXTRA_SPRITES.knifer`, caching the
+- result on the sprite entry.
  */
 function getCleanKniferCanvas() {
   if (typeof EXTRA_SPRITES === "undefined" || !EXTRA_SPRITES.knifer || !EXTRA_SPRITES.knifer.loaded) {
@@ -281,7 +287,7 @@ function getCleanKniferCanvas() {
 }
 
 /**
- * Draws a four-point star sparkle with diagonal rays and a bright center dot at `(cx, cy)`.
+- Draws a four-point star sparkle with diagonal rays and a bright center dot at `(cx, cy)`.
  */
 function drawFourPointSparkle(cx, cy, radius, alpha) {
   if (alpha <= 0.02 || radius <= 0.3) return;
@@ -313,8 +319,8 @@ function drawFourPointSparkle(cx, cy, radius, alpha) {
 }
 
 /**
- * Computes the world-space `{ x, y }` coordinates of the hunter's gun muzzle, matching the
- * character's run/climb/jump bob offsets and clamped aim angle.
+- Computes the world-space `{ x, y }` coordinates of the hunter's gun muzzle, matching the
+- character's run/climb/jump bob offsets and clamped aim angle.
  */
 function getHeroGunMuzzlePos() {
   const runBobY = hero.animState === "RUN" ? Math.abs(Math.sin(hero.animTimer)) * -3.5 : 0;
@@ -341,7 +347,7 @@ function getHeroGunMuzzlePos() {
 }
 
 /**
- * Spawns a burst of 7 radial sparkle particles into `game.particles` at `(hitX, hitY)`.
+- Spawns a burst of 7 radial sparkle particles into `game.particles` at `(hitX, hitY)`.
  */
 function spawnBulletHitSparks(hitX, hitY) {
   if (typeof game === "undefined" || !Array.isArray(game.particles)) return;
@@ -365,7 +371,7 @@ function spawnBulletHitSparks(hitX, hitY) {
 }
 
 /**
- * Formats the player's local device date and time as `{ dateStr: "YYYY-MM-DD", timeStr: "HH:MM" }`.
+- Formats the player's local device date and time as `{ dateStr: "YYYY-MM-DD", timeStr: "HH:MM" }`.
  */
 function getDeviceDateTimeStrings() {
   const now = new Date();
