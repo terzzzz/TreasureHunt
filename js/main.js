@@ -1,4 +1,4 @@
-// js/main.js // Updated: 2026-12-10 (Book-Agnostic Runtime Lifecycle + Auto Stage Book Discovery + Universal [B] Boss Door HUD)
+// js/main.js // Book-Agnostic Engine Loop, Viewport/HUD & Cartridge Lifecycle
 "use strict";
 
 const ROOM_TIME_LIMIT = 100;
@@ -24,10 +24,7 @@ function getCurrentStageId() {
 
 function getActiveBookRuntime(stageId = getCurrentStageId()) {
   const id = String(stageId || "001").padStart(3, "0");
-  if (typeof globalThis !== "undefined" && globalThis.UBBookRuntimes && typeof globalThis.UBBookRuntimes.get === "function") {
-    return globalThis.UBBookRuntimes.get(id) || null;
-  }
-  return null;
+  return globalThis.UBBookRuntimes?.get?.(id) || null;
 }
 
 function resolveActiveStageGenerator(stageId = getCurrentStageId()) {
@@ -60,7 +57,7 @@ function toggleBossDoorArmed() {
 
 function getPortraitCamZoom() {
   const base = typeof getActiveCamZoom === "function" ? getActiveCamZoom() : 1;
-  if (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait) {
+  if (PORTRAIT_VIEW.isPortrait) {
     return Math.min(1.85, base * (PORTRAIT_VIEW.zoom || 1.45));
   }
   return base;
@@ -76,32 +73,24 @@ function syncViewportMode() {
   if (isPortrait) {
     const cw = 520;
     const deckH = 180;
-    const screenRatio = vpH / vpW;
-    const ch = Math.max(740, Math.min(1080, Math.round(cw * screenRatio)));
-    const playH = ch - deckH;
-
+    const ch = Math.max(740, Math.min(1080, Math.round(cw * (vpH / vpW))));
     PORTRAIT_VIEW.canvasW = cw;
     PORTRAIT_VIEW.canvasH = ch;
     PORTRAIT_VIEW.playW = cw;
-    PORTRAIT_VIEW.playH = playH;
+    PORTRAIT_VIEW.playH = ch - deckH;
     PORTRAIT_VIEW.deckH = deckH;
-
-    PORTRAIT_VIEW.menuScale = 1;
-    PORTRAIT_VIEW.menuOffsetX = 0;
-    PORTRAIT_VIEW.menuOffsetY = 0;
-    PORTRAIT_VIEW.hudScale = 1;
   } else {
     PORTRAIT_VIEW.canvasW = W;
     PORTRAIT_VIEW.canvasH = H;
     PORTRAIT_VIEW.playW = W;
     PORTRAIT_VIEW.playH = H;
     PORTRAIT_VIEW.deckH = 0;
-
-    PORTRAIT_VIEW.menuScale = 1;
-    PORTRAIT_VIEW.menuOffsetX = 0;
-    PORTRAIT_VIEW.menuOffsetY = 0;
-    PORTRAIT_VIEW.hudScale = 1;
   }
+
+  PORTRAIT_VIEW.menuScale = 1;
+  PORTRAIT_VIEW.menuOffsetX = 0;
+  PORTRAIT_VIEW.menuOffsetY = 0;
+  PORTRAIT_VIEW.hudScale = 1;
 
   if (canvas.width !== PORTRAIT_VIEW.canvasW || canvas.height !== PORTRAIT_VIEW.canvasH) {
     canvas.width = PORTRAIT_VIEW.canvasW;
@@ -109,11 +98,8 @@ function syncViewportMode() {
   }
 
   const fitScale = Math.min(vpW / PORTRAIT_VIEW.canvasW, vpH / PORTRAIT_VIEW.canvasH);
-  const cssW = Math.floor(PORTRAIT_VIEW.canvasW * fitScale);
-  const cssH = Math.floor(PORTRAIT_VIEW.canvasH * fitScale);
-
-  canvas.style.setProperty("width", `${cssW}px`, "important");
-  canvas.style.setProperty("height", `${cssH}px`, "important");
+  canvas.style.setProperty("width", `${Math.floor(PORTRAIT_VIEW.canvasW * fitScale)}px`, "important");
+  canvas.style.setProperty("height", `${Math.floor(PORTRAIT_VIEW.canvasH * fitScale)}px`, "important");
   canvas.style.setProperty("max-width", "none", "important");
   canvas.style.setProperty("max-height", "none", "important");
   canvas.style.setProperty("aspect-ratio", "auto", "important");
@@ -143,12 +129,8 @@ function updatePortraitAwareCamera(dt = DT, snap = false) {
   const focusX = hero.x + hero.w * 0.5 + lookAhead;
   const focusY = hero.y + hero.h * 0.5 - (PORTRAIT_VIEW.isPortrait ? 18 : 0);
 
-  const targetX = viewW >= worldW
-    ? 0
-    : Math.max(0, Math.min(worldW - viewW, focusX - viewW * 0.5));
-  const targetY = viewH >= worldH
-    ? 0
-    : Math.max(0, Math.min(worldH - viewH, focusY - viewH * 0.5));
+  const targetX = viewW >= worldW ? 0 : Math.max(0, Math.min(worldW - viewW, focusX - viewW * 0.5));
+  const targetY = viewH >= worldH ? 0 : Math.max(0, Math.min(worldH - viewH, focusY - viewH * 0.5));
 
   if (snap || !Number.isFinite(game.camX)) {
     game.camX = targetX;
@@ -159,6 +141,10 @@ function updatePortraitAwareCamera(dt = DT, snap = false) {
     game.camY += (targetY - game.camY) * alpha;
   }
 }
+
+// ============================================================================
+// UNIVERSAL STATUS EFFECT HUD HELPERS (Poison / Slow — Usable by Any Book)
+// ============================================================================
 
 function isGreenHudFill(style) {
   if (typeof style !== "string") return false;
@@ -171,9 +157,7 @@ function isGreenHudFill(style) {
   }
   const m = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
   if (m) {
-    const r = Number(m[1]);
-    const g = Number(m[2]);
-    const b = Number(m[3]);
+    const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
     return g >= 110 && g > r + 25 && g > b + 25;
   }
   return false;
@@ -194,8 +178,7 @@ function drawPoisonStatusIcon(x, y, w, h, pulse) {
   ctx.fill();
   ctx.stroke();
 
-  const ix = x + 9;
-  const iy = y + h * 0.5;
+  const ix = x + 9, iy = y + h * 0.5;
   ctx.fillStyle = pulse > 0.5 ? "#f0abfc" : "#c084fc";
   ctx.beginPath();
   ctx.arc(ix, iy - 1, 4.2, Math.PI, 0);
@@ -231,8 +214,7 @@ function drawSlowStatusIcon(x, y, w, h, secRemaining, pulse) {
   ctx.fill();
   ctx.stroke();
 
-  const ix = x + 8;
-  const iy = y + h * 0.5;
+  const ix = x + 8, iy = y + h * 0.5;
   ctx.fillStyle = pulse > 0.5 ? "#bef264" : "#84cc16";
   ctx.beginPath();
   ctx.moveTo(ix, iy - 4.5);
@@ -246,8 +228,7 @@ function drawSlowStatusIcon(x, y, w, h, secRemaining, pulse) {
   ctx.font = 'bold 10px "Courier New", monospace';
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  const secStr = `${Math.max(0, secRemaining).toFixed(1)}s`;
-  ctx.fillText(`SLW ${secStr}`, x + 14, y + h * 0.5 + 0.5, w - 16);
+  ctx.fillText(`SLW ${Math.max(0, secRemaining).toFixed(1)}s`, x + 14, y + h * 0.5 + 0.5, w - 16);
   ctx.restore();
 }
 
@@ -257,16 +238,12 @@ function drawLandscapeBossDoorPill() {
     return;
   }
 
-  // Skip if drawHUD() in render_ui.js already placed a button in the top-right boss door slot
   const alreadyDrawn = Array.isArray(game.hudButtons) && game.hudButtons.some(
     (b) => b && (b.isBossDoor || (b.x >= W - 240 && b.y >= 34 && b.y <= 82))
   );
   if (alreadyDrawn) return;
 
-  const btnW = 196;
-  const btnH = 26;
-  const btnX = W - btnW - 20;
-  const btnY = 44;
+  const btnW = 196, btnH = 26, btnX = W - btnW - 20, btnY = 44;
 
   ctx.save();
   ctx.fillStyle = game.bossArmed ? "rgba(185, 28, 28, 0.92)" : "rgba(15, 23, 42, 0.88)";
@@ -282,22 +259,11 @@ function drawLandscapeBossDoorPill() {
   ctx.font = 'bold 12px "Courier New", monospace';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(
-    game.bossArmed ? "[B] FACE BOSS: ON!" : "[B] FACE BOSS: OFF",
-    btnX + btnW * 0.5,
-    btnY + btnH * 0.5 + 0.5
-  );
+  ctx.fillText(game.bossArmed ? "[B] FACE BOSS: ON!" : "[B] FACE BOSS: OFF", btnX + btnW * 0.5, btnY + btnH * 0.5 + 0.5);
   ctx.restore();
 
   if (Array.isArray(game.hudButtons)) {
-    game.hudButtons.push({
-      x: btnX,
-      y: btnY,
-      w: btnW,
-      h: btnH,
-      isBossDoor: true,
-      onClick: () => toggleBossDoorArmed()
-    });
+    game.hudButtons.push({ x: btnX, y: btnY, w: btnW, h: btnH, isBossDoor: true, onClick: () => toggleBossDoorArmed() });
   }
 }
 
@@ -320,12 +286,8 @@ function drawLandscapeHudWithPoisonSupport() {
   let detectedHpX = null;
 
   ctx.fillText = function(text, x, y, maxWidth) {
-    if (y < 40 && typeof text === "string" && text.includes("HP")) {
-      detectedHpX = x;
-    }
-    return maxWidth !== undefined
-      ? origFillText.call(this, text, x, y, maxWidth)
-      : origFillText.call(this, text, x, y);
+    if (y < 40 && typeof text === "string" && text.includes("HP")) detectedHpX = x;
+    return maxWidth !== undefined ? origFillText.call(this, text, x, y, maxWidth) : origFillText.call(this, text, x, y);
   };
 
   ctx.fillRect = function(x, y, w, h) {
@@ -351,17 +313,8 @@ function drawLandscapeHudWithPoisonSupport() {
   }
 
   const baseHpX = detectedHpX !== null ? Math.round(detectedHpX) : 180;
-
-  if (isPoisoned) {
-    const iconW = 42;
-    const iconH = 18;
-    const iconX = Math.max(118, baseHpX - iconW - 4);
-    drawPoisonStatusIcon(iconX, 9, iconW, iconH, poisonPulse);
-  }
-
-  if (isSlowed) {
-    drawSlowStatusIcon(baseHpX, 29, 76, 16, slowRem, slowPulse);
-  }
+  if (isPoisoned) drawPoisonStatusIcon(Math.max(118, baseHpX - 46), 9, 42, 18, poisonPulse);
+  if (isSlowed) drawSlowStatusIcon(baseHpX, 29, 76, 16, slowRem, slowPulse);
 
   drawLandscapeBossDoorPill();
 }
@@ -375,7 +328,6 @@ function drawPortraitHUD() {
   ctx.fillRect(0, 0, cw, 62);
   ctx.fillStyle = "rgba(250, 204, 21, 0.35)";
   ctx.fillRect(0, 61, cw, 1.5);
-
   ctx.textBaseline = "middle";
 
   const nowMs = performance.now();
@@ -385,25 +337,16 @@ function drawPortraitHUD() {
   const isSlowed = slowRem > 0;
   const slowPulse = isSlowed ? (0.5 + 0.5 * Math.sin(nowMs * 0.012)) : 0;
 
-  const hunterName = hero.identity?.displayName || hero.identity?.name || "HUNTER";
   ctx.fillStyle = "#facc15";
   ctx.font = 'bold 14px "Courier New", monospace';
   ctx.textAlign = "left";
-  ctx.fillText(hunterName, 10, 17, isPoisoned ? 106 : 150);
+  ctx.fillText(hero.identity?.displayName || hero.identity?.name || "HUNTER", 10, 17, isPoisoned ? 106 : 150);
 
-  const hpX = 168;
-  const hpY = 9;
-  const hpW = 118;
-  const hpH = 15;
+  const hpX = 168, hpY = 9, hpW = 118, hpH = 15;
   const hpRatio = Math.max(0, Math.min(1, (hero.hp || 0) / Math.max(1, hero.maxHp || 100)));
 
-  if (isPoisoned) {
-    drawPoisonStatusIcon(hpX - 46, hpY - 1, 42, hpH + 2, poisonPulse);
-  }
-
-  if (isSlowed) {
-    drawSlowStatusIcon(hpX + hpW + 5, hpY - 1, 68, hpH + 2, slowRem, slowPulse);
-  }
+  if (isPoisoned) drawPoisonStatusIcon(hpX - 46, hpY - 1, 42, hpH + 2, poisonPulse);
+  if (isSlowed) drawSlowStatusIcon(hpX + hpW + 5, hpY - 1, 68, hpH + 2, slowRem, slowPulse);
 
   ctx.save();
   if (isPoisoned) {
@@ -412,19 +355,14 @@ function drawPortraitHUD() {
   }
   ctx.fillStyle = isPoisoned ? "#2e1065" : "#1e293b";
   ctx.fillRect(hpX, hpY, hpW, hpH);
-
-  if (isPoisoned) {
-    ctx.fillStyle = poisonPulse > 0.5 ? "#d946ef" : "#7e22ce";
-  } else {
-    ctx.fillStyle = hpRatio > 0.5 ? "#22c55e" : (hpRatio > 0.25 ? "#f59e0b" : "#ef4444");
-  }
+  ctx.fillStyle = isPoisoned
+    ? (poisonPulse > 0.5 ? "#d946ef" : "#7e22ce")
+    : (hpRatio > 0.5 ? "#22c55e" : (hpRatio > 0.25 ? "#f59e0b" : "#ef4444"));
   ctx.fillRect(hpX + 1, hpY + 1, Math.max(0, (hpW - 2) * hpRatio), hpH - 2);
-
   if (isPoisoned && hpRatio > 0) {
     ctx.fillStyle = `rgba(250, 232, 255, ${(0.22 + 0.32 * poisonPulse).toFixed(2)})`;
     ctx.fillRect(hpX + 1, hpY + 1, Math.max(0, (hpW - 2) * hpRatio), 4);
   }
-
   ctx.strokeStyle = isPoisoned ? (poisonPulse > 0.5 ? "#f5d0fe" : "#a855f7") : "#94a3b8";
   ctx.lineWidth = isPoisoned ? 1.5 : 1;
   ctx.strokeRect(hpX, hpY, hpW, hpH);
@@ -439,29 +377,21 @@ function drawPortraitHUD() {
   ctx.font = 'bold 14px "Courier New", monospace';
   ctx.fillStyle = "#38bdf8";
   ctx.fillText(`RM:${game.transitions || 0}`, cw - 104, 17);
-
   ctx.fillStyle = "#f8fafc";
   ctx.fillText(String(Math.floor(game.score || 0)).padStart(6, "0"), cw - 10, 17);
 
   ctx.textAlign = "left";
   ctx.font = 'bold 13px "Courier New", monospace';
-
   const maxMag = hero.stats?.magSize || 6;
   const curMag = Math.max(0, hero.gunBurstRemaining ?? maxMag);
-  const gunText = hero.gunReloadTimer > 0 ? "GUN:RLD" : `GUN:${curMag}/${maxMag}`;
   ctx.fillStyle = hero.gunReloadTimer > 0 ? "#fbbf24" : "#93c5fd";
-  ctx.fillText(gunText, 10, 44);
-
+  ctx.fillText(hero.gunReloadTimer > 0 ? "GUN:RLD" : `GUN:${curMag}/${maxMag}`, 10, 44);
   ctx.fillStyle = "#fde68a";
   ctx.fillText(`BN:${hero.bones || 0}`, 106, 44);
-
-  const hatText = hero.hasMissileHat ? `HAT:${hero.hatAmmo ?? 0}` : "HAT:--";
   ctx.fillStyle = hero.hasMissileHat ? "#fca5a5" : "#64748b";
-  ctx.fillText(hatText, 174, 44);
-
-  const atkVal = Number(hero.stats?.attackMult || 1).toFixed(2);
+  ctx.fillText(hero.hasMissileHat ? `HAT:${hero.hatAmmo ?? 0}` : "HAT:--", 174, 44);
   ctx.fillStyle = "#cbd5e1";
-  ctx.fillText(`ATK:x${atkVal}`, 252, 44);
+  ctx.fillText(`ATK:x${Number(hero.stats?.attackMult || 1).toFixed(2)}`, 252, 44);
 
   ctx.textAlign = "right";
   if (game.roomType === "BOSS") {
@@ -485,48 +415,31 @@ function drawPortraitHUD() {
     else ctx.rect(x, y, w, h);
     ctx.fill();
     ctx.stroke();
-
     ctx.fillStyle = fg;
     ctx.font = 'bold 12px "Courier New", monospace';
     ctx.textAlign = "center";
     ctx.fillText(label, x + w * 0.5, y + h * 0.5 + 0.5);
-
     game.hudButtons.push({ x, y, w, h, onClick, ...extra });
   };
 
   const muted = typeof SFX !== "undefined" && SFX.muted;
-  addPill(
-    10, 68, 86, 28,
-    muted ? "BGM:OFF" : "BGM:ON",
-    "rgba(15, 23, 42, 0.84)", "#64748b", "#e2e8f0",
-    () => { if (typeof SFX !== "undefined") SFX.toggleMute(); }
-  );
-
-  addPill(
-    cw - 96, 68, 86, 28,
-    "換角 ESC",
-    "rgba(15, 23, 42, 0.84)", "#94a3b8", "#f8fafc",
-    () => returnToCharSelect()
-  );
+  addPill(10, 68, 86, 28, muted ? "BGM:OFF" : "BGM:ON", "rgba(15, 23, 42, 0.84)", "#64748b", "#e2e8f0",
+    () => { if (typeof SFX !== "undefined") SFX.toggleMute(); });
+  addPill(cw - 96, 68, 86, 28, "換角 ESC", "rgba(15, 23, 42, 0.84)", "#94a3b8", "#f8fafc",
+    () => returnToCharSelect());
 
   if (canArmBossDoor()) {
-    addPill(
-      cw * 0.5 - 66, 68, 132, 28,
+    addPill(cw * 0.5 - 66, 68, 132, 28,
       game.bossArmed ? "BOSS:ARMED!" : "BOSS DOOR [B]",
       game.bossArmed ? "rgba(185, 28, 28, 0.9)" : "rgba(15, 23, 42, 0.84)",
-      "#facc15", "#facc15",
-      () => toggleBossDoorArmed(),
-      { isBossDoor: true }
-    );
+      "#facc15", "#facc15", () => toggleBossDoorArmed(), { isBossDoor: true });
   } else {
     game.bossArmed = false;
   }
 
   if (game.state === "GAMEOVER" || game.state === "VICTORY") {
     const isWin = game.state === "VICTORY";
-    const cardW = cw - 40;
-    const cardH = 236;
-    const cardX = 20;
+    const cardW = cw - 40, cardH = 236, cardX = 20;
     const cardY = Math.max(108, (PORTRAIT_VIEW.playH - cardH) * 0.5);
 
     ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
@@ -548,24 +461,9 @@ function drawPortraitHUD() {
     ctx.fillText(subText, cw * 0.5, cardY + 76);
 
     const btnW = (cardW - 36) * 0.5;
-    addPill(
-      cardX + 12, cardY + 112, btnW, 46,
-      "RETRY 重玩 [R]",
-      "#16a34a", "#bbf7d0", "#ffffff",
-      () => startNewRun()
-    );
-    addPill(
-      cardX + 24 + btnW, cardY + 112, btnW, 46,
-      "RANKING 排行 [L]",
-      "#1d4ed8", "#bfdbfe", "#ffffff",
-      () => openGlobalScoreboardBrowser()
-    );
-    addPill(
-      cardX + 12, cardY + 170, cardW - 24, 44,
-      "CHARACTER SELECT 選擇角色",
-      "#334155", "#94a3b8", "#f8fafc",
-      () => returnToCharSelect()
-    );
+    addPill(cardX + 12, cardY + 112, btnW, 46, "RETRY 重玩 [R]", "#16a34a", "#bbf7d0", "#ffffff", () => startNewRun());
+    addPill(cardX + 24 + btnW, cardY + 112, btnW, 46, "RANKING 排行 [L]", "#1d4ed8", "#bfdbfe", "#ffffff", () => openGlobalScoreboardBrowser());
+    addPill(cardX + 12, cardY + 170, cardW - 24, 44, "CHARACTER SELECT 選擇角色", "#334155", "#94a3b8", "#f8fafc", () => returnToCharSelect());
   }
 
   ctx.restore();
@@ -574,13 +472,11 @@ function drawPortraitHUD() {
 function drawPortraitControlDeck() {
   if (!PORTRAIT_VIEW.isPortrait) return;
   const deckY = PORTRAIT_VIEW.playH;
-  const deckH = PORTRAIT_VIEW.canvasH - deckY;
-  if (deckH <= 4) return;
+  if (PORTRAIT_VIEW.canvasH - deckY <= 4) return;
 
   ctx.save();
   ctx.fillStyle = "#f4efe2";
-  ctx.fillRect(0, deckY, PORTRAIT_VIEW.canvasW, deckH);
-
+  ctx.fillRect(0, deckY, PORTRAIT_VIEW.canvasW, PORTRAIT_VIEW.canvasH - deckY);
   ctx.strokeStyle = "rgba(130, 145, 165, 0.34)";
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -589,11 +485,14 @@ function drawPortraitControlDeck() {
     ctx.lineTo(PORTRAIT_VIEW.canvasW - 14, y + 0.5);
   }
   ctx.stroke();
-
   ctx.fillStyle = "#1e293b";
   ctx.fillRect(0, deckY, PORTRAIT_VIEW.canvasW, 3);
   ctx.restore();
 }
+
+// ============================================================================
+// ROOM TIMER, BOUNDS & LIFECYCLE
+// ============================================================================
 
 function isRoomTimerActive() {
   return game.state === "PLAY" && game.roomType !== "BOSS" && game.roomType !== "TREASURE";
@@ -606,19 +505,14 @@ function resetRoomTimer() {
 
 function updateRoomTimer(dt) {
   if (!isRoomTimerActive()) return;
-
-  if (!Number.isFinite(game.roomTimer)) {
-    game.roomTimer = ROOM_TIME_LIMIT;
-  }
+  if (!Number.isFinite(game.roomTimer)) game.roomTimer = ROOM_TIME_LIMIT;
 
   const prevWholeSec = Math.ceil(game.roomTimer);
   game.roomTimer = Math.max(0, game.roomTimer - dt);
   const currWholeSec = Math.ceil(game.roomTimer);
 
   if (currWholeSec > 0 && currWholeSec <= 10 && currWholeSec !== prevWholeSec) {
-    if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
-      SFX.beep(currWholeSec <= 3 ? 880 : 660, 0.06, "square", 0.06);
-    }
+    SFX?.beep?.(currWholeSec <= 3 ? 880 : 660, 0.06, "square", 0.06);
   }
 
   if (game.roomTimer <= 0) {
@@ -626,10 +520,8 @@ function updateRoomTimer(dt) {
     hero.hp = 0;
     game.deathReason = "TIME_UP";
     game.state = "GAMEOVER";
-    if (typeof SFX !== "undefined") {
-      if (typeof SFX.syncBgm === "function") SFX.syncBgm();
-      if (typeof SFX.beep === "function") SFX.beep(180, 0.35, "sawtooth", 0.12);
-    }
+    SFX?.syncBgm?.();
+    SFX?.beep?.(180, 0.35, "sawtooth", 0.12);
   }
 }
 
@@ -643,33 +535,22 @@ function enforceRoomBounds(scr) {
   hero.vx = Math.max(-850, Math.min(850, hero.vx));
   hero.vy = Math.max(-950, Math.min(950, hero.vy));
 
-  let innerLeft = 24;
-  let innerRight = worldW - 24;
-  let ceilingBottom = null;
-  let floorTop = null;
+  let innerLeft = 24, innerRight = worldW - 24;
+  let ceilingBottom = null, floorTop = null;
 
-  if (Array.isArray(scr.solids)) {
-    for (const s of scr.solids) {
-      if (!s) continue;
-      if (s.h >= worldH * 0.75 && s.w < worldW * 0.4) {
-        if (s.x <= 4) {
-          innerLeft = Math.max(innerLeft, s.x + s.w);
-        } else if (s.x + s.w >= worldW - 4) {
-          innerRight = Math.min(innerRight, s.x);
-        }
-      }
-      if (s.w >= worldW * 0.9 && s.h < worldH * 0.25) {
-        if (s.y <= 4) {
-          ceilingBottom = ceilingBottom === null ? (s.y + s.h) : Math.max(ceilingBottom, s.y + s.h);
-        } else if (s.y + s.h >= worldH - 4) {
-          floorTop = floorTop === null ? s.y : Math.min(floorTop, s.y);
-        }
-      }
+  for (const s of (scr.solids || [])) {
+    if (!s) continue;
+    if (s.h >= worldH * 0.75 && s.w < worldW * 0.4) {
+      if (s.x <= 4) innerLeft = Math.max(innerLeft, s.x + s.w);
+      else if (s.x + s.w >= worldW - 4) innerRight = Math.min(innerRight, s.x);
+    }
+    if (s.w >= worldW * 0.9 && s.h < worldH * 0.25) {
+      if (s.y <= 4) ceilingBottom = ceilingBottom === null ? (s.y + s.h) : Math.max(ceilingBottom, s.y + s.h);
+      else if (s.y + s.h >= worldH - 4) floorTop = floorTop === null ? s.y : Math.min(floorTop, s.y);
     }
   }
 
-  const hw = hero.w || 36;
-  const hh = hero.h || 54;
+  const hw = hero.w || 36, hh = hero.h || 54;
   const maxHeroX = Math.max(innerLeft, innerRight - hw);
 
   if (!Number.isFinite(hero.x) || hero.x < innerLeft) {
@@ -692,12 +573,23 @@ function enforceRoomBounds(scr) {
   }
 }
 
+function resetHeroStatusEffects(stageId = getCurrentStageId()) {
+  if (typeof hero === "undefined" || !hero) return;
+  hero.poisoned = false;
+  hero.poisonTickTimer = 0;
+  hero.poisonTimer = 0;
+  hero.mucusSlowTimer = 0;
+  hero.slowMult = 1.0;
+
+  const rt = getActiveBookRuntime(stageId);
+  rt?.onRunReset?.();
+  rt?.physics?.onRoomEnter?.(null);
+}
+
 function loadScreenObject(scr) {
   const stageId = String((scr && scr.stageId) || getCurrentStageId()).padStart(3, "0");
   const rt = getActiveBookRuntime(stageId);
-  if (rt && typeof rt.onScreenLoad === "function") {
-    rt.onScreenLoad(scr);
-  }
+  rt?.onScreenLoad?.(scr);
 
   game.activeScreen = scr;
   game.roomType = scr.roomType || "START";
@@ -717,15 +609,7 @@ function loadScreenObject(scr) {
   game.missiles.length = 0;
   if (Array.isArray(game.enemyProjectiles)) game.enemyProjectiles.length = 0;
   if (Array.isArray(game.shockwaves)) game.shockwaves.length = 0;
-  if (Array.isArray(scr.darts)) scr.darts.length = 0;
-  if (Array.isArray(scr.mucusBalls)) scr.mucusBalls.length = 0;
   game.particles.length = 0;
-
-  if (typeof isSnowStageActive === "function" && isSnowStageActive(scr) && typeof SNOW_SYSTEM !== "undefined") {
-    if (!Array.isArray(SNOW_SYSTEM.layer1) || SNOW_SYSTEM.layer1.length === 0) {
-      SNOW_SYSTEM.init(game.worldW, game.worldH);
-    }
-  }
 
   enforceRoomBounds(scr);
   syncViewportMode();
@@ -733,44 +617,25 @@ function loadScreenObject(scr) {
 }
 
 function buildStartingScreen() {
-  const tpl = (stageManager.data.screens && stageManager.data.screens[0]) || STAGE_001_DEFAULT.screens[0];
-  const scrKey = tpl.id || tpl.file || "start.jpg";
-  const atkMult = getCompoundAttackMultiplier(0);
-
+  const rt = getActiveBookRuntime("001");
+  if (rt?.generators?.generateStart) return rt.generators.generateStart(game.runSeed);
   return {
-    id: scrKey,
-    stageId: "001",
+    id: "fallback_start",
+    stageId: getCurrentStageId(),
     roomType: "START",
-    worldW: tpl.width || W,
-    worldH: tpl.height || H,
-    pageLeft: tpl.pageLeft || "1",
-    pageRight: tpl.pageRight || "2",
-    isFinal: false,
-    spawn: { ...(tpl.spawn || { x: 80, y: 492 }) },
-    exit: tpl.exit ? { ...tpl.exit } : { x: W - 64, y: 480, w: 36, h: 68, dir: "right" },
-    solids: (tpl.solids || [
+    worldW: W,
+    worldH: H,
+    spawn: { x: 80, y: 492 },
+    exit: { x: W - 64, y: 480, w: 36, h: 68, dir: "right" },
+    solids: [
       { x: 0, y: 548, w: W, h: 34, hatched: true },
       { x: 0, y: 0, w: 24, h: H },
       { x: W - 24, y: 0, w: 24, h: H }
-    ]).map(s => ({ ...s })),
-    oneWay: (tpl.oneWay || []).map(p => ({ ...p })),
-    ladders: (tpl.ladders || []).map(l => ({ ...l })),
-    pickups: (tpl.pickups || []).map(p => ({ w: 28, h: 26, ...p, collected: false })),
-    enemies: (tpl.enemies || []).map(e => {
-      if (typeof createEnemyInstance === "function") {
-        const floorY = (e.y || 452) + (e.h || (e.kind === "giant" ? 96 : 46));
-        return createEnemyInstance(e.kind || "blade", e.x + (e.w || 30) * 0.5, floorY, e.minX ?? 80, e.maxX ?? (W - 80), 0);
-      }
-      return {
-        kind: e.kind || "blade",
-        x: e.x, y: e.y, w: e.w || 30, h: e.h || 46,
-        vx: e.vx || -80, minX: e.minX ?? 80, maxX: e.maxX ?? (W - 80), facing: -1,
-        hp: e.hp || 35, maxHp: e.hp || 35,
-        atk: Math.round(16 * atkMult),
-        scoreValue: e.kind === "giant" ? 800 : 250,
-        animTimer: 0, hurtTimer: 0, alive: true, slashTimer: 0
-      };
-    })
+    ],
+    oneWay: [],
+    ladders: [],
+    pickups: [],
+    enemies: []
   };
 }
 
@@ -785,9 +650,7 @@ function configureStageAudioAndMeta(stageId) {
 
   let bookPaths = null;
   if (typeof UBStagePaths !== "undefined" && typeof UBStagePaths.forBook === "function") {
-    try {
-      bookPaths = UBStagePaths.forBook(id);
-    } catch (_) {}
+    try { bookPaths = UBStagePaths.forBook(id); } catch (_) {}
   }
 
   const rt = getActiveBookRuntime(id);
@@ -796,20 +659,18 @@ function configureStageAudioAndMeta(stageId) {
   stageManager.data.stageName = metaDef.stageName || stageManager.data.stageName || `BOOK ${id}`;
   stageManager.data.bgm = bookPaths?.bgm || metaDef.bgm || `music/music${id}.mp3`;
 
-  const targetSrc = (bookPaths && bookPaths.musicURL)
-    ? bookPaths.musicURL
-    : (typeof resolveStageBgmPath === "function"
+  const targetSrc = bookPaths?.musicURL
+    || (typeof resolveStageBgmPath === "function"
       ? resolveStageBgmPath(stageManager.stageFolder, stageManager.data.bgm)
       : `./Stages/${id}/music/music${id}.mp3`);
 
   const cleanRel = targetSrc.replace(/^\.\//, "");
   if (!stageManager.bgmAudio || !stageManager.bgmAudio.src.endsWith(cleanRel)) {
-    if (stageManager.bgmAudio && !stageManager.bgmAudio.paused) {
-      stageManager.bgmAudio.pause();
-    }
-    stageManager.bgmAudio = typeof createStage001BgmAudio === "function"
-      ? createStage001BgmAudio(targetSrc)
-      : new Audio(targetSrc);
+    if (stageManager.bgmAudio && !stageManager.bgmAudio.paused) stageManager.bgmAudio.pause();
+    const factory = typeof createStageBgmAudio === "function"
+      ? createStageBgmAudio
+      : (typeof createStage001BgmAudio === "function" ? createStage001BgmAudio : null);
+    stageManager.bgmAudio = factory ? factory(targetSrc) : new Audio(targetSrc);
   }
 }
 
@@ -825,9 +686,7 @@ function getCurrentContextBoardKey() {
 
 function openGlobalScoreboardBrowser() {
   if (typeof ScoreboardUI === "undefined") return;
-  if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
-    SFX.beep(580, 0.08, "triangle", 0.07);
-  }
+  SFX?.beep?.(580, 0.08, "triangle", 0.07);
   ScoreboardUI.openBrowser(getCurrentContextBoardKey());
 }
 
@@ -839,14 +698,10 @@ function drawScoreboardShortcutButton(targetList, x, y, w, h) {
   ctx.strokeStyle = "#facc15";
   ctx.lineWidth = 1.6;
   ctx.beginPath();
-  if (typeof ctx.roundRect === "function") {
-    ctx.roundRect(x, y, w, h, 4);
-  } else {
-    ctx.rect(x, y, w, h);
-  }
+  if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, 4);
+  else ctx.rect(x, y, w, h);
   ctx.fill();
   ctx.stroke();
-
   ctx.fillStyle = "#facc15";
   ctx.font = 'bold 12.5px "Courier New", monospace';
   ctx.textAlign = "center";
@@ -855,13 +710,7 @@ function drawScoreboardShortcutButton(targetList, x, y, w, h) {
   ctx.restore();
 
   if (Array.isArray(targetList)) {
-    targetList.push({
-      x,
-      y,
-      w,
-      h,
-      onClick: () => openGlobalScoreboardBrowser()
-    });
+    targetList.push({ x, y, w, h, onClick: () => openGlobalScoreboardBrowser() });
   }
 }
 
@@ -890,13 +739,10 @@ function startNewRun() {
     jumpHeld: false, gunHeld: false, boneHeld: false, hatHeld: false
   };
 
+  resetHeroStatusEffects(stageId);
   Object.assign(hero, {
     hp: hero.maxHp,
     invulnTimer: 0,
-    poisoned: false,
-    poisonTickTimer: 0,
-    poisonTimer: 0,
-    mucusSlowTimer: 0,
     gunCooldown: 0,
     gunBurstRemaining: 0,
     gunReloadTimer: 0,
@@ -913,16 +759,10 @@ function startNewRun() {
   });
 
   const rt = getActiveBookRuntime(stageId);
-  if (rt && typeof rt.onRunStart === "function") {
-    rt.onRunStart(game.runSeed);
-  }
+  rt?.onRunStart?.(game.runSeed);
 
   const stageGen = resolveActiveStageGenerator(stageId);
-  if (stageGen && typeof stageGen.generateStart === "function") {
-    loadScreenObject(stageGen.generateStart(game.runSeed));
-  } else {
-    loadScreenObject(buildStartingScreen());
-  }
+  loadScreenObject(stageGen?.generateStart ? stageGen.generateStart(game.runSeed) : buildStartingScreen());
 
   game.state = "PLAY";
   SFX.syncBgm();
@@ -963,17 +803,12 @@ function advanceToNextScreen() {
     game.state = "SCREEN_FADE";
     game.fadeTimer = 0.28;
     SFX.beep(587, 0.2, "triangle", 0.1, 880);
-    if (stageGen && typeof stageGen.generateVault === "function") {
-      loadScreenObject(stageGen.generateVault(game.transitions));
-    } else {
-      loadScreenObject(generateTreasureScreen(game.transitions));
-    }
+    loadScreenObject(stageGen?.generateVault ? stageGen.generateVault(game.transitions) : generateTreasureScreen(game.transitions));
     return;
   }
 
   game.transitions += 1;
-  const levelBonus = Math.floor(200 + game.transitions / 5);
-  game.score += levelBonus;
+  game.score += Math.floor(200 + game.transitions / 5);
   game.screenIdx = game.transitions;
   game.state = "SCREEN_FADE";
   game.fadeTimer = 0.24;
@@ -982,21 +817,14 @@ function advanceToNextScreen() {
   if (game.transitions >= 10 && game.bossArmed) {
     game.bossArmed = false;
     game.bossDefeated = false;
-    if (stageGen && typeof stageGen.generateBoss === "function") {
-      loadScreenObject(stageGen.generateBoss(game.transitions));
-    } else {
-      loadScreenObject(generateBossScreen(game.transitions));
-    }
+    loadScreenObject(stageGen?.generateBoss ? stageGen.generateBoss(game.transitions) : generateBossScreen(game.transitions));
   } else {
-    if (stageGen && typeof stageGen.generateFloor === "function") {
-      loadScreenObject(stageGen.generateFloor(game.runSeed, game.transitions));
-    } else {
-      loadScreenObject(generateProceduralScreen(game.runSeed, game.transitions));
-    }
+    loadScreenObject(stageGen?.generateFloor ? stageGen.generateFloor(game.runSeed, game.transitions) : generateProceduralScreen(game.runSeed, game.transitions));
   }
 }
 
 function returnToCharSelect() {
+  resetHeroStatusEffects(getCurrentStageId());
   game.state = "SELECT";
   game.activeScreen = null;
   game.screenIdx = 0;
@@ -1011,13 +839,6 @@ function returnToCharSelect() {
   game.bossArmed = false;
   game.bossDefeated = false;
   game.scoreboardOpenedThisRun = false;
-
-  if (typeof hero !== "undefined" && hero) {
-    hero.poisoned = false;
-    hero.poisonTickTimer = 0;
-    hero.poisonTimer = 0;
-    hero.mucusSlowTimer = 0;
-  }
 
   game.bullets.length = 0;
   game.bones.length = 0;
@@ -1035,16 +856,19 @@ function returnToCharSelect() {
   SFX.syncBgm();
 }
 
+// ============================================================================
+// INPUT LISTENERS, UPDATE TICK & RENDER LOOP
+// ============================================================================
+
 canvas.addEventListener("mousedown", (e) => {
   if (typeof ScoreboardUI !== "undefined" && ScoreboardUI.isOpen()) return;
   if (typeof touchUI !== "undefined" && Date.now() - (touchUI.lastTouchTime || 0) < 500) return;
   if (e.button !== 0 || game.state === "SELECT" || game.state === "BOOK_SELECT") return;
+
   const rawPt = typeof clientToCanvasCoords === "function"
     ? clientToCanvasCoords(e.clientX, e.clientY)
     : { x: e.clientX, y: e.clientY };
-  const hudPt = typeof canvasToHudCoords === "function"
-    ? canvasToHudCoords(rawPt)
-    : rawPt;
+  const hudPt = typeof canvasToHudCoords === "function" ? canvasToHudCoords(rawPt) : rawPt;
 
   for (const btn of game.hudButtons) {
     if (hudPt.x >= btn.x && hudPt.x <= btn.x + btn.w && hudPt.y >= btn.y && hudPt.y <= btn.y + btn.h) {
@@ -1069,9 +893,7 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-if (typeof initTouchListeners === "function") {
-  initTouchListeners();
-}
+if (typeof initTouchListeners === "function") initTouchListeners();
 
 let lastTime = performance.now();
 let accumulator = 0;
@@ -1086,11 +908,8 @@ function updateTick() {
   }
 
   if (game.state === "BOOK_SELECT") {
-    if (Math.abs(game.bookRingOffset || 0) > 0.002) {
-      game.bookRingOffset *= Math.exp(-15 * DT);
-    } else {
-      game.bookRingOffset = 0;
-    }
+    if (Math.abs(game.bookRingOffset || 0) > 0.002) game.bookRingOffset *= Math.exp(-15 * DT);
+    else game.bookRingOffset = 0;
     return;
   }
 
@@ -1098,8 +917,7 @@ function updateTick() {
   if (game.shakeTimer > 0) game.shakeTimer = Math.max(0, game.shakeTimer - DT);
 
   if (game.state === "SCREEN_FADE") {
-    game.fadeTimer -= DT;
-    if (game.fadeTimer <= 0) game.state = "PLAY";
+    if ((game.fadeTimer -= DT) <= 0) game.state = "PLAY";
     return;
   }
 
@@ -1130,9 +948,7 @@ function updateTick() {
   if (game.state !== "PLAY") return;
 
   const input = getEffectiveInput();
-  if (typeof syncTouchControlsToInput === "function") {
-    syncTouchControlsToInput(input);
-  }
+  if (typeof syncTouchControlsToInput === "function") syncTouchControlsToInput(input);
 
   stepHero(input, game.activeScreen);
   enforceRoomBounds(game.activeScreen);
@@ -1149,11 +965,13 @@ function renderFrame() {
 
   if (game.state === "BOOK_SELECT") {
     drawBookSelectScreen();
-    if (PORTRAIT_VIEW.isPortrait) {
-      drawScoreboardShortcutButton(setup.uiBoxes, PORTRAIT_VIEW.canvasW - 126, 18, 108, 30);
-    } else {
-      drawScoreboardShortcutButton(setup.uiBoxes, W - 134, 18, 114, 28);
-    }
+    drawScoreboardShortcutButton(
+      setup.uiBoxes,
+      PORTRAIT_VIEW.isPortrait ? PORTRAIT_VIEW.canvasW - 126 : W - 134,
+      18,
+      PORTRAIT_VIEW.isPortrait ? 108 : 114,
+      PORTRAIT_VIEW.isPortrait ? 30 : 28
+    );
     if (typeof drawTouchDebugRipples === "function") drawTouchDebugRipples();
     return;
   }
@@ -1161,11 +979,13 @@ function renderFrame() {
   if (game.state === "SELECT") {
     drawSelectScreen();
     if (typeof setup !== "undefined" && setup.showIntroScreen === false) {
-      if (PORTRAIT_VIEW.isPortrait) {
-        drawScoreboardShortcutButton(setup.uiBoxes, PORTRAIT_VIEW.canvasW - 126, 18, 108, 30);
-      } else {
-        drawScoreboardShortcutButton(setup.uiBoxes, W - 134, 18, 114, 28);
-      }
+      drawScoreboardShortcutButton(
+        setup.uiBoxes,
+        PORTRAIT_VIEW.isPortrait ? PORTRAIT_VIEW.canvasW - 126 : W - 134,
+        18,
+        PORTRAIT_VIEW.isPortrait ? 108 : 114,
+        PORTRAIT_VIEW.isPortrait ? 30 : 28
+      );
     }
     if (typeof drawTouchDebugRipples === "function") drawTouchDebugRipples();
     return;
@@ -1177,7 +997,6 @@ function renderFrame() {
   const { totalZoom } = getEffectiveCameraMetrics();
   const stageId = String(scr.stageId || getCurrentStageId()).padStart(3, "0");
   const rt = getActiveBookRuntime(stageId);
-  const snowStage = typeof isSnowStageActive === "function" && isSnowStageActive(scr);
 
   ctx.save();
   ctx.beginPath();
@@ -1197,13 +1016,6 @@ function renderFrame() {
 
   if (rt && typeof rt.renderWorld === "function") {
     rt.renderWorld(ctx, scr);
-  } else if (snowStage && typeof renderStage002WorldBack === "function") {
-    renderStage002WorldBack(ctx, scr);
-    drawHero();
-    drawProjectilesAndAimMark();
-    if (typeof renderStage002WorldFront === "function") {
-      renderStage002WorldFront(ctx, scr);
-    }
   } else {
     drawStageBack(scr);
     drawStageLandscape(scr);
@@ -1232,12 +1044,8 @@ function renderFrame() {
   }
 
   drawPortraitControlDeck();
-  if (typeof drawTouchControls === "function") {
-    drawTouchControls();
-  }
-  if (typeof drawTouchDebugRipples === "function") {
-    drawTouchDebugRipples();
-  }
+  if (typeof drawTouchControls === "function") drawTouchControls();
+  if (typeof drawTouchDebugRipples === "function") drawTouchDebugRipples();
 }
 
 function loop(now) {
@@ -1255,86 +1063,44 @@ function loop(now) {
 }
 
 // ============================================================================
-// BOOK AUTO-DISCOVERY & RUNTIME REGISTRATION SYNC
+// BOOK REGISTRY SYNC (Zero Blind 404 Probing Unless Opted In)
 // ============================================================================
+
 function isBookAlreadyRegistered(id) {
-  if (typeof globalThis === "undefined" || !globalThis.UBBooks) return false;
   const reg = globalThis.UBBooks;
-
+  if (!reg) return false;
   try {
-    if (typeof reg.has === "function") {
-      return Boolean(reg.has(id));
-    }
-
-    const list =
-      typeof reg.list === "function" ? reg.list() :
-      typeof reg.getAll === "function" ? reg.getAll() :
-      Array.isArray(reg.books) ? reg.books :
-      Array.isArray(reg._books) ? reg._books : null;
-
+    if (typeof reg.has === "function") return Boolean(reg.has(id));
+    const list = typeof reg.list === "function" ? reg.list() : (Array.isArray(reg.books) ? reg.books : null);
     if (Array.isArray(list)) {
-      const foundInList = list.some((b) => {
+      return list.some((b) => {
         if (!b) return false;
-        const rawId = (typeof b === "string" || typeof b === "number")
-          ? String(b)
-          : String(b.id || b.stageId || b.book || "");
+        const rawId = (typeof b === "string" || typeof b === "number") ? String(b) : String(b.id || b.stageId || b.book || "");
         return rawId.padStart(3, "0") === id;
       });
-      if (foundInList) return true;
     }
-
-    if (typeof reg.get === "function") {
-      return Boolean(reg.get(id));
-    }
-  } catch (_) {
-    return false;
-  }
-
-  return false;
-}
-
-async function probeUrlExists(url) {
-  try {
-    const res = await fetch(url, { method: "HEAD", cache: "no-cache" });
-    if (res.ok) return true;
-    if (res.status === 405) {
-      const getRes = await fetch(url, { method: "GET", cache: "no-cache" });
-      return getRes.ok;
-    }
+    if (typeof reg.get === "function") return Boolean(reg.get(id));
   } catch (_) {}
   return false;
 }
 
-function loadBookMetaScript(url) {
-  return new Promise((resolve) => {
-    const s = document.createElement("script");
-    s.src = url;
-    s.async = false;
-    s.onload = () => resolve(true);
-    s.onerror = () => {
-      s.remove();
-      resolve(false);
-    };
-    document.body.appendChild(s);
-  });
+function getRegisteredRuntimeIds() {
+  const map = globalThis.UBBookRuntimes;
+  if (map instanceof Map) return Array.from(map.keys()).map((k) => String(k).padStart(3, "0"));
+  if (map && typeof map.list === "function") return map.list().map((r) => String(r.id || "").padStart(3, "0"));
+  return [];
 }
 
 function syncRegisteredBooks() {
-  if (typeof globalThis === "undefined" || !globalThis.UBBooks || typeof globalThis.UBBooks.register !== "function") {
-    return;
-  }
-  const runtimeIds =
-    globalThis.UBBookRuntimes && typeof globalThis.UBBookRuntimes.list === "function"
-      ? globalThis.UBBookRuntimes.list().map((r) => String(r.id || "").padStart(3, "0"))
-      : ["001", "002", "003"];
+  if (!globalThis.UBBooks || typeof globalThis.UBBooks.register !== "function") return;
 
-  for (const id of runtimeIds) {
+  for (const id of getRegisteredRuntimeIds()) {
     if (!id || id === "000" || isBookAlreadyRegistered(id)) continue;
     const rt = getActiveBookRuntime(id);
     if (!rt) continue;
 
     const scriptUrl = new URL(`./Stages/${id}/book.js`, window.location.href).href;
-    const meta = {
+    globalThis.UBBooks.register(scriptUrl, {
       id,
       bookNo: `BOOK ${id.replace(/^0+/, "") || "1"}`,
       titleEn: rt.titleEn || (rt.stageName ? rt.stageName.split(" ")[0] : `BOOK ${id}`),
@@ -1352,39 +1118,35 @@ function syncRegisteredBooks() {
       backgroundKeys: rt.backgroundKeys || ["bg001", "bg002", "bg003", "bg004"],
       timeLimit: rt.timeLimit || 600,
       ...(rt.meta || {})
-    };
-    globalThis.UBBooks.register(scriptUrl, meta);
+    });
   }
+
+  if (typeof syncStageBooks === "function") syncStageBooks();
 }
 
 async function discoverStageBooks(maxBooks = 20) {
-  if (typeof globalThis === "undefined" || !globalThis.UBBooks) return;
+  syncRegisteredBooks();
+  if (!window.UB_ENABLE_BOOK_PROBE || !globalThis.UBBooks) return;
 
-  try {
-    for (let n = 1; n <= maxBooks; n++) {
-      const id = String(n).padStart(3, "0");
-      if (isBookAlreadyRegistered(id)) continue;
-
-      const candidates = [
-        new URL(`./Stages/${id}/book.js`, window.location.href).href,
-        new URL(`./Stages/${id}/book${id}.js`, window.location.href).href
-      ];
-
-      let found = false;
-      for (const url of candidates) {
-        if (await probeUrlExists(url)) {
-          await loadBookMetaScript(url);
-          found = true;
-          break;
-        }
-      }
-
-      if (!found) break;
+  for (let n = 1; n <= maxBooks; n++) {
+    const id = String(n).padStart(3, "0");
+    if (isBookAlreadyRegistered(id)) continue;
+    const url = new URL(`./Stages/${id}/book.js`, window.location.href).href;
+    try {
+      const res = await fetch(url, { method: "HEAD", cache: "no-cache" });
+      if (!res.ok) break;
+      await new Promise((resolve) => {
+        const s = document.createElement("script");
+        s.src = url;
+        s.async = false;
+        s.onload = () => resolve();
+        s.onerror = () => { s.remove(); resolve(); };
+        document.body.appendChild(s);
+      });
+    } catch (_) {
+      break;
     }
-  } catch (err) {
-    console.warn("[main] Book discovery stopped:", err);
   }
-
   syncRegisteredBooks();
 }
 
@@ -1397,8 +1159,12 @@ function startEngineLoopOnce() {
   requestAnimationFrame(loop);
 }
 
-const _discoveryTimeout = setTimeout(startEngineLoopOnce, 1500);
-discoverStageBooks().finally(() => {
-  clearTimeout(_discoveryTimeout);
+if (window.UB_ENABLE_BOOK_PROBE) {
+  const _discoveryTimeout = setTimeout(startEngineLoopOnce, 1500);
+  discoverStageBooks().finally(() => {
+    clearTimeout(_discoveryTimeout);
+    startEngineLoopOnce();
+  });
+} else {
   startEngineLoopOnce();
-});
+}
