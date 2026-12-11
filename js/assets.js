@@ -219,9 +219,16 @@ const UBAssetPixels = (() => {
     return { c, ctx, w, h };
   }
 
-  function copy(src, x, y, w, h, outputH = h, destY = 0) {
+function copy(src, x, y, w, h, outputH = h, destY = 0) {
     const c = canvas(w, outputH);
-    c.getContext("2d").drawImage(src, x, y, w, h, 0, destY, w, h);
+    const outCtx = c.getContext("2d", { willReadFrequently: true });
+    if (src instanceof HTMLCanvasElement) {
+      const srcCtx = src.getContext("2d", { willReadFrequently: true });
+      const imgData = srcCtx.getImageData(x, y, w, h);
+      outCtx.putImageData(imgData, 0, destY);
+    } else {
+      outCtx.drawImage(src, x, y, w, h, 0, destY, w, h);
+    }
     return c;
   }
 
