@@ -675,6 +675,20 @@ const stage003Renderer = {
       ctx.strokeRect(s.x, s.y, s.w, s.h);
       ctx.restore();
     }
+
+    // Bullet non-blocking jump-through platforms (Sand Worm Boss Lair)
+    for (const p of (scr.oneWay || [])) {
+      const ph = Math.max(10, p.h || 12);
+      ctx.save();
+      ctx.fillStyle = "#92400e";
+      ctx.fillRect(p.x, p.y, p.w, ph);
+      ctx.fillStyle = "#fbbf24";
+      ctx.fillRect(p.x, p.y, p.w, 3.5);
+      ctx.strokeStyle = "#1c0a00";
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(p.x, p.y, p.w, ph);
+      ctx.restore();
+    }
   },
 
   drawFront(scr) {
