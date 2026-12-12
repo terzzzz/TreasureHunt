@@ -323,23 +323,23 @@ function drawFourPointSparkle(cx, cy, radius, alpha) {
 - character's run/climb/jump bob offsets and clamped aim angle.
  */
 function getHeroGunMuzzlePos() {
-  const runBobY = hero.animState === "RUN" ? Math.abs(Math.sin(hero.animTimer)) * -3.5 : 0;
+  const runBobY = hero.animState === "RUN" ? Math.abs(Math.sin(hero.animTimer)) * -3.2 : 0;
   const climbBobX = hero.animState === "CLIMB" ? Math.sin(hero.animTimer) * 2.5 : 0;
-  const jumpSquashY = hero.animState === "JUMP" ? -2.5 : 0;
+  const jumpSquashY = hero.animState === "JUMP" ? -2.2 : 0;
 
-  const shoulderX = hero.x + hero.w * 0.5 + climbBobX + hero.facing * 4;
-  const shoulderY = hero.y + hero.h + runBobY + jumpSquashY - 38.8;
+  const shoulderX = hero.x + hero.w * 0.5 + climbBobX + hero.facing * 2;
+  const shoulderY = hero.y + hero.h + runBobY + jumpSquashY - 30.5;
 
   const rawAngle = hero.aimAngle || 0;
   const localAimAngle = hero.facing === 1
     ? rawAngle
     : Math.atan2(Math.sin(rawAngle), -Math.cos(rawAngle));
-  const clampedLocal = Math.max(-1.25, Math.min(1.25, localAimAngle));
+  const clampedLocal = Math.max(-1.28, Math.min(1.28, localAimAngle));
   const worldGunAngle = hero.facing === 1
     ? clampedLocal
     : Math.atan2(Math.sin(clampedLocal), -Math.cos(clampedLocal));
 
-  const barrelLen = 19.5;
+  const barrelLen = 23.5;
   return {
     x: shoulderX + Math.cos(worldGunAngle) * barrelLen,
     y: shoulderY + Math.sin(worldGunAngle) * barrelLen

@@ -442,7 +442,7 @@ function loadKeyedSprite(src, keyBg = true, eraseOriginalGun = false) {
   const P = UBAssetPixels;
   return UBAssetIO.processed(src, "canvas", null, img => {
     const { c, ctx, w, h } = P.source(img);
-    const gunBox = [Math.floor(w * 0.65), Math.floor(h * 0.36), Math.ceil(w * 0.35), Math.ceil(h * 0.20)];
+    const gunBox = [Math.floor(w * 0.60), Math.floor(h * 0.36), Math.ceil(w * 0.40), Math.ceil(h * 0.22)];
     if (eraseOriginalGun) ctx.clearRect(...gunBox);
     if (!keyBg) return c;
 

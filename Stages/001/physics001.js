@@ -144,12 +144,7 @@ function stepEnemy001(e, scr, atkMult, playerSawEnemy) {
         };
         if (rectsOverlap(hero, axeBox)) {
           e.struckThisSwing = true;
-          if (damageHero(e.cleaveAtk || Math.round(24 * atkMult), e.facing)) {
-            e.postHitIdleTimer = GIANT_POST_HIT_IDLE_SEC_001;
-            e.aiState = "IDLE";
-            e.alerted = false;
-            e.aggroTimer = 0;
-            e.weaponAngle = -0.25;
+          if (damageHero(e.cleaveAtk || Math.round(24 * atkMult), e.facing, 1.0, 0.25, e)) {
             snapEnemyToGround(scr, e);
             return true;
           }
@@ -196,12 +191,7 @@ function stepEnemy001(e, scr, atkMult, playerSawEnemy) {
         };
         if (rectsOverlap(hero, swingBox)) {
           e.struckThisSwing = true;
-          if (damageHero(e.chargeAtk || Math.round(24 * atkMult), dir)) {
-            e.postHitIdleTimer = GIANT_POST_HIT_IDLE_SEC_001;
-            e.aiState = "IDLE";
-            e.alerted = false;
-            e.aggroTimer = 0;
-            e.weaponAngle = -0.25;
+          if (damageHero(e.chargeAtk || Math.round(24 * atkMult), dir, 1.0, 0.25, e)) {
             snapEnemyToGround(scr, e);
             return true;
           }
@@ -223,12 +213,8 @@ function stepEnemy001(e, scr, atkMult, playerSawEnemy) {
 
     snapEnemyToGround(scr, e);
 
-    if (rectsOverlap(hero, e) && damageHero(e.atk || Math.round(24 * atkMult), hero.x < e.x ? -1 : 1)) {
-      e.postHitIdleTimer = GIANT_POST_HIT_IDLE_SEC_001;
-      e.aiState = "IDLE";
-      e.alerted = false;
-      e.aggroTimer = 0;
-      e.weaponAngle = -0.25;
+    if (rectsOverlap(hero, e)) {
+      damageHero(e.atk || Math.round(24 * atkMult), hero.x < e.x ? -1 : 1, 1.0, 0.25, e);
     }
     return true;
   }
@@ -290,10 +276,8 @@ function stepEnemy001(e, scr, atkMult, playerSawEnemy) {
         e.slashTimer = 0.24;
         e.slashCooldown = 0.65;
         SFX.beep(260, 0.08, "sawtooth", 0.07, 140);
-        if (damageHero(e.atk || Math.round(15 * atkMult), e.facing)) {
-          e.postHitIdleTimer = BLADE_POST_HIT_IDLE_SEC_001;
-          e.alerted = false;
-          e.aggroTimer = 0;
+        if (damageHero(e.atk || Math.round(15 * atkMult), e.facing, 1.0, 0.25, e)) {
+          return true;
         }
       }
     }
@@ -363,11 +347,7 @@ function stepEnemy001(e, scr, atkMult, playerSawEnemy) {
       if (sameFloor && !e.struckThisDash && (rectsOverlap(hero, knifeBox) || rectsOverlap(hero, e))) {
         e.struckThisDash = true;
         SFX.beep(240, 0.09, "sawtooth", 0.08, 120);
-        if (damageHero(e.atk || Math.round(13 * atkMult), dir)) {
-          e.postHitIdleTimer = KNIFER_POST_HIT_IDLE_SEC_001;
-          e.aiState = "IDLE";
-          e.alerted = false;
-          e.aggroTimer = 0;
+        if (damageHero(e.atk || Math.round(13 * atkMult), dir, 1.0, 0.25, e)) {
           snapEnemyToGround(scr, e);
           return true;
         }

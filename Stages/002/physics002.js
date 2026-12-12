@@ -178,7 +178,7 @@ function summonThreeYetiHandsUnderHero002(yeti, scr) {
       w: handW, h: handH,
       vx: 0, vy: 0,
       hp: 20, maxHp: 20,
-      atk: 12,
+      atk: Math.max(12, Math.round(12 * getCompoundAttackMultiplier(game.transitions || 0))),
       scoreValue: 120,
       windupSec: windups[i],
       strikeReach: 44,
@@ -261,6 +261,7 @@ function fireBowmanAimedArrow002(e, atkMult) {
     angle: aimAngle,
     gravity: 0,
     damage: e.atk || Math.round(16 * atkMult),
+    ownerRef: e,
     life: 5.5
   });
 
@@ -412,9 +413,7 @@ function stepEnemy002(e, scr, atkMult, playerSawEnemy) {
         };
         if (rectsOverlap(hero, slashBox)) {
           e.struckThisMelee = true;
-          if (damageHero(e.cleaveAtk || e.atk || Math.round(22 * atkMult), dir, 1.1, 0.24)) {
-            e.postHitIdleTimer = YETI_POST_HIT_IDLE_SEC_002;
-            e.aiState = "IDLE";
+          if (damageHero(e.cleaveAtk || e.atk || Math.round(22 * atkMult), dir, 1.1, 0.24, e)) {
             e.attackFrame = 0;
             e.vx = 0;
             snapEnemyToGround(scr, e);
@@ -493,9 +492,8 @@ function stepEnemy002(e, scr, atkMult, playerSawEnemy) {
 
     snapEnemyToGround(scr, e);
 
-    if (rectsOverlap(hero, e) && damageHero(e.atk || Math.round(18 * atkMult), hero.x < e.x ? -1 : 1)) {
-      e.postHitIdleTimer = YETI_POST_HIT_IDLE_SEC_002;
-      e.aiState = "IDLE";
+    if (rectsOverlap(hero, e)) {
+      damageHero(e.atk || Math.round(18 * atkMult), hero.x < e.x ? -1 : 1, 1.0, 0.25, e);
     }
     return true;
   }
@@ -558,7 +556,7 @@ function stepEnemy002(e, scr, atkMult, playerSawEnemy) {
       const strikeBox = { x: dir === 1 ? (ex - 6) : (ex - reach + 6), y: e.y - 6, w: reach, h: e.h + 10 };
       if (rectsOverlap(hero, strikeBox)) {
         e.hasStruck = true;
-        damageHero(e.atk || 12, hx < ex ? -1 : 1, 0.52, 0.14);
+        damageHero(e.atk || 12, hx < ex ? -1 : 1, 0.52, 0.14, e);
       }
     }
     return true;
@@ -594,7 +592,7 @@ function stepEnemy002(e, scr, atkMult, playerSawEnemy) {
 
       if (!e.struckThisLeap && rectsOverlap(hero, e)) {
         e.struckThisLeap = true;
-        damageHero(e.atk || Math.round((e.kind === "alpha_wolf" ? 20 : 14) * atkMult), e.facing || 1);
+        damageHero(e.atk || Math.round((e.kind === "alpha_wolf" ? 20 : 14) * atkMult), e.facing || 1, 1.0, 0.25, e);
       }
 
       const curBottom = e.y + e.h;
@@ -722,7 +720,7 @@ function stepEnemy002(e, scr, atkMult, playerSawEnemy) {
 
       if (e.biteCooldown <= 0 && rectsOverlap(hero, e)) {
         e.biteCooldown = e.biteCooldownTime || 1.35;
-        damageHero(e.atk || Math.round((e.kind === "alpha_wolf" ? 20 : 14) * atkMult), e.facing);
+        damageHero(e.atk || Math.round((e.kind === "alpha_wolf" ? 20 : 14) * atkMult), e.facing, 1.0, 0.25, e);
       }
     } else {
       stepWolfPatrol002(e, scr);

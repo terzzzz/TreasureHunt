@@ -85,6 +85,11 @@ const hero = {
   hasMissileHat: false, hatAmmo: 0, hatMaxAmmo: CANNON_ROUNDS_PER_ROOM,
   asthma: 0, asthmaStun: 0, asthmaPending: false,
   animState: "IDLE", animTimer: 0,
+  recoilKick: 0, muzzleFlashTimer: 0, muzzleFlashFrame: 0,
+  landSquashTimer: 0, jumpStretchTimer: 0,
+  hurtTiltTimer: 0, hurtDir: 0,
+  throwAnimTimer: 0, hatRecoilTimer: 0,
+  footstepDustTimer: 0, _wasGrounded: true, _reloadMagDropped: false,
   traits: { blind: true, prosthesis: false, deaf: false, tremor: false, asthma: false },
   stats: computeHunterStats(["blind"]),
   identity: { code: "1", ...FALLBACK_TRAITS_DATA.roster["1"] }
@@ -143,7 +148,43 @@ const UBPhysics = (() => {
     return true;
   }
 
-  return Object.freeze({ getDelta, getHooks, patrolHorizontal, hasHorizontalLOS });
+  function getPostHitIdleSec(enemy) {
+    if (!enemy) return 3.0;
+    if (enemy.isBoss) return 2.0;
+    if (enemy.kind === "giant") return 2.0;
+    if (enemy.kind === "blade" || enemy.kind === "knifer") return 4.0;
+    return 3.0;
+  }
+
+  function triggerPostHitIdle(enemy, customSec) {
+    if (!enemy || !enemy.alive) return;
+    const sec = Number.isFinite(customSec) ? customSec : getPostHitIdleSec(enemy);
+    enemy.postHitIdleTimer = Math.max(enemy.postHitIdleTimer || 0, Math.max(2.0, Math.min(4.0, sec)));
+    enemy.alerted = false;
+    enemy.aggroTimer = 0;
+    enemy.slashTimer = 0;
+    enemy.cannonWindingUp = false;
+    if (enemy.kind === "giant") {
+      enemy.weaponAngle = -0.25;
+      enemy.attackFrame = 0;
+    }
+    if (enemy.kind === "snake" || enemy.kind === "scorpion" || enemy.kind === "dartman" || enemy.kind === "sandworm") {
+      enemy.state = "POST_HIT_IDLE";
+      enemy.stateTimer = 0;
+      enemy.shootTimer = 0;
+      enemy._shotFiredThisCycle = false;
+      enemy.stingerBox = null;
+      enemy.vx = 0;
+    } else if (enemy.aiState !== "LEAP") {
+      enemy.aiState = "IDLE";
+      enemy.aiTimer = 0;
+      if (enemy.kind !== "blade" && enemy.kind !== "knifer" && enemy.kind !== "giant") {
+        enemy.vx = 0;
+      }
+    }
+  }
+
+  return Object.freeze({ getDelta, getHooks, patrolHorizontal, hasHorizontalLOS, getPostHitIdleSec, triggerPostHitIdle });
 })();
 
 globalThis.UBPhysics = UBPhysics;
@@ -269,11 +310,13 @@ function scatterTreasureRoomItems(scr) {
   });
 }
 
-function damageHero(amount, knockDir, knockScale = 1.0, stunDuration = 0.25) {
+function damageHero(amount, knockDir, knockScale = 1.0, stunDuration = 0.25, attacker = null) {
   if (hero.invulnTimer > 0 || game.state !== "PLAY") return false;
   hero.hp = Math.max(0, hero.hp - amount);
   hero.invulnTimer = 1.0;
   hero.controlLockTimer = Math.max(0, stunDuration);
+  hero.hurtTiltTimer = 0.28;
+  hero.hurtDir = knockDir || -hero.facing;
   hero.onLadder = false;
   hero.activeLadder = null;
   hero.vx = knockDir * Math.round(210 * knockScale);
@@ -281,6 +324,10 @@ function damageHero(amount, knockDir, knockScale = 1.0, stunDuration = 0.25) {
   game.shakeTimer = knockScale < 0.6 ? 0.12 : 0.2;
   spawnParticles(hero.x + hero.w / 2, hero.y + hero.h / 2, "#dc2626", 12, 180);
   SFX.beep(140, 0.25, "sawtooth", 0.12, 60);
+
+  if (attacker) {
+    UBPhysics.triggerPostHitIdle(attacker);
+  }
 
   if (hero.hp <= 0) {
     game.state = "GAMEOVER";
@@ -366,8 +413,35 @@ function stepHero(input, scr) {
   if (hero.invulnTimer > 0) hero.invulnTimer = Math.max(0, hero.invulnTimer - DT);
   if (hero.controlLockTimer > 0) hero.controlLockTimer = Math.max(0, hero.controlLockTimer - DT);
   if (hero.gunCooldown > 0) hero.gunCooldown = Math.max(0, hero.gunCooldown - DT);
-  if (hero.gunReloadTimer > 0) hero.gunReloadTimer = Math.max(0, hero.gunReloadTimer - DT);
+  if (hero.gunReloadTimer > 0) {
+    hero.gunReloadTimer = Math.max(0, hero.gunReloadTimer - DT);
+    if (!hero._reloadMagDropped && hero.gunReloadTimer < GUN_RELOAD_TIME * 0.72) {
+      hero._reloadMagDropped = true;
+      game.particles.push({
+        kind: "mag",
+        x: hero.x + hero.w * 0.5 + hero.facing * 5,
+        y: hero.y + hero.h * 0.52,
+        vx: -hero.facing * (18 + Math.random() * 18),
+        vy: -35,
+        rot: 0,
+        vrot: -hero.facing * 7,
+        life: 0.75,
+        maxLife: 0.75,
+        color: "#27272a",
+        size: 5
+      });
+    }
+    if (hero.gunReloadTimer === 0) hero._reloadMagDropped = false;
+  }
   if (hero.dropThroughTimer > 0) hero.dropThroughTimer = Math.max(0, hero.dropThroughTimer - DT);
+  if (hero.recoilKick > 0) hero.recoilKick = Math.max(0, hero.recoilKick - DT * 26);
+  if (hero.muzzleFlashTimer > 0) hero.muzzleFlashTimer = Math.max(0, hero.muzzleFlashTimer - DT);
+  if (hero.landSquashTimer > 0) hero.landSquashTimer = Math.max(0, hero.landSquashTimer - DT);
+  if (hero.jumpStretchTimer > 0) hero.jumpStretchTimer = Math.max(0, hero.jumpStretchTimer - DT);
+  if (hero.hurtTiltTimer > 0) hero.hurtTiltTimer = Math.max(0, hero.hurtTiltTimer - DT);
+  if (hero.throwAnimTimer > 0) hero.throwAnimTimer = Math.max(0, hero.throwAnimTimer - DT);
+  if (hero.hatRecoilTimer > 0) hero.hatRecoilTimer = Math.max(0, hero.hatRecoilTimer - DT);
+  if (hero.footstepDustTimer > 0) hero.footstepDustTimer = Math.max(0, hero.footstepDustTimer - DT);
 
   const zoom = getActiveCamZoom();
   const jitterAmp = hero.traits.tremor ? hero.stats.aimJitterPx : 0;
@@ -462,11 +536,34 @@ function stepHero(input, scr) {
   } else if (input.jumpPressed && hero.grounded && !hero.onLadder) {
     hero.grounded = false;
     hero.vy = JUMP_VEL;
+    hero.jumpStretchTimer = 0.16;
+    hero.landSquashTimer = 0;
     jumpedThisTick = true;
+    spawnParticles(hero.x + hero.w * 0.5, hero.y + hero.h - 2, hooks?.surfaceHitParticleColor || "#cbd5e1", 4, 75);
     SFX.beep(320, 0.11, "square", 0.06, 540);
   }
 
+  const prevGroundedBeforeMove = hero.grounded;
+  const prevVyBeforeMove = hero.vy;
   resolveCollisions(scr, false, jumpedThisTick);
+  if (!prevGroundedBeforeMove && hero.grounded && !hero.onLadder && prevVyBeforeMove > 140) {
+    hero.landSquashTimer = 0.15;
+    hero.jumpStretchTimer = 0;
+    const dustColor = hooks?.surfaceHitParticleColor || "#cbd5e1";
+    for (let d = -1; d <= 1; d += 2) {
+      game.particles.push({
+        x: hero.x + hero.w * 0.5 + d * 6,
+        y: hero.y + hero.h - 2,
+        vx: d * (36 + Math.random() * 28),
+        vy: -18 - Math.random() * 22,
+        life: 0.24,
+        maxLife: 0.24,
+        color: dustColor,
+        size: 3.5
+      });
+    }
+  }
+  hero._wasGrounded = hero.grounded;
   hero.x = Math.max(0, Math.min(game.worldW - hero.w, hero.x));
 
   const fallDeathMargin = hooks?.fallDeathMargin ?? 40;
@@ -500,6 +597,19 @@ function stepHero(input, scr) {
   } else if (Math.abs(hero.vx) > 8) {
     hero.animState = "RUN";
     hero.animTimer += DT * 12;
+    if (hero.footstepDustTimer <= 0) {
+      hero.footstepDustTimer = 0.22;
+      game.particles.push({
+        x: hero.x + hero.w * 0.5 - (hero.vx > 0 ? 5 : -5),
+        y: hero.y + hero.h - 2,
+        vx: -(hero.vx > 0 ? 1 : -1) * (18 + Math.random() * 18),
+        vy: -14 - Math.random() * 16,
+        life: 0.22,
+        maxLife: 0.22,
+        color: hooks?.surfaceHitParticleColor || "#cbd5e1",
+        size: 2.6 + Math.random() * 1.4
+      });
+    }
   } else {
     hero.animState = "IDLE";
     hero.animTimer = 0;
@@ -520,7 +630,32 @@ function stepHero(input, scr) {
 
     hero.gunCooldown = GUN_SHOT_INTERVAL;
     hero.gunBurstRemaining--;
-    if (hero.gunBurstRemaining === 0) hero.gunReloadTimer = GUN_RELOAD_TIME;
+    if (hero.gunBurstRemaining === 0) {
+      hero.gunReloadTimer = GUN_RELOAD_TIME;
+      hero._reloadMagDropped = false;
+    }
+
+    hero.recoilKick = 4.2;
+    hero.muzzleFlashTimer = 0.075;
+    hero.muzzleFlashFrame = ((hero.muzzleFlashFrame || 0) + 1) % 3;
+
+    // Eject spinning brass shell casing from breech
+    const breechX = shoulderX + dirX * 7;
+    const breechY = shoulderY + dirY * 7 - 2;
+    game.particles.push({
+      kind: "shell",
+      x: breechX,
+      y: breechY,
+      vx: -hero.facing * (48 + Math.random() * 34) + hero.vx * 0.15,
+      vy: -95 - Math.random() * 55,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() < 0.5 ? -1 : 1) * (14 + Math.random() * 12),
+      bounces: 0,
+      life: 0.65,
+      maxLife: 0.65,
+      color: "#facc15",
+      size: 3.4
+    });
 
     SFX.beep(780, 0.065, "square", 0.09, 180);
 
@@ -545,6 +680,7 @@ function stepHero(input, scr) {
     const dirX = Math.cos(hero.aimAngle);
     const dirY = Math.sin(hero.aimAngle);
     hero.bones--;
+    hero.throwAnimTimer = 0.24;
     game.bones.push({
       x: shoulderX + dirX * 18,
       y: shoulderY + dirY * 18 - 4,
@@ -559,6 +695,7 @@ function stepHero(input, scr) {
     const dirX = Math.cos(hero.aimAngle);
     const dirY = Math.sin(hero.aimAngle);
     hero.hatAmmo--;
+    hero.hatRecoilTimer = 0.28;
     game.missiles.push({
       x: shoulderX + dirX * 12,
       y: hero.y - 4,
@@ -750,6 +887,10 @@ function stepProjectilesAndPickups(scr) {
       hero.hp = Math.min(hero.maxHp, hero.hp + 50);
       hero.bones += 2;
       hero.asthma = 0;
+      hero.poisoned = false;
+      hero.poisonTickTimer = 0;
+      hero.poisonTimer = 0;
+      if (typeof clearMucusSlow003 === "function") clearMucusSlow003();
       game.score += 200;
       spawnParticles(cx, cy, "#e08a2e", 10, 140);
       SFX.beep(520, 0.18, "triangle", 0.1, 880);
@@ -860,7 +1001,7 @@ function stepProjectilesAndPickups(scr) {
 
     if (segmentHitsBox(prevCx, prevCy, curCx, curCy, hero) || rectsOverlap(proj, hero)) {
       const knockDir = proj.vx >= 0 ? 1 : -1;
-      damageHero(proj.damage || 16, knockDir, ENEMY_PROJECTILE_KNOCK_SCALE, ENEMY_PROJECTILE_STUN_SEC);
+      damageHero(proj.damage || 16, knockDir, ENEMY_PROJECTILE_KNOCK_SCALE, ENEMY_PROJECTILE_STUN_SEC, proj.ownerRef || null);
       spawnParticles(curCx, curCy, "#bae6fd", 8, 130);
       game.enemyProjectiles.splice(i, 1);
     }
@@ -1022,6 +1163,7 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
   enemy.hp -= dmg;
   enemy.hurtTimer = 0.14;
   enemy.seenByPlayer = true;
+  enemy.hitSquashTimer = 0.14;
   spawnParticles(hitX, hitY, "#dc2626", 6, 120);
   SFX.beep(190, 0.07, "square", 0.07, 110);
 
@@ -1030,6 +1172,9 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     enemy.alive = false;
     enemy.stunTimer = 0;
     enemy.aiState = "DEAD";
+    enemy.deathAnimMax = enemy.isBoss ? 0.72 : 0.44;
+    enemy.deathAnimTimer = enemy.deathAnimMax;
+    enemy.deathDir = (enemy.x + enemy.w * 0.5) >= hitX ? 1 : -1;
     game.score += enemy.scoreValue || 250;
 
     if (enemy.kind === "alien" && game.activeScreen && Array.isArray(game.activeScreen.pickups)) {
@@ -1136,8 +1281,14 @@ function stepEnemies(scr) {
   const hooks = UBPhysics.getHooks(scr);
 
   for (const e of (scr.enemies || [])) {
-    if (!e.alive) continue;
+    if (!e.alive) {
+      if ((e.deathAnimTimer || 0) > 0) {
+        e.deathAnimTimer = Math.max(0, e.deathAnimTimer - DT);
+      }
+      continue;
+    }
     if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - DT);
+    if (e.hitSquashTimer > 0) e.hitSquashTimer = Math.max(0, e.hitSquashTimer - DT);
 
     if (e.fallingIntoChasm) {
       e.vy = (e.vy || 0) + 1280 * DT;
@@ -1156,6 +1307,38 @@ function stepEnemies(scr) {
       if ((e.stunTimer || 0) > 0) e.stunTimer = Math.max(0, e.stunTimer - DT);
       e.x = Math.max(24, Math.min(game.worldW - 24 - e.w, e.x + (e.knockVx || 0) * DT));
       snapEnemyToGround(scr, e);
+      continue;
+    }
+
+    // Universal post-hit enemy idle window (2–4s) across all books
+    if ((e.postHitIdleTimer || 0) > 0 && e.aiState !== "LEAP" && e.kind !== "yeti_hand") {
+      e.postHitIdleTimer = Math.max(0, e.postHitIdleTimer - DT);
+      e.alerted = false;
+      e.aggroTimer = 0;
+      if (e.kind === "sandworm") {
+        const floorY = e.floorY || ((scr && scr.worldH ? scr.worldH : 720) - 34);
+        e.y = floorY - e.h;
+        e.vx = 0;
+      } else if (e.kind === "snake" || e.kind === "scorpion" || e.kind === "dartman") {
+        e.vx = 0;
+      } else {
+        const floorUnder = getSupportingFloorYAt(scr, e.x + e.w * 0.5, e.y + e.h, 28);
+        if (floorUnder !== null) {
+          e.y = floorUnder - e.h;
+          e.vy = 0;
+        } else {
+          e.vy = Math.min((e.vy || 0) + 1220 * DT, 760);
+          e.y += e.vy * DT;
+          snapEnemyToGround(scr, e);
+        }
+      }
+      if (e.postHitIdleTimer === 0) {
+        if (e.kind === "sandworm") e.state = "WALK";
+        else if (e.kind === "snake") e.state = "COILED";
+        else if (e.kind === "scorpion" || e.kind === "dartman") e.state = "PATROL";
+        else if (e.kind === "bowman") e.aiState = "IDLE";
+        else e.aiState = e.isBoss ? "CHASE" : "PATROL";
+      }
       continue;
     }
 
@@ -1208,12 +1391,28 @@ function stepEnemies(scr) {
 }
 
 function stepParticles() {
+  const scr = game.activeScreen;
   for (let i = game.particles.length - 1; i >= 0; i--) {
     const p = game.particles[i];
     p.life -= DT;
-    p.vy += 420 * DT;
+    const isCasing = p.kind === "shell" || p.kind === "mag";
+    p.vy += (isCasing ? 760 : 420) * DT;
+    const prevY = p.y;
     p.x += p.vx * DT;
     p.y += p.vy * DT;
+    if (isCasing) {
+      p.rot = (p.rot || 0) + (p.vrot || 0) * DT;
+      if (scr && p.vy > 0 && (p.bounces || 0) < 2) {
+        const floorY = getSupportingFloorYAt(scr, p.x, p.y, 12);
+        if (floorY !== null && prevY <= floorY + 4 && p.y >= floorY - 2) {
+          p.y = floorY - 2;
+          p.vy = -Math.abs(p.vy) * 0.42;
+          p.vx *= 0.62;
+          p.vrot *= 0.55;
+          p.bounces = (p.bounces || 0) + 1;
+        }
+      }
+    }
     if (p.life <= 0) game.particles.splice(i, 1);
   }
   for (let i = game.shockwaves.length - 1; i >= 0; i--) {

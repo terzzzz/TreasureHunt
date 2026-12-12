@@ -174,6 +174,53 @@ const UBRender = (() => {
     c.restore();
   }
 
+  function drawGroundShadow(targetCtx, cx, footY, rx = 16, ry = 4.2, alpha = 0.34) {
+    const c = targetCtx || ctx;
+    if (!c || alpha <= 0.01) return;
+    c.save();
+    c.fillStyle = `rgba(2, 6, 23, ${alpha})`;
+    c.beginPath();
+    c.ellipse(cx, footY, Math.max(4, rx), Math.max(1.8, ry), 0, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  function drawTelegraphGlint(targetCtx, x, y, color = "#fef08a", progress = 0.5, size = 10) {
+    const c = targetCtx || ctx;
+    if (!c) return;
+    const p = Math.max(0, Math.min(1, progress));
+    const pulse = Math.sin(p * Math.PI);
+    const r = size * (0.45 + 0.75 * pulse);
+    c.save();
+    c.translate(x, y);
+    c.globalAlpha = 0.35 + 0.65 * pulse;
+
+    const glow = c.createRadialGradient(0, 0, 1, 0, 0, r * 1.4);
+    glow.addColorStop(0, "#ffffff");
+    glow.addColorStop(0.45, color);
+    glow.addColorStop(1, "rgba(255,255,255,0)");
+    c.fillStyle = glow;
+    c.beginPath();
+    c.arc(0, 0, r * 1.4, 0, Math.PI * 2);
+    c.fill();
+
+    c.strokeStyle = "#ffffff";
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.moveTo(-r, 0); c.lineTo(r, 0);
+    c.moveTo(0, -r); c.lineTo(0, r);
+    c.stroke();
+
+    c.strokeStyle = color;
+    c.lineWidth = 1.1;
+    const d = r * 0.55;
+    c.beginPath();
+    c.moveTo(-d, -d); c.lineTo(d, d);
+    c.moveTo(d, -d); c.lineTo(-d, d);
+    c.stroke();
+    c.restore();
+  }
+
   function registerRenderer(stageId, rendererObj) {
     const id = String(stageId).padStart(3, "0");
     window.STAGE_RENDERERS[id] = rendererObj;
@@ -191,6 +238,8 @@ const UBRender = (() => {
     drawFlipped,
     drawGlowingPickup,
     drawStatusBanner,
+    drawGroundShadow,
+    drawTelegraphGlint,
     registerRenderer
   });
 })();
@@ -1179,10 +1228,34 @@ function drawScreenEntities(scr) {
   }
 
   for (const e of (scr.enemies || [])) {
-    if (!e || !e.alive) continue;
+    if (!e) continue;
+    const isDying = !e.alive;
+    if (isDying) {
+      // Book 03 enemies with dedicated multi-frame corpses render in render003.js drawFront
+      if (e.kind === "scorpion" || e.kind === "dartman" || e.kind === "sandworm") continue;
+      if (!((e.deathAnimTimer || 0) > 0)) continue;
+    }
 
     try {
-      if (renderer && typeof renderer.drawEnemy === "function" && renderer.drawEnemy(e, isDarkDungeon)) continue;
+      let appliedDeathTransform = false;
+      if (isDying) {
+        const ratio = Math.max(0, Math.min(1, (e.deathAnimTimer || 0) / Math.max(0.01, e.deathAnimMax || 0.44)));
+        const prog = 1 - ratio;
+        const cx = e.x + e.w * 0.5;
+        const fy = e.y + e.h;
+        const dir = e.deathDir || -(e.facing || 1);
+        ctx.save();
+        appliedDeathTransform = true;
+        ctx.globalAlpha = Math.max(0, ratio);
+        ctx.translate(cx + dir * prog * 18, fy - Math.sin(prog * Math.PI) * 10);
+        ctx.rotate(dir * prog * 1.15);
+        ctx.translate(-cx, -fy);
+      }
+
+      if (renderer && typeof renderer.drawEnemy === "function" && renderer.drawEnemy(e, isDarkDungeon)) {
+        if (appliedDeathTransform) ctx.restore();
+        continue;
+      }
 
       if (e.kind === "alien") {
         drawAlienEnemy(e, isDarkDungeon);
@@ -1191,7 +1264,8 @@ function drawScreenEntities(scr) {
         ctx.fillRect(e.x, e.y, e.w, e.h);
       }
 
-      if ((e.stunTimer || 0) > 0) drawEnemyStunStars(e);
+      if (appliedDeathTransform) ctx.restore();
+      if (!isDying && (e.stunTimer || 0) > 0) drawEnemyStunStars(e);
     } catch (_) {
       ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#dc2626";
       ctx.fillRect(e.x, e.y, e.w || 32, e.h || 44);
@@ -1206,9 +1280,20 @@ function drawScreenEntities(scr) {
 // ============================================================================
 
 function drawAlienEnemy(e, isDarkDungeon = false) {
+  const cx = e.x + e.w * 0.5;
+  const footY = e.y + e.h;
+  const breath = Math.sin((game.elapsedTime || 0) * 4.2) * 0.025;
+  const hitP = (e.hitSquashTimer || 0) > 0 ? (e.hitSquashTimer / 0.14) : 0;
+  const sx = (1 + hitP * 0.14) * (1 - breath * 0.5);
+  const sy = (1 - hitP * 0.12) * (1 + breath);
+
+  if (e.alive) {
+    UBRender.drawGroundShadow(ctx, cx, footY + 1, e.w * 0.48, 4.5, 0.34);
+  }
+
   ctx.save();
-  ctx.translate(e.x + e.w / 2, e.y + e.h);
-  ctx.scale(e.facing === -1 ? 1 : -1, 1);
+  ctx.translate(cx, footY);
+  ctx.scale((e.facing === -1 ? 1 : -1) * sx, sy);
 
   const alienSrc = EXTRA_SPRITES?.alien?.loaded ? UBRender.unwrapDrawable(EXTRA_SPRITES.alien) : null;
   if (alienSrc) {
@@ -1222,16 +1307,23 @@ function drawAlienEnemy(e, isDarkDungeon = false) {
   }
   ctx.restore();
 
-  UBRender.drawHpBar(ctx, e.x + e.w * 0.5, e.y - 10, e.w, e.hp, e.maxHp, (e.stunTimer || 0) > 0 ? "#fde047" : "#38bdf8");
+  if (e.alive && e.cannonWindingUp) {
+    const p = 1 - Math.max(0, Math.min(1, (e.cannonWindupTimer || 0) / 0.55));
+    UBRender.drawTelegraphGlint(ctx, cx + (e.facing || -1) * 10, e.y + 8, "#f87171", p, 12);
+  }
+
+  if (!e.alive) return;
+
+  UBRender.drawHpBar(ctx, cx, e.y - 10, e.w, e.hp, e.maxHp, (e.stunTimer || 0) > 0 ? "#fde047" : "#38bdf8");
 
   ctx.fillStyle = isDarkDungeon ? "#facc15" : "#0f172a";
   ctx.font = "bold 9px sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("頂帽大炮 / HAT CANNON / 大砲帽", e.x + e.w / 2, e.y - 14);
+  ctx.fillText("頂帽大炮 / HAT CANNON / 大砲帽", cx, e.y - 14);
   if (e.cannonWindingUp) {
     ctx.fillStyle = "#f87171";
     ctx.font = "bold 10px sans-serif";
-    ctx.fillText("FIRE! 開火! 発射!", e.x + e.w / 2, e.y - 25);
+    ctx.fillText("FIRE! 開火! 発射!", cx, e.y - 25);
   }
   ctx.textAlign = "left";
 }
@@ -1257,10 +1349,10 @@ function drawSpriteLayer(layer, dx, dy, dw, dh, clipZone = null) {
   return true;
 }
 
-function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer) {
+function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer, heroVy = 0) {
   const src = UBRender.unwrapDrawable(legLayer);
   if (!src) return;
-  const legTopRatio = 0.66;
+  const legTopRatio = 0.65;
   const legY = -spriteH * (1 - legTopRatio);
   const legH = spriteH * (1 - legTopRatio);
 
@@ -1269,67 +1361,270 @@ function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer
     return;
   }
 
-  const phase = animState === "JUMP" ? 0.9 : Math.sin(animTimer);
-  const strideX = phase * 5.5;
-  const liftLeft = animState === "JUMP" ? -2.5 : Math.max(0, -phase) * -3.5;
-  const liftRight = animState === "JUMP" ? -1.0 : Math.max(0, phase) * -3.5;
+  const hipY = -spriteH * 0.33;
+  let backAngle = 0, frontAngle = 0;
+  let backLift = 0, frontLift = 0;
+  let backShiftX = 0, frontShiftX = 0;
+
+  if (animState === "RUN") {
+    const s = Math.sin(animTimer);
+    const c = Math.cos(animTimer);
+    frontAngle = s * 0.42;
+    backAngle = -s * 0.42;
+    frontLift = Math.max(0, c) * -3.6;
+    backLift = Math.max(0, -c) * -3.6;
+    frontShiftX = s * 1.4;
+    backShiftX = -s * 1.4;
+  } else if (animState === "JUMP") {
+    const rising = heroVy < 0;
+    frontAngle = rising ? 0.30 : 0.16;
+    backAngle = rising ? -0.26 : -0.14;
+    frontLift = rising ? -3.8 : -1.8;
+    backLift = rising ? -1.4 : -0.6;
+    frontShiftX = 1.2;
+    backShiftX = -1.2;
+  } else if (animState === "CLIMB") {
+    const s = Math.sin(animTimer);
+    frontAngle = s * 0.18;
+    backAngle = -s * 0.18;
+    frontLift = Math.max(0, s) * -4.2;
+    backLift = Math.max(0, -s) * -4.2;
+  }
 
   const prevSmooth = ctx.imageSmoothingEnabled;
   ctx.imageSmoothingEnabled = false;
 
+  // Back leg (left half of sprite, hip-pivoted with subtle depth shade)
   ctx.save();
+  ctx.translate(-3.5 + backShiftX, hipY + backLift);
+  ctx.rotate(backAngle);
+  ctx.translate(3.5, -hipY);
   ctx.beginPath();
-  ctx.rect(-spriteW / 2 + strideX, legY + liftLeft, spriteW * 0.52, legH + 4);
+  ctx.rect(-spriteW * 0.5, legY - 1, spriteW * 0.52, legH + 5);
   ctx.clip();
-  ctx.drawImage(src, -spriteW / 2 + strideX, -spriteH + liftLeft, spriteW, spriteH);
+  ctx.filter = "brightness(0.88)";
+  ctx.drawImage(src, -spriteW / 2, -spriteH, spriteW, spriteH);
+  ctx.filter = "none";
   ctx.restore();
 
+  // Front leg (right half of sprite, hip-pivoted)
   ctx.save();
+  ctx.translate(3.5 + frontShiftX, hipY + frontLift);
+  ctx.rotate(frontAngle);
+  ctx.translate(-3.5, -hipY);
   ctx.beginPath();
-  ctx.rect(-strideX, legY + liftRight, spriteW * 0.52, legH + 4);
+  ctx.rect(-1.5, legY - 1, spriteW * 0.54, legH + 5);
   ctx.clip();
-  ctx.drawImage(src, -spriteW / 2 - strideX, -spriteH + liftRight, spriteW, spriteH);
+  ctx.drawImage(src, -spriteW / 2, -spriteH, spriteW, spriteH);
   ctx.restore();
 
   ctx.imageSmoothingEnabled = prevSmooth;
 }
 
-function drawAimingGunArm(localAimAngle, hasGunRecoil, isTremor) {
-  const clampedAngle = Math.max(-1.25, Math.min(1.25, localAimAngle));
-  const jitter = isTremor ? Math.sin(game.elapsedTime * 55) * 0.06 : 0;
+function drawAimingGunArm(localAimAngle, opts = {}) {
+  const isTremor = Boolean(opts.isTremor);
+  const recoilKick = Number.isFinite(opts.recoilKick) ? opts.recoilKick : (opts.hasGunRecoil ? 3.2 : 0);
+  const flashTimer = Number.isFinite(opts.muzzleFlashTimer) ? opts.muzzleFlashTimer : (opts.hasGunRecoil ? 0.05 : 0);
+  const flashFrame = opts.muzzleFlashFrame || 0;
+  const reloadTimer = Number.isFinite(opts.gunReloadTimer) ? opts.gunReloadTimer : 0;
+  const throwTimer = Number.isFinite(opts.throwAnimTimer) ? opts.throwAnimTimer : 0;
+
+  const clampedAngle = Math.max(-1.28, Math.min(1.28, localAimAngle));
+  const jitter = isTremor ? Math.sin(game.elapsedTime * 55) * 0.065 : 0;
+
+  // Reload tilt arc (rifle tilts up while changing drum mag)
+  let reloadPitch = 0;
+  let reloadMagHidden = false;
+  let reloadProgress = 0;
+  if (reloadTimer > 0 && typeof GUN_RELOAD_TIME === "number" && GUN_RELOAD_TIME > 0) {
+    reloadProgress = 1 - Math.max(0, Math.min(1, reloadTimer / GUN_RELOAD_TIME));
+    reloadPitch = -Math.sin(reloadProgress * Math.PI) * 0.48;
+    reloadMagHidden = reloadProgress > 0.22 && reloadProgress < 0.72;
+  }
+
+  // Recoil climb + kickback
+  const recoilClimb = recoilKick > 0 ? -(recoilKick / 4.2) * 0.085 : 0;
+  const rx = -recoilKick;
 
   ctx.save();
-  ctx.translate(4, -38.5);
-  ctx.rotate(clampedAngle + jitter);
+  // Shoulder pivot aligned to chest/collar of 54x66 hero sprite
+  ctx.translate(2, -36.5);
+  ctx.rotate(clampedAngle + jitter + recoilClimb + reloadPitch);
 
-  const recoilX = hasGunRecoil ? -2.5 : 0;
-  ctx.strokeStyle = "#1e293b";
-  ctx.lineWidth = isTremor ? 2.0 : 2.8;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(7 + recoilX, 0);
-  ctx.stroke();
+  // 1. Rear jacket sleeve & shoulder joint
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(-5.5, -2.6, 8, 5.2);
+  ctx.fillStyle = "#334155";
+  ctx.fillRect(-4.5, -1.8, 5.5, 2.2);
 
-  ctx.fillStyle = "#0f172a";
-  ctx.fillRect(6 + recoilX, -2.0, 13, 3.4);
-  ctx.fillRect(7 + recoilX, 1.0, 3.2, 4.2);
+  // 2. Wooden AK stock (tucked toward shoulder)
+  ctx.fillStyle = "#451a03";
+  ctx.fillRect(-7.5 + rx, -2.0, 9.5, 5.4);
+  ctx.fillStyle = "#92400e";
+  ctx.fillRect(-6.8 + rx, -1.3, 8.2, 3.8);
+  ctx.fillStyle = "#b45309";
+  ctx.fillRect(-6.2 + rx, -1.1, 6.8, 1.4);
 
-  if (hasGunRecoil) {
-    ctx.fillStyle = "#facc15";
+  // 3. Pistol grip + trigger hand (gloved)
+  ctx.fillStyle = "#090d16";
+  ctx.fillRect(0.2 + rx, 1.8, 3.6, 5.2);
+  ctx.fillStyle = "#78350f";
+  ctx.fillRect(0.8 + rx, 2.4, 2.2, 3.8);
+  ctx.fillStyle = "#334155";
+  ctx.fillRect(0.6 + rx, 1.4, 3.2, 2.6);
+
+  // 4. Drum Magazine (iconic round drum matching char/normal_char.jpg)
+  if (!reloadMagHidden) {
+    const magDropY = (reloadTimer > 0 && reloadProgress >= 0.72)
+      ? (1 - (reloadProgress - 0.72) / 0.28) * 5.5
+      : 0;
+    ctx.save();
+    ctx.translate(8.4 + rx, 4.9 + magDropY);
+    ctx.fillStyle = "#090d16";
     ctx.beginPath();
-    ctx.moveTo(20 + recoilX, -1.0);
-    ctx.lineTo(26 + recoilX, -3.8);
-    ctx.lineTo(24 + recoilX, -0.3);
-    ctx.lineTo(27 + recoilX, 2.6);
+    ctx.arc(0, 0, 4.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#27272a";
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#52525b";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "#71717a";
+    ctx.fillRect(-0.6, -0.6, 1.2, 1.2);
+    ctx.restore();
+  }
+
+  // 5. Steel AK Receiver & Dust Cover
+  ctx.fillStyle = "#090d16";
+  ctx.fillRect(1.0 + rx, -3.2, 12.2, 5.8);
+  ctx.fillStyle = "#334155";
+  ctx.fillRect(1.7 + rx, -2.5, 10.6, 4.2);
+  ctx.fillStyle = "#64748b";
+  ctx.fillRect(2.2 + rx, -2.3, 8.6, 1.2);
+  // Ejection port / bolt gleam (slides back on recoil)
+  ctx.fillStyle = recoilKick > 1.5 ? "#fde047" : "#94a3b8";
+  ctx.fillRect(5.2 + rx * 1.25, -1.6, 3.4, 1.3);
+
+  // 6. Wooden Handguard + Gas Tube
+  ctx.fillStyle = "#451a03";
+  ctx.fillRect(12.2 + rx, -2.6, 6.2, 4.6);
+  ctx.fillStyle = "#b45309";
+  ctx.fillRect(12.8 + rx, -2.0, 5.0, 3.2);
+  ctx.fillStyle = "#d97706";
+  ctx.fillRect(13.0 + rx, -1.8, 4.4, 1.0);
+
+  // 7. Forward Gloved Support Hand gripping handguard
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(13.2 + rx, 0.2, 4.0, 3.2);
+  ctx.fillStyle = "#475569";
+  ctx.fillRect(13.8 + rx, 0.7, 2.8, 1.8);
+
+  // 8. Steel Barrel, Front Sight Post & Muzzle Brake
+  ctx.fillStyle = "#090d16";
+  ctx.fillRect(18.0 + rx, -2.0, 6.4, 2.8);
+  ctx.fillStyle = "#475569";
+  ctx.fillRect(18.2 + rx, -1.4, 5.8, 1.4);
+  // Front sight post
+  ctx.fillStyle = "#090d16";
+  ctx.fillRect(21.4 + rx, -4.0, 1.5, 2.2);
+  // Muzzle tip flange
+  ctx.fillStyle = "#64748b";
+  ctx.fillRect(23.6 + rx, -2.2, 1.5, 3.2);
+
+  // 9. Multi-frame Starburst Muzzle Flash + Warm Light Halo
+  if (flashTimer > 0) {
+    const fx = 25.4 + rx;
+    const fy = -0.6;
+    const fScale = 0.85 + (flashFrame % 3) * 0.16;
+    const fRot = (flashFrame - 1) * 0.24;
+
+    ctx.save();
+    ctx.translate(fx, fy);
+    ctx.rotate(fRot);
+
+    // Warm additive glow halo
+    const halo = ctx.createRadialGradient(2, 0, 1, 2, 0, 14 * fScale);
+    halo.addColorStop(0, "rgba(255, 251, 235, 0.92)");
+    halo.addColorStop(0.35, "rgba(250, 204, 21, 0.62)");
+    halo.addColorStop(0.75, "rgba(249, 115, 22, 0.22)");
+    halo.addColorStop(1, "rgba(249, 115, 22, 0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(2, 0, 14 * fScale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer orange starburst spikes
+    ctx.fillStyle = "#fb923c";
+    ctx.beginPath();
+    ctx.moveTo(-1, 0);
+    ctx.lineTo(4.5 * fScale, -5.8 * fScale);
+    ctx.lineTo(4.0 * fScale, -2.0 * fScale);
+    ctx.lineTo(13.5 * fScale, -0.5 * fScale);
+    ctx.lineTo(4.0 * fScale, 1.8 * fScale);
+    ctx.lineTo(5.2 * fScale, 5.6 * fScale);
     ctx.closePath();
     ctx.fill();
+
+    // Inner yellow flame
+    ctx.fillStyle = "#fef08a";
+    ctx.beginPath();
+    ctx.moveTo(-0.5, 0);
+    ctx.lineTo(3.2 * fScale, -3.4 * fScale);
+    ctx.lineTo(9.2 * fScale, 0);
+    ctx.lineTo(3.2 * fScale, 3.4 * fScale);
+    ctx.closePath();
+    ctx.fill();
+
+    // White hot core
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(2.2, 0, 2.3 * fScale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
+
+  // 10. Subtle reload progress micro-arc above receiver
+  if (reloadTimer > 0) {
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.65)";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(2, -7);
+    ctx.lineTo(18, -7);
+    ctx.stroke();
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(2, -7);
+    ctx.lineTo(2 + 16 * reloadProgress, -7);
+    ctx.stroke();
+  }
+
   ctx.restore();
+
+  // 11. Bone-throw overhand follow-through arc VFX
+  if (throwTimer > 0) {
+    const p = 1 - Math.max(0, Math.min(1, throwTimer / 0.24));
+    ctx.save();
+    ctx.translate(4, -39);
+    ctx.strokeStyle = `rgba(254, 240, 138, ${(1 - p) * 0.72})`;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, -1.6 + p * 0.9, -0.2 + p * 1.4);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
-function drawEquippedCannonHat(topHeadY) {
+function drawEquippedCannonHat(topHeadY, hatRecoilTimer = 0) {
   ctx.save();
+  const recoilP = hatRecoilTimer > 0 ? Math.sin((hatRecoilTimer / 0.28) * Math.PI) : 0;
+  ctx.translate(-recoilP * 2.5, -recoilP * 3.0);
+  ctx.rotate(-recoilP * 0.14);
   ctx.scale(-1, 1);
   const hatSrc = EXTRA_SPRITES?.hat?.loaded ? UBRender.unwrapDrawable(EXTRA_SPRITES.hat) : null;
   if (hatSrc) {
@@ -1341,6 +1636,13 @@ function drawEquippedCannonHat(topHeadY) {
     ctx.fillRect(-10, topHeadY - 4, 20, 4);
     ctx.fillRect(-6, topHeadY - 10, 12, 6);
   }
+  if (recoilP > 0.15) {
+    ctx.strokeStyle = `rgba(254, 240, 138, ${recoilP * 0.75})`;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(-10, topHeadY - 11, 5 + (1 - recoilP) * 7, 3 + (1 - recoilP) * 4, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -1351,17 +1653,33 @@ function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, 
   const orderList = opts.selectedOrder && opts.selectedOrder.length > 0
     ? opts.selectedOrder
     : TRAIT_ORDER.filter(id => traits[id]);
-  const headAngle = Math.max(-0.75, Math.min(0.75, opts.showAimGun ? (opts.localAimAngle ?? 0) * 0.65 : 0));
+
+  const rawAim = opts.showAimGun ? (opts.localAimAngle ?? 0) : 0;
+  // Distribute aim tilt smoothly across torso + head so the neck seam stays seamless
+  const torsoAimLean = Math.max(-0.15, Math.min(0.15, rawAim * 0.13));
+  const headPitch = Math.max(-0.24, Math.min(0.24, rawAim * 0.22));
+  const breathWave = opts.animState === "IDLE" ? Math.sin((timeSec || 0) * 3.4) : 0;
+  const breathY = breathWave * 0.85;
+  const squashX = opts.scaleX ?? 1.0;
+  const squashY = (opts.scaleY ?? 1.0) * (1 + breathWave * 0.012);
 
   ctx.save();
   ctx.translate(footX, footY);
-  ctx.scale(facing * scaleFactor, scaleFactor);
-  ctx.rotate(opts.runTilt ?? 0);
+  ctx.scale(facing * scaleFactor * squashX, scaleFactor * squashY);
+  ctx.rotate((opts.runTilt ?? 0) + (opts.hurtTilt ?? 0));
 
   if (typeof CHAR_LAYERS !== "undefined" && CHAR_LAYERS.base && CHAR_LAYERS.base.loaded) {
-    drawSpriteLayer(CHAR_LAYERS.base, -spriteW / 2, -spriteH, spriteW, spriteH, [0, 0.37, 1, 0.34]);
+    // 1. Articulated Hip-Pivoted Legs
     const legLayer = (traits.prosthesis && CHAR_LAYERS.prosthesis?.loaded) ? CHAR_LAYERS.prosthesis : CHAR_LAYERS.base;
-    drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, opts.animState ?? "IDLE", opts.animTimer ?? 0);
+    drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, opts.animState ?? "IDLE", opts.animTimer ?? 0, opts.heroVy ?? 0);
+
+    // 2. Upper Body (Waist-pivoted torso + trait overlays + seamless head)
+    ctx.save();
+    ctx.translate(0, -spriteH * 0.34 + breathY);
+    ctx.rotate(torsoAimLean);
+    ctx.translate(0, spriteH * 0.34);
+
+    drawSpriteLayer(CHAR_LAYERS.base, -spriteW / 2, -spriteH, spriteW, spriteH, [0, 0.36, 1, 0.36]);
 
     for (const traitId of orderList) {
       if (!traits[traitId] || traitId === "prosthesis" || traitId === "blind" || traitId === "deaf") continue;
@@ -1370,19 +1688,33 @@ function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, 
       }
     }
 
+    // Head with gentle natural pitch (overlapping collar keeps seam unbroken)
     ctx.save();
     ctx.translate(0, -40);
-    ctx.rotate(headAngle);
+    ctx.rotate(headPitch);
     ctx.translate(0, 40);
 
-    drawSpriteLayer(CHAR_LAYERS.base, -spriteW / 2, -spriteH, spriteW, spriteH, [0, 0, 1, 0.415]);
+    drawSpriteLayer(CHAR_LAYERS.base, -spriteW / 2, -spriteH, spriteW, spriteH, [0, 0, 1, 0.43]);
     for (const traitId of orderList) {
       if (!traits[traitId] || (traitId !== "blind" && traitId !== "deaf")) continue;
       if (CHAR_LAYERS[traitId]?.loaded) {
         drawSpriteLayer(CHAR_LAYERS[traitId], -spriteW / 2, -spriteH, spriteW, spriteH, TRAIT_BODY_ZONES[traitId] || null);
       }
     }
-    if (opts.hasMissileHat) drawEquippedCannonHat(-56);
+    if (opts.hasMissileHat) drawEquippedCannonHat(-56, opts.hatRecoilTimer || 0);
+    ctx.restore();
+
+    if (opts.showAimGun) {
+      drawAimingGunArm((opts.localAimAngle ?? 0) - torsoAimLean, {
+        isTremor: traits.tremor,
+        hasGunRecoil: opts.gunRecoil ?? false,
+        recoilKick: opts.recoilKick,
+        muzzleFlashTimer: opts.muzzleFlashTimer,
+        muzzleFlashFrame: opts.muzzleFlashFrame,
+        gunReloadTimer: opts.gunReloadTimer,
+        throwAnimTimer: opts.throwAnimTimer
+      });
+    }
     ctx.restore();
   } else {
     ctx.strokeStyle = "#1e293b";
@@ -1401,12 +1733,20 @@ function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, 
     ctx.arc(0, -48, 7.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    if (opts.hasMissileHat) drawEquippedCannonHat(-54);
+    if (opts.hasMissileHat) drawEquippedCannonHat(-54, opts.hatRecoilTimer || 0);
+    if (opts.showAimGun) {
+      drawAimingGunArm(opts.localAimAngle ?? 0, {
+        isTremor: traits.tremor,
+        hasGunRecoil: opts.gunRecoil ?? false,
+        recoilKick: opts.recoilKick,
+        muzzleFlashTimer: opts.muzzleFlashTimer,
+        muzzleFlashFrame: opts.muzzleFlashFrame,
+        gunReloadTimer: opts.gunReloadTimer,
+        throwAnimTimer: opts.throwAnimTimer
+      });
+    }
   }
 
-  if (opts.showAimGun) {
-    drawAimingGunArm(opts.localAimAngle ?? 0, opts.gunRecoil ?? false, traits.tremor);
-  }
   ctx.restore();
 }
 
@@ -1431,26 +1771,60 @@ function drawHero() {
   const time = game.elapsedTime;
   const facing = hero.facing === -1 ? -1 : 1;
   const pantY = hero.asthmaStun > 0 ? Math.sin(time * 16) * 2.5 : 0;
-  const runBobY = hero.animState === "RUN" ? Math.abs(Math.sin(hero.animTimer)) * -3.5 : 0;
-  const runTilt = hero.animState === "RUN" ? Math.sin(hero.animTimer) * 0.045 + facing * 0.04 : 0;
+  const runBobY = hero.animState === "RUN" ? Math.abs(Math.sin(hero.animTimer)) * -3.2 : 0;
+  const runTilt = hero.animState === "RUN" ? Math.sin(hero.animTimer) * 0.04 + 0.045 : 0;
   const climbBobX = hero.animState === "CLIMB" ? Math.sin(hero.animTimer) * 2.5 : 0;
-  const jumpSquashY = hero.animState === "JUMP" ? -2.5 : 0;
+  const jumpSquashY = hero.animState === "JUMP" ? -2.2 : 0;
+
+  // Squash & Stretch from jump takeoff / landing impact
+  let scaleX = 1.0, scaleY = 1.0;
+  if ((hero.landSquashTimer || 0) > 0) {
+    const p = hero.landSquashTimer / 0.15;
+    scaleX = 1 + 0.14 * p;
+    scaleY = 1 - 0.13 * p;
+  } else if ((hero.jumpStretchTimer || 0) > 0) {
+    const p = hero.jumpStretchTimer / 0.16;
+    scaleX = 1 - 0.09 * p;
+    scaleY = 1 + 0.11 * p;
+  }
+
+  const hurtTilt = (hero.hurtTiltTimer || 0) > 0
+    ? -0.22 * (hero.hurtTiltTimer / 0.28)
+    : 0;
 
   const footX = hero.x + hero.w / 2 + climbBobX;
+  const groundY = hero.y + hero.h + 1;
   const footY = hero.y + hero.h + 6 + pantY + runBobY + jumpSquashY;
   const aimAngle = Number.isFinite(hero.aimAngle) ? hero.aimAngle : 0;
   const localAimAngle = facing === 1 ? aimAngle : Math.atan2(Math.sin(aimAngle), -Math.cos(aimAngle));
 
+  // Ground contact shadow beneath feet
+  if (hero.grounded) {
+    UBRender.drawGroundShadow(ctx, footX, groundY, 15 * scaleX, 3.8, 0.34);
+  } else if (!hero.onLadder) {
+    UBRender.drawGroundShadow(ctx, footX, groundY + 4, 10, 2.5, 0.14);
+  }
+
   drawLayeredCharacter(footX, footY, 1.0, hero.traits, time, {
     facing,
     runTilt,
+    hurtTilt,
+    scaleX,
+    scaleY,
+    heroVy: hero.vy || 0,
     animState: hero.animState,
     animTimer: hero.animTimer,
     hasMissileHat: hero.hasMissileHat,
+    hatRecoilTimer: hero.hatRecoilTimer || 0,
     selectedOrder: hero.stats?.selectedOrder,
     showAimGun: game.state === "PLAY",
     localAimAngle,
-    gunRecoil: hero.gunCooldown > GUN_SHOT_INTERVAL * 0.45
+    gunRecoil: hero.gunCooldown > GUN_SHOT_INTERVAL * 0.45,
+    recoilKick: hero.recoilKick || 0,
+    muzzleFlashTimer: hero.muzzleFlashTimer || 0,
+    muzzleFlashFrame: hero.muzzleFlashFrame || 0,
+    gunReloadTimer: hero.gunReloadTimer || 0,
+    throwAnimTimer: hero.throwAnimTimer || 0
   });
 
   if (hero.traits?.asthma && (hero.asthma > 2 || hero.asthmaStun > 0)) {
@@ -1527,9 +1901,23 @@ function drawProjectilesAndAimMark() {
   const renderer = getActiveStageRenderer(game.activeScreen);
 
   for (const b of (game.bullets || [])) {
+    const spd = Math.max(1, Math.hypot(b.vx || 0, b.vy || 0));
+    const tx = b.x - ((b.vx || 0) / spd) * 11;
+    const ty = b.y - ((b.vy || 0) / spd) * 11;
+    ctx.strokeStyle = "rgba(250, 204, 21, 0.72)";
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+
     ctx.fillStyle = "#1c120c";
     ctx.beginPath();
-    ctx.arc(b.x, b.y, 3.2, 0, Math.PI * 2);
+    ctx.arc(b.x, b.y, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fef08a";
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 1.4, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -1578,7 +1966,28 @@ function drawProjectilesAndAimMark() {
   for (const p of (game.particles || [])) {
     const alpha = Math.max(0, p.life / Math.max(0.001, p.maxLife));
     ctx.globalAlpha = alpha;
-    if (p.sparkle) {
+    if (p.kind === "shell") {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot || 0);
+      ctx.fillStyle = "#d97706";
+      ctx.fillRect(-2.0, -0.9, 4.0, 1.8);
+      ctx.fillStyle = "#fef08a";
+      ctx.fillRect(-1.4, -0.6, 2.2, 0.8);
+      ctx.restore();
+    } else if (p.kind === "mag") {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot || 0);
+      ctx.fillStyle = "#18181b";
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#52525b";
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+      ctx.restore();
+    } else if (p.sparkle) {
       const r = p.size * (0.45 + 0.55 * alpha);
       ctx.strokeStyle = p.color;
       ctx.lineWidth = 1.4;

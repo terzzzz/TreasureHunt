@@ -1,7 +1,7 @@
 // Stages/003/runtime.js // Updated: 2026-12-11 (PLiCy/Firefox Safe Pixel-Buffer Canvas Cropping)
 "use strict";
 
-const STAGE003_ENEMY_HP_MULT = 2.5;
+const STAGE003_ENEMY_HP_MULT = 1.0;
 
 const STAGE003_BASE_URL = (() => {
   try {
@@ -28,12 +28,8 @@ function trackStage003Image(img) {
 }
 
 function applyStage003EnemyHpBoost(e) {
-  if (!e || e._hpBoosted003 || !e.alive || !(e.maxHp > 0)) return;
-  e._hpBoosted003 = true;
-  const boostedMax = Math.max(e.maxHp + 25, Math.round(e.maxHp * STAGE003_ENEMY_HP_MULT));
-  const delta = boostedMax - e.maxHp;
-  e.maxHp = boostedMax;
-  if (e.hp > 0) e.hp += delta;
+  // Book 03 enemy HP values are fixed constants (Snake 50, Dartman 75, Scorpion 90, Sand Worm 1300)
+  if (e) e._hpBoosted003 = true;
 }
 
 function copyCanvasRegion003(src, sx, sy, sw, sh) {

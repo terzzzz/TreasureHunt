@@ -39,11 +39,8 @@ const ENEMY_KINDS_003 = new Set(["snake", "scorpion", "dartman", "sandworm"]);
 
 function createEnemyInstance003(kind, centerX, floorY, minX, maxX, transitions = 0, isBoss = false) {
   if (isBoss || kind === "sandworm") {
-    const diffMult = (typeof setup !== "undefined" && setup.difficulty === "ULTIMATE")
-      ? 1.45
-      : ((typeof setup !== "undefined" && setup.difficulty === "HARD") ? 1.2 : 1.0);
     const w = 216, h = 104;
-    const bossHp = Math.round(1600 * diffMult);
+    const bossHp = 1300;
     return UBProcgen.createEnemyBase({
       kind: "sandworm",
       isBoss: true,
@@ -52,8 +49,8 @@ function createEnemyInstance003(kind, centerX, floorY, minX, maxX, transitions =
       y: floorY - h,
       w, h,
       hp: bossHp, maxHp: bossHp,
-      atk: 24,
-      contactDamage: 18,
+      atk: 16,
+      contactDamage: 14,
       scoreValue: 5000,
       state: "WALK",
       stateTimer: 0,
@@ -73,7 +70,7 @@ function createEnemyInstance003(kind, centerX, floorY, minX, maxX, transitions =
       x: Math.round(centerX - w * 0.5),
       y: floorY - h,
       w, h,
-      hp: 28, maxHp: 28,
+      hp: 50, maxHp: 50,
       atk: 8,
       contactDamage: 0,
       scoreValue: 300,
@@ -93,7 +90,7 @@ function createEnemyInstance003(kind, centerX, floorY, minX, maxX, transitions =
       x: Math.round(centerX - w * 0.5),
       y: floorY - h,
       w, h,
-      hp: 52, maxHp: 52,
+      hp: 90, maxHp: 90,
       atk: 12,
       contactDamage: 0,
       scoreValue: 500,
@@ -113,13 +110,13 @@ function createEnemyInstance003(kind, centerX, floorY, minX, maxX, transitions =
     x: Math.round(centerX - w * 0.5),
     y: floorY - h,
     w, h,
-    hp: 38, maxHp: 38,
+    hp: 75, maxHp: 75,
     atk: 7,
     contactDamage: 0,
     scoreValue: 400,
     state: "PATROL",
     stateTimer: 0,
-    shootCooldown: 0.45,
+    shootCooldown: 0.65,
     deadTimer: 0,
     patrolMinX: minX,
     patrolMaxX: maxX
@@ -584,8 +581,20 @@ function populateLandscapePickups003(scr, rng, stageIndex = 0) {
   }
 
   if (stageIndex > 0 && stageIndex % BOOK003_CFG.chickenEveryNFloors === 0 && pool.length > 0) {
-    const sp = rng.pick(pool);
-    scr.pickups.push(UBProcgen.createPickup("chicken", sp.x - 17, sp.y - 26, 34, 26));
+    const chosenChickens = [];
+    const shuffledPool = rng.shuffle([...pool]);
+    for (const cand of shuffledPool) {
+      if (chosenChickens.length >= 2) break;
+      if (chosenChickens.every(c => Math.hypot(c.x - cand.x, c.y - cand.y) >= 64)) {
+        chosenChickens.push(cand);
+      }
+    }
+    while (chosenChickens.length < 2 && shuffledPool.length > 0) {
+      chosenChickens.push(shuffledPool[chosenChickens.length % shuffledPool.length]);
+    }
+    for (const sp of chosenChickens) {
+      scr.pickups.push(UBProcgen.createPickup("chicken", sp.x - 17, sp.y - 26, 34, 26));
+    }
   }
 
   if (scr.roomType !== "START") {
@@ -686,7 +695,10 @@ function generateBoss003(transitions = 10) {
     ladders: [],
     darts: [],
     mucusBalls: [],
-    pickups: [],
+    pickups: [
+      UBProcgen.createPickup("chicken", innerLeft + 56, upperBridgeY - 26, 34, 26),
+      UBProcgen.createPickup("chicken", innerRight - 90, upperBridgeY - 26, 34, 26)
+    ],
     canyonProps: [
       { kind: "stone_pillar", x: innerLeft + 74, y: bottomFloorY, maxH: 148 },
       { kind: "stone_pillar", x: innerRight - 74, y: bottomFloorY, maxH: 148 }

@@ -28,7 +28,7 @@ function createEnemyInstance001(kind, centerX, floorY, minX, maxX, transitions =
 
   if (isBoss) {
     const w = 84, h = 138;
-    const hp = Math.round(680 * (1 + transitions * 0.03));
+    const hp = 885;
     const atk = Math.round(24 * atkMult);
     return UBProcgen.createEnemyBase({
       kind: "giant",
@@ -648,9 +648,30 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
       }
     }
 
-    if (stageIndex > 0 && stageIndex % 10 === 0 && enemies.length > 0) {
-      const host = enemies[enemies.length - 1];
-      pickups.push(UBProcgen.createPickup("chicken", host.x + host.w * 0.5 - 16, host.y + host.h - 28, 32, 28));
+    if (stageIndex > 0 && stageIndex % 10 === 0) {
+      const chickenSpots = [];
+      for (const en of enemies) {
+        chickenSpots.push({ x: en.x + en.w * 0.5 - 16, y: en.y + en.h - 28 });
+      }
+      for (const z of spawnZones) {
+        if ((z.x2 - z.x1) >= 48) {
+          chickenSpots.push({ x: Math.round((z.x1 + z.x2) * 0.5 - 16), y: z.y - 28 });
+        }
+      }
+      const chosenChickens = [];
+      for (let i = chickenSpots.length - 1; i >= 0 && chosenChickens.length < 2; i--) {
+        const cand = chickenSpots[i];
+        if (chosenChickens.every(c => Math.hypot(c.x - cand.x, c.y - cand.y) >= 64)) {
+          chosenChickens.push(cand);
+        }
+      }
+      while (chosenChickens.length < 2 && chickenSpots.length > 0) {
+        const base = chickenSpots[chosenChickens.length % chickenSpots.length];
+        chosenChickens.push({ x: base.x + chosenChickens.length * 44, y: base.y });
+      }
+      for (const sp of chosenChickens) {
+        pickups.push(UBProcgen.createPickup("chicken", sp.x, sp.y, 32, 28));
+      }
     }
 
     const validCrownZones = spawnZones.filter(z => (z.x2 - z.x1) >= 48);
@@ -715,7 +736,15 @@ function generateProceduralScreen001(runSeed, stageIndex = 1) {
     solids: fallbackSolids,
     oneWay: fallbackOneWay,
     ladders: fallbackLadders,
-    pickups: [UBProcgen.createPickup("crown", 480, Y2 - 30, 28, 26)],
+    pickups: [
+      UBProcgen.createPickup("crown", 480, Y2 - 30, 28, 26),
+      ...(stageIndex > 0 && stageIndex % 10 === 0
+        ? [
+            UBProcgen.createPickup("chicken", 340, Y1 - 28, 32, 28),
+            UBProcgen.createPickup("chicken", 560, Y2 - 28, 32, 28)
+          ]
+        : [])
+    ],
     enemies: [
       createEnemyInstance001("blade", 360, Y1, 200, 465, stageIndex, false),
       createEnemyInstance001("knifer", 560, Y2, 320, 660, stageIndex, false)

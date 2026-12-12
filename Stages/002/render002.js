@@ -357,13 +357,26 @@ function drawWolfEnemy(targetCtx, e) {
     targetCtx.restore();
   }
 
+  const footY = e.y + e.h;
+  const hitP = (e.hitSquashTimer || 0) > 0 ? (e.hitSquashTimer / 0.14) : 0;
+  const isWindup = e.aiState === "LEAP_WINDUP";
+  const sx = (isWindup ? 1.10 : 1.0) + hitP * 0.12;
+  const sy = (isWindup ? 0.86 : 1.0) - hitP * 0.11;
+
+  if (e.alive) {
+    UBRender.drawGroundShadow(targetCtx, cx, footY + 1, e.w * (e.aiState === "LEAP" ? 0.34 : 0.50), 4.0, e.aiState === "LEAP" ? 0.16 : 0.32);
+  }
+
   targetCtx.save();
+  targetCtx.translate(cx, footY);
+  targetCtx.scale(sx, sy);
+  targetCtx.translate(-cx, -footY);
   if (spriteSrc) {
     const h = Math.round(e.h * 1.18);
     const w = Math.max(e.w, Math.round(h * (spriteSrc.naturalWidth || spriteSrc.width || e.w) / Math.max(1, spriteSrc.naturalHeight || spriteSrc.height || 1)));
     if (e.hurtTimer > 0) targetCtx.filter = "brightness(1.85) saturate(1.6)";
     else if (e.stunTimer > 0) targetCtx.filter = "sepia(0.6) brightness(1.25)";
-    UBRender.drawFlipped(targetCtx, spriteSrc, cx - w / 2, e.y + e.h - h, w, h, face !== WOLF_SPRITE_NATIVE_FACING);
+    UBRender.drawFlipped(targetCtx, spriteSrc, cx - w / 2, footY - h, w, h, face !== WOLF_SPRITE_NATIVE_FACING);
   } else {
     targetCtx.fillStyle = alpha ? "#e2e8f0" : "#93c5fd";
     targetCtx.fillRect(e.x, e.y + 8, e.w, e.h - 8);
@@ -372,17 +385,29 @@ function drawWolfEnemy(targetCtx, e) {
   }
   targetCtx.restore();
 
-  if (e.aiState === "LEAP") {
+  if (e.alive && isWindup) {
+    const wp = 1 - Math.max(0, Math.min(1, (e.aiTimer || 0) / 0.20));
+    UBRender.drawTelegraphGlint(targetCtx, cx + face * (e.w * 0.34), e.y + e.h * 0.30, alpha ? "#38bdf8" : "#f87171", wp, alpha ? 13 : 10);
+  }
+
+  if (e.alive && e.aiState === "LEAP") {
     targetCtx.save();
-    targetCtx.strokeStyle = alpha ? "rgba(224,242,254,0.85)" : "rgba(56,189,248,0.8)";
-    targetCtx.lineWidth = 2.5;
+    targetCtx.translate(face > 0 ? e.x + e.w + 4 : e.x - 4, e.y + e.h * 0.45);
+    if (face < 0) targetCtx.scale(-1, 1);
+    targetCtx.strokeStyle = alpha ? "rgba(224,242,254,0.9)" : "rgba(56,189,248,0.85)";
+    targetCtx.lineWidth = 2.6;
     targetCtx.beginPath();
-    targetCtx.arc(face > 0 ? e.x + e.w + 6 : e.x - 6, e.y + e.h * 0.45, 14, -0.7, 0.7);
+    targetCtx.arc(0, 0, 14, -0.75, 0.75);
+    targetCtx.stroke();
+    targetCtx.strokeStyle = "rgba(255,255,255,0.8)";
+    targetCtx.lineWidth = 1.3;
+    targetCtx.beginPath();
+    targetCtx.arc(2, 0, 17, -0.55, 0.55);
     targetCtx.stroke();
     targetCtx.restore();
   }
 
-  if (e.hp < e.maxHp || alpha) {
+  if (e.alive && (e.hp < e.maxHp || alpha)) {
     UBRender.drawHpBar(targetCtx, cx, e.y - 12, alpha ? 48 : 38, e.hp, e.maxHp,
       (e.stunTimer || 0) > 0 ? "#fde047" : (alpha ? "#38bdf8" : "#f87171"), { border: true });
   }
@@ -395,20 +420,38 @@ function drawBowmanEnemy(targetCtx, e) {
   const name = isStunned ? "stun" : ({ STUN: "stun", DRAW1: "draw1", DRAW2: "draw2", AIM: "aim", FIRE: "fire" }[e.aiState] || "idle");
   const spriteSrc = UBRender.unwrapDrawable(f && (f[name] || f.idle));
   const cx = e.x + e.w / 2;
+  const footY = e.y + e.h;
+  const face = e.facing || -1;
+  const hitP = (e.hitSquashTimer || 0) > 0 ? (e.hitSquashTimer / 0.14) : 0;
+  const sx = 1 + hitP * 0.12;
+  const sy = 1 - hitP * 0.11;
+  const fireRecoilX = e.aiState === "FIRE" ? -face * 2.5 : 0;
+
+  if (e.alive) {
+    UBRender.drawGroundShadow(targetCtx, cx, footY + 1, e.w * 0.48, 3.8, 0.32);
+  }
 
   if (spriteSrc) {
     const h = Math.round(e.h * (isStunned ? 1.04 : 1.12));
     const w = Math.max(e.w, Math.round(h * (spriteSrc.naturalWidth || spriteSrc.width || e.w) / Math.max(1, spriteSrc.naturalHeight || spriteSrc.height || 1)));
     targetCtx.save();
+    targetCtx.translate(cx + fireRecoilX, footY);
+    targetCtx.scale(sx, sy);
+    targetCtx.translate(-cx, -footY);
     if (e.hurtTimer > 0) targetCtx.filter = "brightness(1.8)";
-    UBRender.drawFlipped(targetCtx, spriteSrc, cx - w / 2, e.y + e.h - h, w, h, (e.facing || -1) !== BOWMAN_SPRITE_NATIVE_FACING);
+    UBRender.drawFlipped(targetCtx, spriteSrc, cx - w / 2, footY - h, w, h, face !== BOWMAN_SPRITE_NATIVE_FACING);
     targetCtx.restore();
   } else {
     targetCtx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#334155";
     targetCtx.fillRect(e.x, e.y, e.w, e.h);
   }
 
-  if (e.hp < e.maxHp || isStunned) {
+  if (e.alive && !isStunned && e.aiState === "AIM") {
+    const aimP = 1 - Math.max(0, Math.min(1, (e.aiTimer || 0) / 0.34));
+    UBRender.drawTelegraphGlint(targetCtx, cx + face * 16, e.y + e.h * 0.36, "#38bdf8", aimP, 11);
+  }
+
+  if (e.alive && (e.hp < e.maxHp || isStunned)) {
     UBRender.drawHpBar(targetCtx, cx, e.y - 10, 36, e.hp, e.maxHp,
       isStunned ? "#fde047" : (e.aiState === "AIM" ? "#38bdf8" : "#f87171"), { border: true });
   }
@@ -731,13 +774,17 @@ function drawYetiBoss(targetCtx, e) {
   }
 
   const cx = e.x + e.w / 2;
+  const hitP = (e.hitSquashTimer || 0) > 0 ? (e.hitSquashTimer / 0.14) : 0;
+  const sx = 1 + hitP * 0.08;
+  const sy = 1 - hitP * 0.07;
+
   targetCtx.save();
   targetCtx.translate(cx, e.y + e.h);
-  targetCtx.fillStyle = "rgba(15,23,42,0.28)";
+  targetCtx.fillStyle = "rgba(15,23,42,0.30)";
   targetCtx.beginPath();
-  targetCtx.ellipse(0, -2, e.w * 0.54, 8, 0, 0, Math.PI * 2);
+  targetCtx.ellipse(0, -2, e.w * 0.56, 8.5, 0, 0, Math.PI * 2);
   targetCtx.fill();
-  targetCtx.scale(e.facing || 1, 1);
+  targetCtx.scale((e.facing || 1) * sx, sy);
 
   if (frame) {
     const scale = Math.max(e.h * 1.12, 108) / Math.max(1, walk?.[0]?.h || frame.h);
@@ -752,8 +799,16 @@ function drawYetiBoss(targetCtx, e) {
   }
   targetCtx.restore();
 
-  UBRender.drawHpBar(targetCtx, cx, e.y - 16, Math.max(76, e.w), e.hp, e.maxHp,
-    e.stunTimer > 0 ? "#fde047" : "#38bdf8", { h: 6, border: true });
+  if (e.alive && state === "MELEE" && (e.attackFrame || 0) <= 1) {
+    UBRender.drawTelegraphGlint(targetCtx, cx + (e.facing || 1) * 28, e.y + e.h * 0.36, "#7dd3fc", 0.55, 15);
+  } else if (e.alive && state === "SUMMON" && (e.summonFrame || 0) <= 1) {
+    UBRender.drawTelegraphGlint(targetCtx, cx, e.y + 16, "#38bdf8", 0.65, 18);
+  }
+
+  if (e.alive) {
+    UBRender.drawHpBar(targetCtx, cx, e.y - 16, Math.max(76, e.w), e.hp, e.maxHp,
+      e.stunTimer > 0 ? "#fde047" : "#38bdf8", { h: 6, border: true });
+  }
 }
 
 function drawStage002TreasurePickup(targetCtx, p, bob) {

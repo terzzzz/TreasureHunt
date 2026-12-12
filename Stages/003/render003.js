@@ -51,7 +51,7 @@ function drawStage003TreasurePickup(p, bob) {
 // ============================================================================
 
 function getSnakeFrameIndex003(e, now) {
-  if (e.state === "COILED") return 0;
+  if (e.state === "COILED" || e.state === "POST_HIT_IDLE") return 0;
   if (e.state === "ALERT") return 1;
   const cycle = [2, 3, 4, 3];
   return cycle[Math.floor(((e.animTimer || 0) > 0 ? e.animTimer : now) * 9) % cycle.length];
@@ -64,10 +64,15 @@ function drawSnakeEnemy003(e) {
   const frameIdx = getSnakeFrameIndex003(e, now);
   const frame = frames?.[frameIdx] || null;
   const facing = e.facing === -1 ? -1 : 1;
+  const hitP = (e.hitSquashTimer || 0) > 0 ? (e.hitSquashTimer / 0.14) : 0;
+
+  if (e.alive) {
+    UBRender.drawGroundShadow(ctx, e.x + e.w * 0.5, e.y + e.h + 1, e.w * 0.44, 3.2, 0.30);
+  }
 
   ctx.save();
   ctx.translate(e.x + (facing === 1 ? e.w - 38 : 38), e.y + e.h);
-  if (facing === -1) ctx.scale(-1, 1);
+  ctx.scale(facing * (1 + hitP * 0.10), 1 - hitP * 0.14);
 
   if (frame) {
     const targetH = frameIdx === 0 ? 25 : (frameIdx === 1 ? 26 : 21);
@@ -81,10 +86,15 @@ function drawSnakeEnemy003(e) {
   }
   ctx.restore();
 
-  if (e.hp < e.maxHp || e.state !== "COILED") {
+  if (e.alive && e.state === "ALERT") {
+    const ap = 1 - Math.max(0, Math.min(1, (e.stateTimer || 0) / 0.26));
+    UBRender.drawTelegraphGlint(ctx, facing === 1 ? e.x + e.w - 8 : e.x + 8, e.y + 4, "#4ade80", ap, 9);
+  }
+
+  if (e.alive && (e.hp < e.maxHp || e.state !== "COILED")) {
     UBRender.drawHpBar(ctx, e.x + e.w * 0.5, e.y - 10, 46, e.hp, e.maxHp, (e.stunTimer || 0) > 0 ? "#fde047" : "#22c55e");
   }
-  if ((e.stunTimer || 0) > 0 && typeof drawEnemyStunStars === "function") drawEnemyStunStars(e);
+  if (e.alive && (e.stunTimer || 0) > 0 && typeof drawEnemyStunStars === "function") drawEnemyStunStars(e);
   return true;
 }
 
@@ -135,10 +145,13 @@ function drawScorpionEnemy003(e) {
     else { frame = isMoving ? slices.walk[Math.floor(e._walkClock003) % slices.walk.length] : slices.walk[0]; }
   }
 
+  const scorpHitP = !isDead && (e.hitSquashTimer || 0) > 0 ? (e.hitSquashTimer / 0.14) : 0;
+  UBRender.drawGroundShadow(ctx, e.x + e.w * 0.5, e.y + e.h + 1, e.w * 0.48, 3.6, 0.30 * deadAlpha);
+
   ctx.save();
   if (isDead) ctx.globalAlpha = deadAlpha;
   ctx.translate(e.x + e.w * 0.5, e.y + e.h);
-  if (facing === -1) ctx.scale(-1, 1);
+  ctx.scale(facing * (1 + scorpHitP * 0.12), 1 - scorpHitP * 0.12);
 
   if (frame) {
     const drawnW = Math.round(targetH * (frame.width / Math.max(1, frame.height)));
@@ -160,6 +173,9 @@ function drawScorpionEnemy003(e) {
       ctx.beginPath();
       ctx.arc(tipX, tipY, r, 0, Math.PI * 2);
       ctx.fill();
+      if (!isThrust) {
+        UBRender.drawTelegraphGlint(ctx, tipX, tipY, "#4ade80", 0.5 + 0.4 * Math.sin(now * 22), 10);
+      }
     }
   } else {
     ctx.fillStyle = isDead ? "#374151" : (e.hurtTimer > 0 ? "#ef4444" : "#18181b");
@@ -224,10 +240,13 @@ function drawDartmanEnemy003(e) {
     else { frame = isMoving ? slices.walk[Math.floor(e._walkClock003) % slices.walk.length] : slices.walk[0]; }
   }
 
+  const dartHitP = !isDead && (e.hitSquashTimer || 0) > 0 ? (e.hitSquashTimer / 0.14) : 0;
+  UBRender.drawGroundShadow(ctx, e.x + e.w * 0.5, e.y + e.h + 1, e.w * 0.52, 3.8, 0.30 * deadAlpha);
+
   ctx.save();
   if (isDead) ctx.globalAlpha = deadAlpha;
   ctx.translate(e.x + e.w * 0.5, e.y + e.h);
-  if (facing === -1) ctx.scale(-1, 1);
+  ctx.scale(facing * (1 + dartHitP * 0.12), 1 - dartHitP * 0.11);
 
   if (frame) {
     const drawnW = Math.round(targetH * (frame.width / Math.max(1, frame.height)));
@@ -248,6 +267,9 @@ function drawDartmanEnemy003(e) {
       ctx.beginPath();
       ctx.arc(muzzleX, muzzleY, r, 0, Math.PI * 2);
       ctx.fill();
+      if (shootPhase === 1) {
+        UBRender.drawTelegraphGlint(ctx, muzzleX, muzzleY, "#86efac", 0.5 + 0.4 * Math.sin(now * 24), 9);
+      }
     }
   } else {
     ctx.fillStyle = isDead ? "#57534e" : (e.hurtTimer > 0 ? "#ef4444" : "#a88b6c");
@@ -392,10 +414,13 @@ function drawSandWormBoss003(e) {
   }
 
   const centerX = e.x + e.w * 0.5;
+  const wormHitP = !isDead && (e.hitSquashTimer || 0) > 0 ? (e.hitSquashTimer / 0.14) : 0;
+  UBRender.drawGroundShadow(ctx, centerX, e.y + e.h + 1, e.w * 0.48, 8.5, 0.36 * deadAlpha);
+
   ctx.save();
   if (isDead) ctx.globalAlpha = deadAlpha;
   ctx.translate(centerX, e.y + e.h);
-  if (e.facing === -1) ctx.scale(-1, 1);
+  ctx.scale((e.facing === -1 ? -1 : 1) * (1 + wormHitP * 0.05), 1 - wormHitP * 0.06);
 
   if (slices) {
     const frame = isDead
@@ -407,6 +432,23 @@ function drawSandWormBoss003(e) {
     UBRender.drawSpriteWithFlash(ctx, frame, drawX, -targetH + 2, drawnW, targetH, isDead ? 0 : e.hurtTimer);
   } else {
     drawProceduralSandWorm003(e, now, isDead, shootPhase, deadStage);
+  }
+
+  // Venom plasma charge glow inside mouth during SHOOT anticipation
+  if (!isDead && (shootPhase === 0 || shootPhase === 1)) {
+    const mx = e.w * 0.40;
+    const my = -e.h * 0.52;
+    const chargeR = shootPhase === 0 ? 16 : 24;
+    const pulse = 0.75 + 0.25 * Math.sin(now * 26);
+    const glow = ctx.createRadialGradient(mx, my, 2, mx, my, chargeR);
+    glow.addColorStop(0.0, `rgba(220, 252, 231, ${0.95 * pulse})`);
+    glow.addColorStop(0.45, `rgba(74, 222, 128, ${0.65 * pulse})`);
+    glow.addColorStop(1.0, "rgba(22, 163, 74, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(mx, my, chargeR, 0, Math.PI * 2);
+    ctx.fill();
+    UBRender.drawTelegraphGlint(ctx, mx, my, "#4ade80", shootPhase === 0 ? 0.45 : 0.85, 14);
   }
   ctx.restore();
 
@@ -738,27 +780,62 @@ const stage003Renderer = {
       ctx.restore();
     }
 
-    // Status banners (Poison / Mucus Slow / Poison Healed)
+    // Compact status pills (tucked in top-left below header so they don't obstruct playfield)
     const { camX, camY, viewW } = getCameraViewport003();
     const isPortrait = typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait;
-    const bannerTop = camY + (isPortrait ? 92 : 56);
+    const pillTop = camY + (isPortrait ? 86 : 48);
+    const pillLeft = camX + 10;
     const isPoisoned = typeof hero !== "undefined" && hero && hero.poisoned && game.state === "PLAY";
     const isMucusSlowed = typeof hero !== "undefined" && hero && (hero.mucusSlowTimer || 0) > 0 && game.state === "PLAY";
 
+    const drawMiniStatusPill = (x, y, text, bg, border, fg, alpha = 0.88) => {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = "bold 9px monospace";
+      const tw = Math.ceil(ctx.measureText(text).width);
+      const pw = tw + 12;
+      const ph = 15;
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, pw, ph, 4);
+      else ctx.rect(x, y, pw, ph);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = fg;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, x + pw * 0.5, y + ph * 0.52);
+      ctx.restore();
+      return pw;
+    };
+
+    let nextPillX = pillLeft;
     if (isPoisoned) {
-      UBRender.drawStatusBanner(ctx, camX, bannerTop, viewW,
-        `POISON 中毒 (-3 HP / ${Math.max(0, Number(hero.poisonTimer ?? 15)).toFixed(1)}s)`,
-        { maxW: 220, bg: "rgba(20, 83, 45, 0.88)", border: "#4ade80", color: "#bbf7d0" });
+      const sec = Math.ceil(Math.max(0, Number(hero.poisonTimer ?? 15)));
+      const wUsed = drawMiniStatusPill(
+        nextPillX, pillTop,
+        `PSN ${sec}s`,
+        "rgba(20, 83, 45, 0.82)", "#4ade80", "#bbf7d0"
+      );
+      nextPillX += wUsed + 5;
     }
     if (isMucusSlowed) {
-      UBRender.drawStatusBanner(ctx, camX, bannerTop + (isPoisoned ? 24 : 0), viewW,
-        `MUCUS SLOW 黏液減速 (-20% SPD / ${Math.max(0, Number(hero.mucusSlowTimer || 0)).toFixed(1)}s)`,
-        { maxW: 248, bg: "rgba(26, 46, 5, 0.90)", border: "#a3e635", color: "#ecfccb" });
+      const sec = Math.max(0, Number(hero.mucusSlowTimer || 0)).toFixed(1);
+      drawMiniStatusPill(
+        nextPillX, pillTop,
+        `SLW ${sec}s`,
+        "rgba(26, 46, 5, 0.84)", "#a3e635", "#ecfccb"
+      );
     }
     if (scr && scr.poisonHealedBannerTimer > 0) {
-      UBRender.drawStatusBanner(ctx, camX, bannerTop + 4, viewW,
-        "POISON HEALED • 毒素已解除 • 毒解除",
-        { maxW: 290, h: 26, lineWidth: 2, font: "bold 12px sans-serif", bg: "rgba(6, 78, 59, 0.88)", border: "#34d399", color: "#a7f3d0", alpha: Math.min(1, scr.poisonHealedBannerTimer * 1.5) });
+      drawMiniStatusPill(
+        pillLeft, pillTop + (isPoisoned || isMucusSlowed ? 18 : 0),
+        "CURED 毒解除",
+        "rgba(6, 78, 59, 0.84)", "#34d399", "#a7f3d0",
+        Math.min(0.92, scr.poisonHealedBannerTimer * 1.4)
+      );
     }
 
     // Screen-pinned notebook header via shared core renderer

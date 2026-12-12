@@ -42,18 +42,21 @@ function isSandStageActive003(scr) {
   return id === "003";
 }
 
-function hitHero003(dmg, vx, vy, invulnSec, knockScale = 0.55) {
+function hitHero003(dmg, vx, vy, invulnSec = 1.0, knockScale = 0.55, attacker = null) {
   if (typeof applyControlledHeroHit003 === "function") {
-    applyControlledHeroHit003(dmg, vx, vy, invulnSec);
+    applyControlledHeroHit003(dmg, vx, vy, invulnSec, attacker);
     return;
   }
-  if (typeof damageHero === "function") {
+  if (typeof damageHero === "function" && invulnSec > 0) {
     const dir = vx >= 0 ? 1 : -1;
-    damageHero(dmg, vx === 0 ? 0 : dir, knockScale, invulnSec > 0 ? 0.2 : 0);
+    damageHero(dmg, vx === 0 ? 0 : dir, knockScale, 0.2, attacker);
     return;
   }
   hero.hp = Math.max(0, (hero.hp || 0) - dmg);
-  if (invulnSec > 0) hero.invulnTimer = invulnSec;
+  if (invulnSec > 0) hero.invulnTimer = 1.0;
+  if (attacker && typeof UBPhysics !== "undefined" && typeof UBPhysics.triggerPostHitIdle === "function") {
+    UBPhysics.triggerPostHitIdle(attacker);
+  }
   if (hero.hp <= 0) {
     game.state = "GAMEOVER";
     if (typeof SFX !== "undefined" && typeof SFX.syncBgm === "function") SFX.syncBgm();
@@ -169,9 +172,9 @@ function stepMucusSlow003(dt) {
 }
 
 // ============================================================================
-// SAND WORM MUCUS BALL PROJECTILE (32x32, 24 DMG + 20% Slow 4s)
+// SAND WORM MUCUS BALL PROJECTILE (32x32, 16 * atkMult DMG + 20% Slow 4s)
 // ============================================================================
-function spawnWormMucusBall003(scr, boss) {
+function spawnWormMucusBall003(scr, boss, atkMult = 1) {
   if (!scr || !boss) return;
   if (!Array.isArray(scr.mucusBalls)) scr.mucusBalls = [];
 
@@ -193,10 +196,12 @@ function spawnWormMucusBall003(scr, boss) {
   const dist = Math.max(1, Math.hypot(dx, dy));
   const flightTime = Math.max(0.25, Math.min(1.5, dist / speed));
   const gravity = 115;
+  const scaledDmg = Math.max(10, Math.round((boss.atk || 16) * (Number.isFinite(atkMult) ? atkMult : 1)));
 
   scr.mucusBalls.push({
     kind: "mucus_ball",
     owner: "sandworm",
+    ownerRef: boss,
     x: Math.round(mouthCenterX - ballSize * 0.5),
     y: Math.round(mouthCenterY - ballSize * 0.5),
     w: ballSize,
@@ -205,7 +210,7 @@ function spawnWormMucusBall003(scr, boss) {
     vy: (dy / flightTime) - 0.5 * gravity * flightTime,
     gravity,
     facing,
-    damage: 24,
+    damage: scaledDmg,
     slowDuration: 4.0,
     state: "FLY",
     impactTimer: 0,
@@ -299,7 +304,7 @@ function stepWormMucusBalls003(scr, dt) {
       if (rectsOverlap(ballBox, { x: hero.x, y: hero.y, w: hero.w || 36, h: hero.h || 54 })) {
         if ((hero.invulnTimer || 0) <= 0) {
           const kbDir = (b.vx || 0) >= 0 ? 1 : -1;
-          hitHero003(b.damage || 24, kbDir * 95, -135, 0.65, 0.55);
+          hitHero003(b.damage || 16, kbDir * 95, -135, 1.0, 0.55, b.ownerRef || null);
         }
         applyMucusSlow003(b.slowDuration || 4.0);
         triggerMucusImpact003(b, "AIR");
@@ -380,7 +385,7 @@ function stepSandWormBoss003(e, scr, atkMult) {
 
     if (!e._shotFiredThisCycle && e.shootTimer >= 0.30) {
       e._shotFiredThisCycle = true;
-      spawnWormMucusBall003(scr, e);
+      spawnWormMucusBall003(scr, e, atkMult);
     }
     if (e.shootTimer >= 0.88) {
       e.state = "WALK";
@@ -421,8 +426,8 @@ function stepSandWormBoss003(e, scr, atkMult) {
     const bodyBox = { x: e.x + 16, y: e.y + 14, w: e.w - 32, h: e.h - 14 };
     if (rectsOverlap(bodyBox, { x: hero.x, y: hero.y, w: hero.w || 36, h: hero.h || 54 })) {
       const kbDir = heroCx >= bossCx ? 1 : -1;
-      const dmg = Math.max(12, Math.round((e.contactDamage || 18) * (atkMult || 1)));
-      hitHero003(dmg, kbDir * 180, -210, 0.8, 0.85);
+      const dmg = Math.max(10, Math.round((e.contactDamage || 14) * (atkMult || 1)));
+      hitHero003(dmg, kbDir * 180, -210, 1.0, 0.85, e);
     }
   }
   return true;
@@ -434,18 +439,20 @@ function spawnPoisonDart003(scr, e, atkMult = 1) {
 
   const facing = e.facing === -1 ? -1 : 1;
   const dartW = 18, dartH = 6;
+  const dartSpd = (typeof BOOK003_DARTMAN_CFG !== "undefined" && BOOK003_DARTMAN_CFG.dartSpeed) || 240;
   scr.darts.push({
     kind: "poison_dart",
     owner: "dartman",
+    ownerRef: e,
     x: facing === 1 ? (e.x + (e.w || 34) + 6) : (e.x - dartW - 6),
     y: e.y + Math.round((e.h || 56) * 0.24),
     w: dartW,
     h: dartH,
-    vx: facing * 340,
+    vx: facing * dartSpd,
     vy: 0,
     facing,
     damage: Math.max(4, Math.round(7 * (atkMult || 1))),
-    life: 3.2
+    life: 3.5
   });
 
   if (typeof SFX !== "undefined" && typeof SFX.beep === "function") {
@@ -478,7 +485,7 @@ function stepPoisonDarts003(scr, dt) {
       const dw = d.w || 18, dh = d.h || 6;
       if (rectsOverlap({ x: d.x, y: d.y, w: dw, h: dh }, { x: hero.x, y: hero.y, w: hero.w || 36, h: hero.h || 54 })) {
         const kbDir = (d.vx || 0) >= 0 ? 1 : -1;
-        hitHero003(d.damage || 7, kbDir * 22, 0, 0.55, 0.2);
+        hitHero003(d.damage || 7, kbDir * 22, 0, 1.0, 0.2, d.ownerRef || null);
         applyPoison003();
 
         if (Array.isArray(game.particles)) {

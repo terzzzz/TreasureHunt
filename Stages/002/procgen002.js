@@ -42,7 +42,7 @@ function createEnemyInstance002(kind, centerX, floorY, minX, maxX, transitions =
 
   if (isBoss) {
     const w = 84, h = 138;
-    const hp = Math.round(720 * (1 + transitions * 0.03));
+    const hp = 936;
     const atk = Math.round(25 * atkMult);
     return UBProcgen.createEnemyBase({
       kind: "giant",
@@ -91,7 +91,7 @@ function createEnemyInstance002(kind, centerX, floorY, minX, maxX, transitions =
       alerted: false,
       minX, maxX,
       hp: 35, maxHp: 35,
-      atk: 5,
+      atk: Math.max(5, Math.round(5 * atkMult)),
       scoreValue: 200,
       aiState: "IDLE",
       aiTimer: 0
@@ -579,9 +579,33 @@ function generateFloor002(runSeed, stageIndex = 1) {
       }
     }
 
-    if (stageIndex > 0 && stageIndex % 10 === 0 && enemies.length > 0) {
-      const host = enemies[enemies.length - 1];
-      pickups.push(UBProcgen.createPickup("chicken", host.x + host.w * 0.5 - 16, host.y + host.h - 28, 32, 28));
+    if (stageIndex > 0 && stageIndex % 10 === 0) {
+      const chickenSpots = [];
+      for (const en of enemies) {
+        if (en.kind !== "yeti_hand") {
+          chickenSpots.push({ x: en.x + en.w * 0.5 - 16, y: en.y + en.h - 28 });
+        }
+      }
+      for (const p of oneWay) {
+        chickenSpots.push({ x: Math.round(p.x + p.w * 0.5 - 16), y: p.y - 28 });
+      }
+      for (const en of enemies) {
+        chickenSpots.push({ x: en.x + en.w * 0.5 - 16, y: en.y + en.h - 28 });
+      }
+      const chosenChickens = [];
+      for (const cand of chickenSpots) {
+        if (chosenChickens.length >= 2) break;
+        if (chosenChickens.every(c => Math.hypot(c.x - cand.x, c.y - cand.y) >= 64)) {
+          chosenChickens.push(cand);
+        }
+      }
+      while (chosenChickens.length < 2 && chickenSpots.length > 0) {
+        const base = chickenSpots[chosenChickens.length % chickenSpots.length];
+        chosenChickens.push({ x: base.x + chosenChickens.length * 44, y: base.y });
+      }
+      for (const sp of chosenChickens) {
+        pickups.push(UBProcgen.createPickup("chicken", sp.x, sp.y, 32, 28));
+      }
     }
 
     if (oneWay.length > 0) {
@@ -648,7 +672,15 @@ function generateFloor002(runSeed, stageIndex = 1) {
     cliffStakes,
     oneWay: [],
     ladders: [],
-    pickups: [UBProcgen.createPickup("crown", 600, 470, 28, 26)],
+    pickups: [
+      UBProcgen.createPickup("crown", 600, 470, 28, 26),
+      ...(stageIndex > 0 && stageIndex % 10 === 0
+        ? [
+            UBProcgen.createPickup("chicken", 340, 480, 32, 28),
+            UBProcgen.createPickup("chicken", 660, 485, 32, 28)
+          ]
+        : [])
+    ],
     enemies: [
       createSnowEnemy002("wolf", 360, slopes, 220, 425, stageIndex, false),
       createSnowEnemy002("bowman", 660, slopes, 500, 820, stageIndex, false)

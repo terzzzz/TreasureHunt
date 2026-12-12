@@ -35,19 +35,19 @@ const BOOK003_SCORPION_CFG = {
 
 const BOOK003_DARTMAN_CFG = {
   dartDamage: 7,
-  dartSpeed: 340,
+  dartSpeed: 240,
   patrolSpeedRatio: 0.46,
   detectRangeX: 380,
   tooCloseRangeX: 92,
   sameFloorTolY: 82,
-  drawDuration: 0.18,
-  aimDuration: 0.36,
+  drawDuration: 0.22,
+  aimDuration: 0.40,
   fireDuration: 0.32,
-  shootCooldown: 1.65,
+  shootCooldown: 2.25,
   deadDisplayDuration: 1.25
 };
 
-function applyControlledHeroHit003(dmg, kbVx, kbVy, invuln = 0.75) {
+function applyControlledHeroHit003(dmg, kbVx, kbVy, invuln = 1.0, attacker = null) {
   if (typeof hero === "undefined" || !hero) return;
 
   const prevVx = hero.vx || 0;
@@ -55,11 +55,14 @@ function applyControlledHeroHit003(dmg, kbVx, kbVy, invuln = 0.75) {
   const isDoTTick = invuln <= 0;
 
   if (typeof damageHero === "function" && !isDoTTick) {
-    damageHero(dmg, 0, 0, 0.14);
-    hero.invulnTimer = invuln;
+    const hitApplied = damageHero(dmg, 0, 0, 0.14, attacker);
+    if (!hitApplied) return;
   } else {
     hero.hp = Math.max(0, (hero.hp || 0) - dmg);
-    if (invuln > 0) hero.invulnTimer = invuln;
+    if (invuln > 0) hero.invulnTimer = 1.0;
+    if (attacker && typeof UBPhysics !== "undefined" && typeof UBPhysics.triggerPostHitIdle === "function") {
+      UBPhysics.triggerPostHitIdle(attacker);
+    }
     if (hero.hp <= 0 && typeof game !== "undefined") {
       game.state = "GAMEOVER";
       SFX?.syncBgm?.();
@@ -157,7 +160,7 @@ function stepSnakeEnemy003(e, scr, atkMult = 1) {
     const dmg = Math.max(1, Math.round(BOOK003_SNAKE_CFG.biteDamage * (Number.isFinite(atkMult) ? atkMult : 1)));
     const kbDir = heroCx < snakeCx ? -1 : 1;
 
-    applyControlledHeroHit003(dmg, kbDir * BOOK003_SNAKE_CFG.knockbackVx, BOOK003_SNAKE_CFG.knockbackVy, 0.75);
+    applyControlledHeroHit003(dmg, kbDir * BOOK003_SNAKE_CFG.knockbackVx, BOOK003_SNAKE_CFG.knockbackVy, 1.0, e);
     applyPoison003();
     SFX?.beep?.(190, 0.16, "sawtooth", 0.10);
     spawnVenomBurst003(e.mouthBox.x + e.mouthBox.w * 0.5, e.mouthBox.y + e.mouthBox.h * 0.5, 10);
@@ -229,7 +232,7 @@ function stepScorpionEnemy003(e, scr, atkMult = 1) {
       const dmg = Math.max(1, Math.round(BOOK003_SCORPION_CFG.strikeDamage * (Number.isFinite(atkMult) ? atkMult : 1)));
       const kbDir = e.facing === -1 ? -1 : 1;
 
-      applyControlledHeroHit003(dmg, kbDir * BOOK003_SCORPION_CFG.knockbackVx, BOOK003_SCORPION_CFG.knockbackVy, 0.8);
+      applyControlledHeroHit003(dmg, kbDir * BOOK003_SCORPION_CFG.knockbackVx, BOOK003_SCORPION_CFG.knockbackVy, 1.0, e);
       applyPoison003();
       SFX?.beep?.(175, 0.18, "sawtooth", 0.11);
       spawnVenomBurst003(e.stingerBox.x + e.stingerBox.w * 0.5, e.stingerBox.y + e.stingerBox.h * 0.5, 12);
@@ -270,7 +273,7 @@ function stepScorpionEnemy003(e, scr, atkMult = 1) {
   return true;
 }
 
-function stepDartmanEnemy003(e, scr, atkMult = 1) {
+function stepDartmanEnemy003(e, scr, atkMult = 1, playerSawEnemy = true) {
   if (!e || e.kind !== "dartman") return false;
   const dt = typeof UBPhysics !== "undefined" ? UBPhysics.getDelta() : (1 / 60);
 
@@ -331,7 +334,8 @@ function stepDartmanEnemy003(e, scr, atkMult = 1) {
     e.animTimer = (e.animTimer || 0) + dt;
     e.facing = e.facing === -1 ? -1 : 1;
 
-    if (sameFloor && distX <= BOOK003_DARTMAN_CFG.detectRangeX) {
+    const canSeeHero = Boolean(playerSawEnemy || e.alerted || distX <= 290);
+    if (sameFloor && distX <= BOOK003_DARTMAN_CFG.detectRangeX && canSeeHero) {
       const dirToHero = heroCx < dartmanCx ? -1 : 1;
       e.facing = dirToHero;
       if (e.shootCooldown <= 0) {
