@@ -18,7 +18,7 @@ globalThis.UBBooks.register(document.currentScript.src, {
   scoreLabel: "Stage 004 · Mega Mall",
 
   layoutFile: null,
-  musicFile: null,
+  musicFile: "music004.mp3",
   backgroundKeys: [],
 
   timeLimit: 600

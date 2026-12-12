@@ -111,9 +111,10 @@ function createEscalator004(id, lowerY, upperY, botStepX, ascendDir = 1, motorDi
   const topPlateStartX = dir === 1 ? topStepX : (topStepX - plateW);
   const topPlateEndX   = dir === 1 ? (topStepX + plateW) : topStepX;
 
-  // Stairwell cutout on upperY slab so ascending hero passes cleanly up through upperY
-  const cutA = botStepX + dir * 48;
-  const cutB = topStepX;
+  // Stairwell cutout on upperY slab extends 34px past topStepX so hero's 34px body
+  // never snags on the vertical side edge of the upper floor slab when ascending or descending!
+  const cutA = botStepX + dir * 24;
+  const cutB = topStepX + dir * 34;
   const cutLeft = Math.round(Math.min(cutA, cutB));
   const cutRight = Math.round(Math.max(cutA, cutB));
 

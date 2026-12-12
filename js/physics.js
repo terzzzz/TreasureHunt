@@ -525,15 +525,24 @@ function stepHero(input, scr) {
   }
 
   let jumpedThisTick = false;
-  const onOneWayOnly = canDropThroughOneWay(scr);
+  const onEscalator = Boolean(hooks && typeof hooks.isHeroOnEscalator === "function" && hooks.isHeroOnEscalator());
+  const onOneWayOnly = !onEscalator && canDropThroughOneWay(scr);
   hero.downHoldTimer = (input.sHeld && onOneWayOnly) ? (hero.downHoldTimer + DT) : 0;
+
+  // On an escalator, W/ArrowUp climbs the escalator instead of jumping; Space (or Touch JUMP) jumps off
+  const explicitJumpOnEsc = onEscalator
+    ? Boolean(
+        (typeof keys !== "undefined" && keys.Space) ||
+        (typeof touchUI !== "undefined" && Array.from(touchUI.activeTouches?.values?.() || []).some(t => t.btnId === "JUMP"))
+      )
+    : true;
 
   if (((input.jumpPressed && input.sHeld) || hero.downHoldTimer >= 0.14) && onOneWayOnly) {
     hero.dropThroughTimer = 0.22;
     hero.downHoldTimer = 0;
     hero.grounded = false;
     hero.y += 5;
-  } else if (input.jumpPressed && hero.grounded && !hero.onLadder) {
+  } else if (input.jumpPressed && explicitJumpOnEsc && hero.grounded && !hero.onLadder) {
     hero.grounded = false;
     hero.vy = JUMP_VEL;
     hero.jumpStretchTimer = 0.16;
@@ -716,11 +725,14 @@ function stepHero(input, scr) {
 }
 
 function resolveCollisions(scr, stunned, jumpedThisTick = false) {
+  const hooks = UBPhysics.getHooks(scr);
   const onActiveLadder = hero.onLadder && hero.activeLadder;
+  const onActiveEscalator = !jumpedThisTick && Boolean(hooks && typeof hooks.isHeroOnEscalator === "function" && hooks.isHeroOnEscalator());
   const wasGrounded = hero.grounded && !jumpedThisTick && !hero.onLadder;
 
   hero.x += hero.vx * DT;
   for (const s of (scr.solids || [])) {
+    if (onActiveEscalator && s.isMallSlab && !s.isBottomFloor) continue;
     if (rectsOverlap(hero, s)) {
       if (onActiveLadder && s.y < game.worldH - 40 && Math.abs((hero.y + hero.h) - s.y) <= 18) continue;
       if (hero.vx > 0) hero.x = s.x - hero.w;
@@ -734,6 +746,7 @@ function resolveCollisions(scr, stunned, jumpedThisTick = false) {
   hero.grounded = false;
 
   for (const s of (scr.solids || [])) {
+    if (onActiveEscalator && s.isMallSlab && !s.isBottomFloor) continue;
     if (onActiveLadder && s.y < game.worldH - 40) {
       const overlapsLadderX = s.x < hero.activeLadder.x + hero.activeLadder.w + 8 &&
                               s.x + s.w > hero.activeLadder.x - 8;
@@ -755,11 +768,12 @@ function resolveCollisions(scr, stunned, jumpedThisTick = false) {
     const slopeInfo = getActiveHeroFootSlopeInfo(scr);
     if (slopeInfo !== null) {
       const curBottom = hero.y + hero.h;
-      if (hero.vy >= 0 && prevBottom <= slopeInfo.y + 15 && curBottom >= slopeInfo.y) {
+      const snapTol = onActiveEscalator ? 26 : 16;
+      if (hero.vy >= 0 && prevBottom <= slopeInfo.y + snapTol && curBottom >= slopeInfo.y) {
         hero.y = slopeInfo.y - hero.h;
         hero.vy = 0;
         hero.grounded = true;
-      } else if (wasGrounded && hero.vy >= 0 && slopeInfo.y >= curBottom && (slopeInfo.y - curBottom) <= 16) {
+      } else if (wasGrounded && hero.vy >= 0 && slopeInfo.y >= curBottom && (slopeInfo.y - curBottom) <= snapTol) {
         hero.y = slopeInfo.y - hero.h;
         hero.vy = 0;
         hero.grounded = true;

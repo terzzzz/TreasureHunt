@@ -414,7 +414,7 @@ const existingRenderer004 =
   getStoryImage: () => STAGE004_ASSETS.getStoryImage(),
   primeStory: () => STAGE004_ASSETS.primeStory(),
   stageName: "MEGA MALL 巨型商場",
-  bgm: "Stages/001/music/music001.mp3",
+  bgm: "music/music004.mp3",
   renderer: existingRenderer004,
   onScreenLoad(scr) {
     STAGE004_ASSETS.primeStory();

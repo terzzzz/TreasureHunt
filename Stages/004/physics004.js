@@ -32,6 +32,10 @@ function isHeroInsideEscalatorChannel004(esc) {
   return Math.abs(footY - surfY) <= 18 && footY < esc.lowerY - 3;
 }
 
+function isHeroOnEscalator004() {
+  return Boolean(typeof hero !== "undefined" && hero && hero._activeEscalator004);
+}
+
 function applyHeroMovement004(scr, moveDir, walkSpeed) {
   hero.vx = moveDir * walkSpeed;
   if (!scr || !Array.isArray(scr.escalators) || scr.escalators.length === 0) {
@@ -54,14 +58,13 @@ function applyHeroMovement004(scr, moveDir, walkSpeed) {
   }
 
   if (active) {
-    // Disengage immediately if player jumps upward off the steps
     if (hero.vy < -140) {
       hero._activeEscalator004 = null;
       return;
     }
     const t = getEscalatorProgressAtX004(active, hx);
     const expectedY = sampleEscalatorSurfaceY004(active, hx);
-    if (t < -0.24 || t > 1.18 || Math.abs(footY - expectedY) > 34) {
+    if (t < -0.26 || t > 1.24 || Math.abs(footY - expectedY) > 42) {
       hero._activeEscalator004 = null;
       active = null;
     }
@@ -72,10 +75,10 @@ function applyHeroMovement004(scr, moveDir, walkSpeed) {
     for (const esc of scr.escalators) {
       const t = getEscalatorProgressAtX004(esc, hx);
 
-      // 1. Board from Lower Floor (walk toward rising steps, or press W/Up on bottom plate)
-      if (Math.abs(footY - esc.lowerY) <= 12 && t >= -0.32 && t <= 0.24) {
+      // 1. Board from Lower Floor (walk toward rising steps, press W/Up, or step onto UP belt)
+      if (Math.abs(footY - esc.lowerY) <= 14 && t >= -0.34 && t <= 0.30) {
         const walkingIn = moveDir === esc.ascendDir;
-        const pulledByUpBelt = esc.motorDir === 1 && t >= -0.04 && moveDir === 0;
+        const pulledByUpBelt = esc.motorDir === 1 && t >= -0.06 && moveDir === 0;
         if (walkingIn || wHeld || pulledByUpBelt) {
           active = esc;
           hero._activeEscalator004 = esc;
@@ -83,16 +86,20 @@ function applyHeroMovement004(scr, moveDir, walkSpeed) {
         }
       }
 
-      // 2. Board from Upper Floor (press S/Down at top landing/steps; running horizontally crosses rear balcony freely!)
-      if (Math.abs(footY - esc.upperY) <= 12 && t >= 0.62 && t <= 1.30) {
+      // 2. Board from Upper Floor (press S/Down near top landing/steps)
+      if (Math.abs(footY - esc.upperY) <= 14 && t >= 0.55 && t <= 1.38) {
         if (sHeld) {
           active = esc;
           hero._activeEscalator004 = esc;
-          hero.dropThroughTimer = 0.32;
-          // Nudge onto the top step slope if standing slightly out on the top plate
-          if (t > 0.98) {
-            hero.x = Math.round(esc.topStepX - esc.ascendDir * 8 - hero.w * 0.5);
+          hero.dropThroughTimer = 0.36;
+          // Nudge onto the first descending step so slope gravity immediately engages downward
+          if (t > 0.94) {
+            const targetCx = esc.topStepX - esc.ascendDir * 14;
+            hero.x = Math.round(targetCx - hero.w * 0.5);
           }
+          hero.y = sampleEscalatorSurfaceY004(esc, hero.x + hero.w * 0.5) - hero.h;
+          hero.vy = 0;
+          hero.grounded = true;
           break;
         }
       }
@@ -101,13 +108,19 @@ function applyHeroMovement004(scr, moveDir, walkSpeed) {
 
   if (active) {
     const t = getEscalatorProgressAtX004(active, hx);
-    // Moving escalator step belt speed (+1 UP pushes toward topStepX, -1 DOWN pushes toward botStepX)
-    const beltVx = active.motorDir * active.ascendDir * 44;
-    hero.vx = moveDir * walkSpeed * 0.88 + beltVx;
+    const beltVx = active.motorDir * active.ascendDir * 48;
 
-    // Suppress upper-floor oneWay bridge collision while inside the diagonal step channel
-    if (t > 0.04 && t < 0.96) {
-      hero.dropThroughTimer = Math.max(hero.dropThroughTimer || 0, 0.14);
+    // Support both A/D walking AND W (ride UP) / S (ride DOWN) along the escalator!
+    let intentDir = moveDir;
+    if (intentDir === 0) {
+      if (wHeld) intentDir = active.ascendDir;
+      else if (sHeld) intentDir = -active.ascendDir;
+    }
+    hero.vx = intentDir * walkSpeed * 0.88 + beltVx;
+
+    // Suppress upper-floor oneWay bridge while inside the diagonal step channel
+    if (t > 0.02 && t < 0.98) {
+      hero.dropThroughTimer = Math.max(hero.dropThroughTimer || 0, 0.16);
     }
   }
 }
@@ -286,6 +299,7 @@ if (globalThis.UBBookRuntimes?.get?.("004")) {
     surfaceHitParticleColor: "#94a3b8",
     arrowHitParticleColor: "#38bdf8",
     applyHeroMovement: applyHeroMovement004,
+    isHeroOnEscalator: isHeroOnEscalator004,
     getHeroFootSlopeInfo: getHeroFootSlopeInfo004,
     sampleSlopeFloorY: sampleSlopeFloorY004,
     onRoomEnter: () => { if (typeof hero !== "undefined" && hero) hero._activeEscalator004 = null; },
