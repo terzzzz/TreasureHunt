@@ -1428,9 +1428,17 @@ function drawAimingGunArm(localAimAngle, opts = {}) {
   const flashFrame = opts.muzzleFlashFrame || 0;
   const reloadTimer = Number.isFinite(opts.gunReloadTimer) ? opts.gunReloadTimer : 0;
   const throwTimer = Number.isFinite(opts.throwAnimTimer) ? opts.throwAnimTimer : 0;
+  const tClock = Number.isFinite(opts.timeSec) && opts.timeSec > 0
+    ? opts.timeSec
+    : ((typeof game !== "undefined" && game.elapsedTime > 0) ? game.elapsedTime : (performance.now() * 0.001));
+  const isFiring = Boolean(opts.isFiringBurst || recoilKick > 0.15 || flashTimer > 0 || opts.hasGunRecoil);
 
   const clampedAngle = Math.max(-1.28, Math.min(1.28, localAimAngle));
-  const jitter = isTremor ? Math.sin(game.elapsedTime * 55) * 0.065 : 0;
+  const jitter = isTremor
+    ? (Math.sin(tClock * 58) * (isFiring ? 0.105 : 0.048) + Math.cos(tClock * 83) * (isFiring ? 0.045 : 0.018))
+    : 0;
+  const shakeOffX = isTremor ? Math.sin(tClock * 67) * (isFiring ? 1.15 : 0.38) : 0;
+  const shakeOffY = isTremor ? Math.cos(tClock * 79) * (isFiring ? 0.95 : 0.32) : 0;
 
   // Reload tilt arc (rifle tilts up while changing drum mag)
   let reloadPitch = 0;
@@ -1448,14 +1456,23 @@ function drawAimingGunArm(localAimAngle, opts = {}) {
 
   ctx.save();
   // Shoulder pivot aligned to chest/collar of 54x66 hero sprite
-  ctx.translate(2, -36.5);
+  ctx.translate(2 + shakeOffX, -36.5 + shakeOffY);
   ctx.rotate(clampedAngle + jitter + recoilClimb + reloadPitch);
 
-  // 1. Rear jacket sleeve & shoulder joint
-  ctx.fillStyle = "#1e293b";
-  ctx.fillRect(-5.5, -2.6, 8, 5.2);
-  ctx.fillStyle = "#334155";
-  ctx.fillRect(-4.5, -1.8, 5.5, 2.2);
+  // 1. Rear arm / shoulder bridge (visibly thinner bare trembling arm for Tremor hunter)
+  if (isTremor) {
+    ctx.fillStyle = "#1c0d06";
+    ctx.fillRect(-6.2, -1.3, 8.4, 2.8);
+    ctx.fillStyle = "#e8a87c";
+    ctx.fillRect(-5.8, -0.8, 7.4, 1.7);
+    ctx.fillStyle = "#c27d53";
+    ctx.fillRect(-5.8, 0.3, 7.2, 0.6);
+  } else {
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(-5.5, -2.6, 8, 5.2);
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(-4.5, -1.8, 5.5, 2.2);
+  }
 
   // 2. Wooden AK stock (tucked toward shoulder)
   ctx.fillStyle = "#451a03";
@@ -1465,13 +1482,13 @@ function drawAimingGunArm(localAimAngle, opts = {}) {
   ctx.fillStyle = "#b45309";
   ctx.fillRect(-6.2 + rx, -1.1, 6.8, 1.4);
 
-  // 3. Pistol grip + trigger hand (gloved)
+  // 3. Pistol grip + trigger hand (thin bare fingers for Tremor, gloved otherwise)
   ctx.fillStyle = "#090d16";
   ctx.fillRect(0.2 + rx, 1.8, 3.6, 5.2);
   ctx.fillStyle = "#78350f";
   ctx.fillRect(0.8 + rx, 2.4, 2.2, 3.8);
-  ctx.fillStyle = "#334155";
-  ctx.fillRect(0.6 + rx, 1.4, 3.2, 2.6);
+  ctx.fillStyle = isTremor ? "#e8a87c" : "#334155";
+  ctx.fillRect(0.7 + rx, 1.5, isTremor ? 2.4 : 3.2, isTremor ? 2.0 : 2.6);
 
   // 4. Drum Magazine (iconic round drum matching char/normal_char.jpg)
   if (!reloadMagHidden) {
@@ -1517,11 +1534,11 @@ function drawAimingGunArm(localAimAngle, opts = {}) {
   ctx.fillStyle = "#d97706";
   ctx.fillRect(13.0 + rx, -1.8, 4.4, 1.0);
 
-  // 7. Forward Gloved Support Hand gripping handguard
+  // 7. Forward Support Hand gripping handguard (thin bare fingers for Tremor)
   ctx.fillStyle = "#0f172a";
-  ctx.fillRect(13.2 + rx, 0.2, 4.0, 3.2);
-  ctx.fillStyle = "#475569";
-  ctx.fillRect(13.8 + rx, 0.7, 2.8, 1.8);
+  ctx.fillRect(13.2 + rx, 0.3, isTremor ? 3.2 : 4.0, isTremor ? 2.5 : 3.2);
+  ctx.fillStyle = isTremor ? "#e8a87c" : "#475569";
+  ctx.fillRect(13.7 + rx, 0.7, isTremor ? 2.2 : 2.8, isTremor ? 1.5 : 1.8);
 
   // 8. Steel Barrel, Front Sight Post & Muzzle Brake
   ctx.fillStyle = "#090d16";
@@ -1674,27 +1691,39 @@ function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, 
     drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, opts.animState ?? "IDLE", opts.animTimer ?? 0, opts.heroVy ?? 0);
 
     // 2. Upper Body (Waist-pivoted torso + trait overlays + seamless head)
+    const hasTremorLayer = Boolean(traits.tremor && CHAR_LAYERS.tremor?.loaded);
+    const upperBaseLayer = hasTremorLayer ? CHAR_LAYERS.tremor : CHAR_LAYERS.base;
+    const tClock = Number.isFinite(timeSec) && timeSec > 0
+      ? timeSec
+      : ((typeof game !== "undefined" && game.elapsedTime > 0) ? game.elapsedTime : (performance.now() * 0.001));
+    const isFiringBurst = Boolean(
+      (opts.recoilKick || 0) > 0.15 ||
+      (opts.muzzleFlashTimer || 0) > 0 ||
+      opts.gunRecoil ||
+      (typeof hero !== "undefined" && hero && typeof game !== "undefined" && game.state === "PLAY" && (hero.gunBurstRemaining || 0) > 0)
+    );
+
     ctx.save();
     ctx.translate(0, -spriteH * 0.34 + breathY);
     ctx.rotate(torsoAimLean);
     ctx.translate(0, spriteH * 0.34);
 
-    drawSpriteLayer(CHAR_LAYERS.base, -spriteW / 2, -spriteH, spriteW, spriteH, [0, 0.36, 1, 0.36]);
+    drawSpriteLayer(upperBaseLayer, -spriteW / 2, -spriteH, spriteW, spriteH, [0, 0.36, 1, 0.36]);
 
     for (const traitId of orderList) {
-      if (!traits[traitId] || traitId === "prosthesis" || traitId === "blind" || traitId === "deaf") continue;
+      if (!traits[traitId] || traitId === "prosthesis" || traitId === "blind" || traitId === "deaf" || traitId === "tremor") continue;
       if (CHAR_LAYERS[traitId]?.loaded) {
         drawSpriteLayer(CHAR_LAYERS[traitId], -spriteW / 2, -spriteH, spriteW, spriteH, TRAIT_BODY_ZONES[traitId] || null);
       }
     }
 
-    // Head with gentle natural pitch (overlapping collar keeps seam unbroken)
+    // Head & shoulders with gentle natural pitch (uses upperBaseLayer so Tremor keeps thin upper arms)
     ctx.save();
     ctx.translate(0, -40);
     ctx.rotate(headPitch);
     ctx.translate(0, 40);
 
-    drawSpriteLayer(CHAR_LAYERS.base, -spriteW / 2, -spriteH, spriteW, spriteH, [0, 0, 1, 0.43]);
+    drawSpriteLayer(upperBaseLayer, -spriteW / 2, -spriteH, spriteW, spriteH, [0, 0, 1, 0.43]);
     for (const traitId of orderList) {
       if (!traits[traitId] || (traitId !== "blind" && traitId !== "deaf")) continue;
       if (CHAR_LAYERS[traitId]?.loaded) {
@@ -1704,9 +1733,41 @@ function drawLayeredCharacter(footX, footY, scaleFactor, activeTraits, timeSec, 
     if (opts.hasMissileHat) drawEquippedCannonHat(-56, opts.hatRecoilTimer || 0);
     ctx.restore();
 
+    // Active upper-arm shaking overlay & vibration ticks for Tremor hunter
+    if (traits.tremor && hasTremorLayer) {
+      const amp = isFiringBurst ? 1.35 : 0.42;
+      const jx = Math.sin(tClock * 61) * amp;
+      const jy = Math.cos(tClock * 77) * amp * 0.72;
+      drawSpriteLayer(CHAR_LAYERS.tremor, -spriteW / 2 + jx, -spriteH + jy, spriteW, spriteH, [0.255, 0.250, 0.175, 0.215]);
+      drawSpriteLayer(CHAR_LAYERS.tremor, -spriteW / 2 - jx * 0.8, -spriteH + jy, spriteW, spriteH, [0.535, 0.285, 0.105, 0.140]);
+
+      // Subtle trembling motion ticks beside shaking thin upper arm (stronger while shooting)
+      const tickPulse = 0.5 + 0.5 * Math.sin(tClock * 46);
+      const tickAlpha = isFiringBurst ? (0.55 + 0.35 * tickPulse) : (0.18 + 0.16 * tickPulse);
+      ctx.save();
+      ctx.strokeStyle = isFiringBurst ? `rgba(253, 224, 71, ${tickAlpha})` : `rgba(226, 232, 240, ${tickAlpha})`;
+      ctx.lineWidth = isFiringBurst ? 1.25 : 0.9;
+      ctx.lineCap = "round";
+      const sideShift = (Math.floor(tClock * 28) % 2 === 0) ? -0.8 : 0.8;
+      ctx.beginPath();
+      // Near upper-arm shiver arcs
+      ctx.arc(-11.5 + sideShift, -43.5, 3.2, 2.35, 3.95);
+      ctx.moveTo(-13.8 + sideShift, -45.2);
+      ctx.lineTo(-14.6 + sideShift, -41.8);
+      if (isFiringBurst) {
+        // Far upper-arm shiver arc while firing
+        ctx.moveTo(7.4 - sideShift, -44.2);
+        ctx.lineTo(8.3 - sideShift, -40.8);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
     if (opts.showAimGun) {
       drawAimingGunArm((opts.localAimAngle ?? 0) - torsoAimLean, {
         isTremor: traits.tremor,
+        timeSec: tClock,
+        isFiringBurst,
         hasGunRecoil: opts.gunRecoil ?? false,
         recoilKick: opts.recoilKick,
         muzzleFlashTimer: opts.muzzleFlashTimer,
