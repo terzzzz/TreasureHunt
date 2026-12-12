@@ -107,6 +107,7 @@ function confirmBookSelection(targetIdx) {
   game.bookRingIndex = idx;
   game.bookRingOffset = 0;
   game.stageId = STAGE_BOOKS[idx].id || "001";
+  globalThis.UBBookRuntimes?.get?.(String(game.stageId).padStart(3, "0"))?.primeStory?.();
   game.state = "SELECT";
   SFX.beep(640, 0.11, "square", 0.08);
 }
@@ -125,6 +126,10 @@ window.addEventListener("mousedown", e => {
 
   SFX.unlock();
   const pt = clientToCanvasCoords(e.clientX, e.clientY);
+  if (game.state === "BOOK_STORY") {
+    if (typeof confirmBookStoryAndStartRun === "function") confirmBookStoryAndStartRun();
+    return;
+  }
   if (game.state === "BOOK_SELECT" || game.state === "SELECT") {
     activateInputBox(setup.uiBoxes, canvasToMenuCoords(pt));
     return;
@@ -175,6 +180,20 @@ window.addEventListener("keydown", e => {
       confirmBookSelection();
     } else if (e.code === "KeyL" && typeof openGlobalScoreboardBrowser === "function") {
       openGlobalScoreboardBrowser();
+    } else if (e.code === "KeyM") {
+      SFX.toggleMute();
+    }
+    return;
+  }
+
+  if (game.state === "BOOK_STORY") {
+    if (e.code === "Escape") {
+      e.preventDefault();
+      game.state = "SELECT";
+      SFX.beep(360, 0.08, "triangle", 0.06);
+    } else if (!e.repeat && e.code !== "KeyM") {
+      e.preventDefault();
+      if (typeof confirmBookStoryAndStartRun === "function") confirmBookStoryAndStartRun();
     } else if (e.code === "KeyM") {
       SFX.toggleMute();
     }

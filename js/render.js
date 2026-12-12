@@ -1231,8 +1231,8 @@ function drawScreenEntities(scr) {
     if (!e) continue;
     const isDying = !e.alive;
     if (isDying) {
-      // Book 03 enemies with dedicated multi-frame corpses render in render003.js drawFront
-      if (e.kind === "scorpion" || e.kind === "dartman" || e.kind === "sandworm") continue;
+      // Book 03 & Book 04 enemies with dedicated multi-frame corpses render in stage drawFront
+      if (e.kind === "scorpion" || e.kind === "dartman" || e.kind === "sandworm" || e.kind === "aibot" || e.kind === "mall_boss") continue;
       if (!((e.deathAnimTimer || 0) > 0)) continue;
     }
 

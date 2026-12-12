@@ -870,7 +870,7 @@ const SFX = {
       return;
     }
 
-    if (state === "SELECT" || state === "BOOK_SELECT") {
+    if (state === "SELECT" || state === "BOOK_SELECT" || state === "BOOK_STORY") {
       if (stageBgm && !stageBgm.paused) { stageBgm.pause(); stageBgm.currentTime = 0; }
       if (titleBgm) {
         titleBgm.volume = BGM_MASTER_VOLUME;

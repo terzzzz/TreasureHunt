@@ -769,6 +769,79 @@ function startNewRun() {
   SFX.syncBgm();
 }
 
+function confirmBookStoryAndStartRun() {
+  if (game.state !== "BOOK_STORY") return;
+  if (performance.now() - (game.bookStoryShownAt || 0) < 240) return;
+  SFX.beep(640, 0.10, "square", 0.08, 860);
+  startNewRun();
+}
+
+function drawBookStoryScreen() {
+  const cw = (typeof canvas !== "undefined" && canvas && canvas.width) ? canvas.width : W;
+  const ch = (typeof canvas !== "undefined" && canvas && canvas.height) ? canvas.height : H;
+  const stageId = getCurrentStageId();
+  const rt = getActiveBookRuntime(stageId);
+  const storyImg = rt?.getStoryImage?.() || null;
+  const now = performance.now() * 0.001;
+
+  ctx.save();
+  ctx.fillStyle = "#070b14";
+  ctx.fillRect(0, 0, cw, ch);
+
+  const topPad = 14;
+  const botBarH = 44;
+  const availW = Math.max(120, cw - 28);
+  const availH = Math.max(120, ch - topPad - botBarH - 12);
+
+  if (storyImg && (storyImg.naturalWidth || storyImg.width) > 0) {
+    const iw = storyImg.naturalWidth || storyImg.width;
+    const ih = storyImg.naturalHeight || storyImg.height;
+    const scale = Math.min(availW / iw, availH / ih);
+    const dw = Math.round(iw * scale);
+    const dh = Math.round(ih * scale);
+    const dx = Math.round((cw - dw) * 0.5);
+    const dy = Math.round(topPad + (availH - dh) * 0.5);
+
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(dx - 4, dy - 4, dw + 8, dh + 8);
+    ctx.drawImage(storyImg, dx, dy, dw, dh);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.72)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(dx - 2, dy - 2, dw + 4, dh + 4);
+  } else {
+    rt?.primeStory?.();
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "bold 18px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Loading Story Briefing... • 載入劇情中...", cw * 0.5, ch * 0.46);
+  }
+
+  // Bottom prompt bar
+  const pulse = 0.55 + 0.45 * Math.sin(now * 4.4);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+  ctx.fillRect(0, ch - botBarH, cw, botBarH);
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(0, ch - botBarH);
+  ctx.lineTo(cw, ch - botBarH);
+  ctx.stroke();
+
+  ctx.globalAlpha = 0.65 + 0.35 * pulse;
+  ctx.fillStyle = "#facc15";
+  ctx.font = cw < 640 ? "bold 12px sans-serif" : "bold 14.5px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(
+    "TAP / CLICK / PRESS ENTER TO ENTER THE MALL  •  點擊或按 ENTER 進入商場",
+    cw * 0.5,
+    ch - botBarH * 0.5,
+    cw - 24
+  );
+  ctx.restore();
+}
+
 function startStageWithSelectedTraits() {
   const chosen = setup.selected.slice(0, requiredTraitCount());
   if (chosen.length !== requiredTraitCount()) return;
@@ -778,6 +851,18 @@ function startStageWithSelectedTraits() {
   hero.stats = computed;
   hero.identity = buildHunterIdentity(chosen);
   hero.maxHp = computed.maxHp;
+
+  const stageId = getCurrentStageId();
+  const rt = getActiveBookRuntime(stageId);
+  if (rt && rt.hasStoryIntro) {
+    rt.primeStory?.();
+    game.stageId = stageId;
+    game.bookStoryShownAt = performance.now();
+    game.state = "BOOK_STORY";
+    SFX.beep(520, 0.10, "square", 0.08, 680);
+    SFX.syncBgm();
+    return;
+  }
 
   startNewRun();
 }
@@ -926,7 +1011,7 @@ function updateTick() {
     return;
   }
 
-  if (game.state === "SELECT") return;
+  if (game.state === "SELECT" || game.state === "BOOK_STORY") return;
   if (game.shakeTimer > 0) game.shakeTimer = Math.max(0, game.shakeTimer - DT);
 
   if (game.state === "SCREEN_FADE") {
@@ -990,6 +1075,12 @@ function renderFrame() {
       PORTRAIT_VIEW.isPortrait ? 108 : 114,
       PORTRAIT_VIEW.isPortrait ? 30 : 28
     );
+    if (typeof drawTouchDebugRipples === "function") drawTouchDebugRipples();
+    return;
+  }
+
+  if (game.state === "BOOK_STORY") {
+    drawBookStoryScreen();
     if (typeof drawTouchDebugRipples === "function") drawTouchDebugRipples();
     return;
   }

@@ -324,6 +324,11 @@ function initTouchListeners() {
       const pt = clientToCanvasCoords(finger.clientX, finger.clientY);
       touchUI.ripples.push({ x: pt.x, y: pt.y, t: performance.now() });
 
+      if (game.state === "BOOK_STORY") {
+        if (typeof confirmBookStoryAndStartRun === "function") confirmBookStoryAndStartRun();
+        continue;
+      }
+
       if (game.state === "BOOK_SELECT" || game.state === "SELECT") {
         if (!handleMenuTouchTap(pt) && game.state === "BOOK_SELECT") {
           const menuPt = typeof canvasToMenuCoords === "function" ? canvasToMenuCoords(pt) : pt;
