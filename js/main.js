@@ -527,6 +527,7 @@ function updateRoomTimer(dt) {
 
 function enforceRoomBounds(scr) {
   if (!scr || typeof hero === "undefined" || !hero) return;
+  if (typeof game !== "undefined" && game.state === "VICTORY_WALK") return;
   const worldW = scr.worldW || game.worldW || W;
   const worldH = scr.worldH || game.worldH || H;
 
@@ -781,16 +782,28 @@ function startStageWithSelectedTraits() {
   startNewRun();
 }
 
+function getScreenExitWalkDir(scr) {
+  const exit = scr?.exit;
+  if (!exit) return hero.facing === -1 ? -1 : 1;
+  const worldW = scr.worldW || game.worldW || W;
+  const cx = exit.x + (exit.w || 36) * 0.5;
+  const isLeft = exit.dir === "left" || exit.side === "left" || (!exit.dir && !exit.side && cx < worldW * 0.5);
+  return isLeft ? -1 : 1;
+}
+
 function advanceToNextScreen() {
   const stageId = getCurrentStageId();
   const stageGen = resolveActiveStageGenerator(stageId);
 
   if (game.roomType === "TREASURE") {
     const diffBonus = setup.difficulty === "ULTIMATE" ? 6000 : (setup.difficulty === "HARD" ? 3000 : 1000);
+    const walkDir = getScreenExitWalkDir(game.activeScreen);
     game.score += diffBonus;
     game.state = "VICTORY_WALK";
     game.victoryWalkTimer = 1.4;
-    hero.facing = 1;
+    game.victoryWalkDir = walkDir;
+    hero.facing = walkDir;
+    hero.aimAngle = walkDir < 0 ? Math.PI : 0;
     hero.onLadder = false;
     hero.asthmaStun = 0;
     hero.animState = "RUN";
@@ -922,16 +935,21 @@ function updateTick() {
   }
 
   if (game.state === "VICTORY_WALK") {
+    const walkDir = game.victoryWalkDir === -1 ? -1 : 1;
+    const walkSpd = Math.max(130, hero.stats.walkSpeed);
     game.elapsedTime += DT;
     game.victoryWalkTimer -= DT;
-    hero.facing = 1;
+    hero.facing = walkDir;
+    hero.aimAngle = walkDir < 0 ? Math.PI : 0;
     hero.animState = "RUN";
     hero.animTimer += DT * 11;
-    hero.x += Math.max(130, hero.stats.walkSpeed) * DT;
+    hero.vx = walkDir * walkSpd;
+    hero.x += hero.vx * DT;
     stepParticles();
     updatePortraitAwareCamera(DT);
 
-    if (game.victoryWalkTimer <= 0 || hero.x > game.worldW + 40) {
+    const exitedWorld = walkDir < 0 ? (hero.x + hero.w < -40) : (hero.x > game.worldW + 40);
+    if (game.victoryWalkTimer <= 0 || exitedWorld) {
       game.state = "VICTORY";
       if (typeof ScoreboardUI !== "undefined" && !game.scoreboardOpenedThisRun) {
         game.scoreboardOpenedThisRun = true;

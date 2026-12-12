@@ -65,6 +65,7 @@ function hitHero003(dmg, vx, vy, invulnSec = 1.0, knockScale = 0.55, attacker = 
 
 function enforceShaftBounds003(scr) {
   if (typeof hero === "undefined" || !hero) return;
+  if (typeof game !== "undefined" && game.state === "VICTORY_WALK") return;
   const worldW = (scr && scr.worldW) || BOOK003_CFG.worldW;
   const worldH = (scr && scr.worldH) || BOOK003_CFG.worldH;
   const innerLeft = BOOK003_CFG.wallW;
