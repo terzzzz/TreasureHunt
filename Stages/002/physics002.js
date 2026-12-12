@@ -611,7 +611,7 @@ function stepEnemy002(e, scr, atkMult, playerSawEnemy) {
         if (e.x + e.w > e.maxX) e.maxX = Math.min(game.worldW - 24, e.x + e.w + 16);
         e.biteCooldown = e.biteCooldownTime || 1.35;
         spawnParticles(e.x + e.w * 0.5, landY - 2, "#f8fafc", 5, 85);
-        e.aiState = (e.stunTimer || 0) > 0 ? "STUN" : "RECOVER";
+        e.aiState = (e.stunTimer || 0) > 0 ? "STUN" : ((e.postHitIdleTimer || 0) > 0 ? "IDLE" : "RECOVER");
         if (e.aiState === "RECOVER") e.aiTimer = 0.26;
       } else if (e.y > game.worldH + 36) {
         e.alive = false;

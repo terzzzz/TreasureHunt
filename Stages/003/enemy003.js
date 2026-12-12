@@ -147,14 +147,15 @@ function stepSnakeEnemy003(e, scr, atkMult = 1) {
     }
   }
 
-  e.mouthBox = getSnakeMouthHitbox003(e);
+  const mouthBox = getSnakeMouthHitbox003(e);
+  e.mouthBox = mouthBox;
 
   if (
     e.state !== "COILED" &&
     e.biteCooldown <= 0 &&
     (hero.invulnTimer || 0) <= 0 &&
     typeof game !== "undefined" && game.state === "PLAY" &&
-    rectsOverlap(e.mouthBox, heroBox)
+    rectsOverlap(mouthBox, heroBox)
   ) {
     e.biteCooldown = BOOK003_SNAKE_CFG.biteCooldown;
     const dmg = Math.max(1, Math.round(BOOK003_SNAKE_CFG.biteDamage * (Number.isFinite(atkMult) ? atkMult : 1)));
@@ -163,7 +164,7 @@ function stepSnakeEnemy003(e, scr, atkMult = 1) {
     applyControlledHeroHit003(dmg, kbDir * BOOK003_SNAKE_CFG.knockbackVx, BOOK003_SNAKE_CFG.knockbackVy, 1.0, e);
     applyPoison003();
     SFX?.beep?.(190, 0.16, "sawtooth", 0.10);
-    spawnVenomBurst003(e.mouthBox.x + e.mouthBox.w * 0.5, e.mouthBox.y + e.mouthBox.h * 0.5, 10);
+    spawnVenomBurst003(mouthBox.x + mouthBox.w * 0.5, mouthBox.y + mouthBox.h * 0.5, 10);
   }
   return true;
 }
@@ -220,13 +221,14 @@ function stepScorpionEnemy003(e, scr, atkMult = 1) {
   } else if (e.state === "STRIKE_THRUST") {
     e.vx = 0;
     e.stateTimer -= dt;
-    e.stingerBox = getScorpionStingerHitbox003(e);
+    const stingerBox = getScorpionStingerHitbox003(e);
+    e.stingerBox = stingerBox;
 
     if (
       !e.hasStruckThisSwing &&
       (hero.invulnTimer || 0) <= 0 &&
       typeof game !== "undefined" && game.state === "PLAY" &&
-      rectsOverlap(e.stingerBox, heroBox)
+      rectsOverlap(stingerBox, heroBox)
     ) {
       e.hasStruckThisSwing = true;
       const dmg = Math.max(1, Math.round(BOOK003_SCORPION_CFG.strikeDamage * (Number.isFinite(atkMult) ? atkMult : 1)));
@@ -235,10 +237,10 @@ function stepScorpionEnemy003(e, scr, atkMult = 1) {
       applyControlledHeroHit003(dmg, kbDir * BOOK003_SCORPION_CFG.knockbackVx, BOOK003_SCORPION_CFG.knockbackVy, 1.0, e);
       applyPoison003();
       SFX?.beep?.(175, 0.18, "sawtooth", 0.11);
-      spawnVenomBurst003(e.stingerBox.x + e.stingerBox.w * 0.5, e.stingerBox.y + e.stingerBox.h * 0.5, 12);
+      spawnVenomBurst003(stingerBox.x + stingerBox.w * 0.5, stingerBox.y + stingerBox.h * 0.5, 12);
     }
 
-    if (e.stateTimer <= 0) {
+    if (e.state === "STRIKE_THRUST" && e.stateTimer <= 0) {
       e.state = "STRIKE_RECOVER";
       e.stateTimer = BOOK003_SCORPION_CFG.recoverDuration;
       e.stingerBox = null;
