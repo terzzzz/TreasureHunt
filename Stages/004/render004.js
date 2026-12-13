@@ -342,20 +342,21 @@ function drawAiBotCommon004(e, isBoss = false) {
 function drawManWithFlyer004(e) {
   const slices = getAssets004()?.getFlyerManSlices();
   const isDead = !e.alive || e.hp <= 0;
-  if (isDead) return false;
 
   const cx = e.x + e.w * 0.5;
   const footY = e.y + e.h;
   // Native man_with_flyer sheets face RIGHT (+1), so flip when facing LEFT (-1)
   const facing = e.facing === -1 ? -1 : 1;
   const flipScaleX = facing === -1 ? -1 : 1;
-  const hitP = (e.hitSquashTimer || 0) > 0 ? (e.hitSquashTimer / 0.14) : 0;
+  const hitP = !isDead && (e.hitSquashTimer || 0) > 0 ? (e.hitSquashTimer / 0.14) : 0;
   const sx = 1 + hitP * 0.12;
   const sy = 1 - hitP * 0.11;
 
-  const droneAway = Boolean(e.flyerDestroyed || (e.flyerState && e.flyerState !== "DOCKED"));
+  const droneAway = Boolean(isDead || e.flyerDestroyed || (e.flyerState && e.flyerState !== "DOCKED"));
 
-  UBRender.drawGroundShadow(ctx, cx, footY + 1, e.w * 0.52, 4.2, 0.34);
+  if (!isDead) {
+    UBRender.drawGroundShadow(ctx, cx, footY + 1, e.w * 0.52, 4.2, 0.34);
+  }
 
   ctx.save();
   ctx.translate(cx, footY);
@@ -366,13 +367,13 @@ function drawManWithFlyer004(e) {
     const walkSet = droneAway ? (slices.walkNoDrone || slices.walkWithDrone) : (slices.walkWithDrone || slices.walkNoDrone);
     const shootSet = droneAway ? (slices.shootNoDrone || slices.shootWithDrone) : (slices.shootWithDrone || slices.shootNoDrone);
 
-    if (e.state === "SHOOT" && shootSet && shootSet.length > 0) {
+    if (!isDead && e.state === "SHOOT" && shootSet && shootSet.length > 0) {
       const idx = Math.floor(e.shootAnimClock || 0) % shootSet.length;
       frame = shootSet[idx];
-    } else if (e.state === "AIM" && shootSet && shootSet.length > 0) {
+    } else if (!isDead && e.state === "AIM" && shootSet && shootSet.length > 0) {
       frame = shootSet[0];
     } else if (walkSet && walkSet.length > 0) {
-      const moving = Math.abs(e.vx || 0) > 4;
+      const moving = !isDead && Math.abs(e.vx || 0) > 4;
       const idx = moving ? (Math.floor(e.animTimer || 0) % walkSet.length) : 0;
       frame = walkSet[idx];
     }
@@ -385,12 +386,14 @@ function drawManWithFlyer004(e) {
     const anchorRatio = Number.isFinite(frame._anchorRatioX) ? frame._anchorRatioX : 0.5;
     const drawX = Math.round(-drawW * anchorRatio);
     const drawY = -targetH + 2;
-    UBRender.drawSpriteWithFlash(ctx, frame, drawX, drawY, drawW, targetH, e.hurtTimer);
-  } else {
-    ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : "#475569";
+    UBRender.drawSpriteWithFlash(ctx, frame, drawX, drawY, drawW, targetH, isDead ? 0 : e.hurtTimer);
+  } else if (!isDead) {
+    ctx.fillStyle = "#475569";
     ctx.fillRect(-16, -60, 32, 60);
   }
   ctx.restore();
+
+  if (isDead) return true;
 
   if (e.state === "AIM") {
     const p = 1 - Math.max(0, Math.min(1, (e.stateTimer || 0) / 0.42));
@@ -420,43 +423,52 @@ function drawDeployedFlyerDrones004(scr) {
   const now = typeof game !== "undefined" ? game.elapsedTime : (performance.now() * 0.001);
 
   for (const d of scr.enemies) {
-    if (!d || d.kind !== "flyer_drone" || !d.alive || d.hp <= 0) continue;
+    if (!d || d.kind !== "flyer_drone") continue;
+    const isDead = !d.alive || d.hp <= 0;
+    if (isDead && (d._dockedBack || (d.deathAnimTimer || 0) <= 0)) continue;
 
-    const fx = d.x + d.w * 0.5;
-    const fy = (d.y + d.h * 0.5) + Math.sin(now * 16) * 2.2;
+    const deathRatio = isDead ? Math.max(0, Math.min(1, (d.deathAnimTimer || 0) / Math.max(0.01, d.deathAnimMax || 0.44))) : 1;
+    const fx = (d.x + d.w * 0.5) + (isDead ? (d.deathDir || 1) * (1 - deathRatio) * 14 : 0);
+    const fy = (d.y + d.h * 0.5) + (isDead ? (1 - deathRatio) * 18 : Math.sin(now * 16) * 2.2);
     const fDir = d.facing === -1 ? -1 : 1;
-    const isDiving = d.state === "DIVE_HIT";
-    const isTelegraph = d.state === "TELEGRAPH";
-    const hitP = (d.hitSquashTimer || 0) > 0 ? (d.hitSquashTimer / 0.14) : 0;
+    const isDiving = !isDead && d.state === "DIVE_HIT";
+    const isTelegraph = !isDead && d.state === "TELEGRAPH";
+    const hitP = !isDead && (d.hitSquashTimer || 0) > 0 ? (d.hitSquashTimer / 0.14) : 0;
     const sx = 1 + hitP * 0.14;
     const sy = 1 - hitP * 0.12;
 
     ctx.save();
+    if (isDead) ctx.globalAlpha = deathRatio;
     ctx.translate(fx, fy);
-    if (isDiving) ctx.rotate(fDir * 0.22);
+    if (isDead) ctx.rotate((d.deathDir || 1) * (1 - deathRatio) * 1.4);
+    else if (isDiving) ctx.rotate(fDir * 0.22);
     ctx.scale(fDir * sx, sy);
 
-    // Subtle rotor blur streaks above the quadcopter
-    ctx.fillStyle = isDiving || isTelegraph ? "rgba(248, 113, 113, 0.55)" : "rgba(148, 163, 184, 0.45)";
-    const blurW = 8 + Math.sin(now * 55) * 3;
-    ctx.fillRect(-14 - blurW * 0.5, -10, blurW, 2);
-    ctx.fillRect(14 - blurW * 0.5, -10, blurW, 2);
+    if (!isDead) {
+      // Subtle rotor blur streaks above the quadcopter
+      ctx.fillStyle = isDiving || isTelegraph ? "rgba(248, 113, 113, 0.55)" : "rgba(148, 163, 184, 0.45)";
+      const blurW = 8 + Math.sin(now * 55) * 3;
+      ctx.fillRect(-14 - blurW * 0.5, -10, blurW, 2);
+      ctx.fillRect(14 - blurW * 0.5, -10, blurW, 2);
+    }
 
     if (droneSprite) {
       const targetW = 36;
       const targetH = Math.max(12, Math.round(targetW * (droneSprite.height / Math.max(1, droneSprite.width))));
-      UBRender.drawSpriteWithFlash(ctx, droneSprite, -targetW * 0.5, -targetH * 0.5, targetW, targetH, d.hurtTimer);
-    } else {
-      ctx.fillStyle = d.hurtTimer > 0 ? "#ef4444" : "#334155";
+      UBRender.drawSpriteWithFlash(ctx, droneSprite, -targetW * 0.5, -targetH * 0.5, targetW, targetH, isDead ? 0 : d.hurtTimer);
+    } else if (!isDead) {
+      ctx.fillStyle = "#334155";
       ctx.fillRect(-14, -5, 28, 10);
       ctx.fillStyle = "#f97316";
       ctx.fillRect(-4, -2, 8, 5);
     }
     ctx.restore();
 
+    if (isDead) continue;
+
     if (isTelegraph) {
-      const p = 1 - Math.max(0, Math.min(1, (d.stateTimer || 0) / 0.26));
-      UBRender.drawTelegraphGlint(ctx, fx, fy + 6, "#ef4444", p, 12);
+      const tp = 1 - Math.max(0, Math.min(1, (d.stateTimer || 0) / 0.34));
+      UBRender.drawTelegraphGlint(ctx, fx, fy + 6, "#ef4444", tp, 12);
     } else if (isDiving) {
       ctx.save();
       ctx.strokeStyle = "rgba(239, 68, 68, 0.65)";
@@ -486,7 +498,6 @@ function drawDeployedFlyerDrones004(scr) {
 function drawShieldedMan004(e) {
   const slices = getAssets004()?.getShieldManSlices();
   const isDead = !e.alive || e.hp <= 0;
-  if (isDead) return false;
 
   const now = typeof game !== "undefined" ? game.elapsedTime : (performance.now() * 0.001);
   const cx = e.x + e.w * 0.5;
@@ -494,22 +505,24 @@ function drawShieldedMan004(e) {
   // Native shielded_man sheets face RIGHT (+1), so flip when facing LEFT (-1)
   const facing = e.facing === -1 ? -1 : 1;
   const flipScaleX = facing === -1 ? -1 : 1;
-  const hitP = (e.hitSquashTimer || 0) > 0 ? (e.hitSquashTimer / 0.14) : 0;
+  const hitP = !isDead && (e.hitSquashTimer || 0) > 0 ? (e.hitSquashTimer / 0.14) : 0;
   const sx = 1 + hitP * 0.11;
   const sy = 1 - hitP * 0.10;
 
-  UBRender.drawGroundShadow(ctx, cx, footY + 1, e.w * 0.56, 4.4, 0.36);
+  if (!isDead) {
+    UBRender.drawGroundShadow(ctx, cx, footY + 1, e.w * 0.56, 4.4, 0.36);
 
-  // Pulsing crimson vulnerability ring at feet once shield is shattered (+50% dmg taken!)
-  if (e.shieldBroken) {
-    const pulse = 0.5 + 0.5 * Math.sin(now * 9);
-    ctx.save();
-    ctx.strokeStyle = `rgba(244, 63, 94, ${0.42 + 0.35 * pulse})`;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(cx, footY - 1, e.w * 0.55, 5.5, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+    // Pulsing crimson vulnerability ring at feet once shield is shattered (+50% dmg taken!)
+    if (e.shieldBroken) {
+      const pulse = 0.5 + 0.5 * Math.sin(now * 9);
+      ctx.save();
+      ctx.strokeStyle = `rgba(244, 63, 94, ${0.42 + 0.35 * pulse})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(cx, footY - 1, e.w * 0.55, 5.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   ctx.save();
@@ -521,18 +534,18 @@ function drawShieldedMan004(e) {
     const walkSet = e.shieldBroken ? (slices.walkBroken || slices.walk) : slices.walk;
     const attkSet = e.shieldBroken ? (slices.attkBroken || slices.attk) : slices.attk;
 
-    if (e.state === "SHIELD_BREAK" && slices.brk && slices.brk.length > 0) {
+    if (!isDead && e.state === "SHIELD_BREAK" && slices.brk && slices.brk.length > 0) {
       const dur = typeof BOOK004_SHIELD_MAN_CFG !== "undefined" ? BOOK004_SHIELD_MAN_CFG.breakAnimSec : 0.66;
       const elapsed = Math.max(0, dur - (e.breakAnimTimer || 0));
       const idx = Math.max(0, Math.min(slices.brk.length - 1, Math.floor((elapsed / dur) * slices.brk.length)));
       frame = slices.brk[idx];
-    } else if (e.state === "ATTACK" && attkSet && attkSet.length > 0) {
+    } else if (!isDead && e.state === "ATTACK" && attkSet && attkSet.length > 0) {
       const dur = typeof BOOK004_SHIELD_MAN_CFG !== "undefined" ? BOOK004_SHIELD_MAN_CFG.attackDurationSec : 0.64;
       const t = Math.max(0, e.attackAnimTimer || 0);
       const idx = Math.max(0, Math.min(attkSet.length - 1, Math.floor((t / dur) * attkSet.length)));
       frame = attkSet[idx];
     } else if (walkSet && walkSet.length > 0) {
-      const moving = Math.abs(e.vx || 0) > 4;
+      const moving = !isDead && Math.abs(e.vx || 0) > 4;
       if (!moving && e.shieldBroken && slices.brk && slices.brk.length > 0) {
         frame = slices.brk[slices.brk.length - 1];
       } else {
@@ -543,17 +556,19 @@ function drawShieldedMan004(e) {
   }
 
   if (frame) {
-    const targetH = e.state === "ATTACK" ? 72 : 68;
+    const targetH = !isDead && e.state === "ATTACK" ? 72 : 68;
     const drawW = Math.round(targetH * (frame.width / Math.max(1, frame.height)));
     const anchorRatio = Number.isFinite(frame._anchorRatioX) ? frame._anchorRatioX : 0.5;
     const drawX = Math.round(-drawW * anchorRatio);
     const drawY = -targetH + 2;
-    UBRender.drawSpriteWithFlash(ctx, frame, drawX, drawY, drawW, targetH, e.hurtTimer);
-  } else {
-    ctx.fillStyle = e.hurtTimer > 0 ? "#ef4444" : (e.shieldBroken ? "#be123c" : "#1e3a8a");
+    UBRender.drawSpriteWithFlash(ctx, frame, drawX, drawY, drawW, targetH, isDead ? 0 : e.hurtTimer);
+  } else if (!isDead) {
+    ctx.fillStyle = e.shieldBroken ? "#be123c" : "#1e3a8a";
     ctx.fillRect(-18, -62, 36, 62);
   }
   ctx.restore();
+
+  if (isDead) return true;
 
   // HP bar with 50% shield-break threshold marker & broken-shield vulnerability indicator
   if (e.hp < e.maxHp || e.alerted || e.state !== "PATROL" || e.shieldBroken) {

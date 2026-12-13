@@ -47,13 +47,13 @@ const BOOK004_FLYER_MAN_CFG = Object.freeze({
   shootCooldownSec: 2.85,
   bulletSpeed: 146,       // Slow machine-gun rounds
   baseBulletDmg: 4.0,     // Low bullet damage
-  // Flyer drone head-bonk attack
+  // Flyer drone head-bonk attack (tuned slower for fair aerial interception)
   flyerTriggerRangeX: 220,
   flyerTriggerRangeY: 135,
-  flyerSpeed: 220,
-  flyerDiveSpeed: 340,
-  flyerReturnSpeed: 240,
-  flyerTelegraphSec: 0.26,
+  flyerSpeed: 112,
+  flyerDiveSpeed: 185,
+  flyerReturnSpeed: 122,
+  flyerTelegraphSec: 0.34,
   flyerCooldownSec: 3.60,
   baseFlyerDmg: 4.5       // Small head-bonk damage
 });
@@ -406,7 +406,7 @@ function createFlyerDroneEntity004(owner) {
     ownerRef: owner,
     facing: owner.facing === -1 ? -1 : 1,
     state: "SEEK_ABOVE",
-    stateTimer: 2.4,
+    stateTimer: 4.2,
     targetX: dock.x,
     targetY: dock.y,
     hitDealt: false,
@@ -494,7 +494,7 @@ function stepFlyerDrone004(drone, scr, atkMult = 1) {
     drone.y = cy - drone.h * 0.5;
     if (drone.stateTimer <= 0) {
       drone.state = "DIVE_HIT";
-      drone.stateTimer = 0.55;
+      drone.stateTimer = 0.95;
       SFX?.beep?.(640, 0.11, "sawtooth", 0.07, 260);
     }
     return true;
