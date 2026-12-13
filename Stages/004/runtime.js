@@ -30,17 +30,52 @@ function trackStage004Image(img) {
   return img;
 }
 
+function toGpuCanvas004(src, maxDim = 0) {
+  if (!src) return null;
+  const sw = src.naturalWidth || src.width || 1;
+  const sh = src.naturalHeight || src.height || 1;
+  let dw = sw, dh = sh;
+  if (maxDim > 0 && Math.max(sw, sh) > maxDim) {
+    const scale = maxDim / Math.max(sw, sh);
+    dw = Math.max(1, Math.round(sw * scale));
+    dh = Math.max(1, Math.round(sh * scale));
+  }
+  // Plain 2D context (NO willReadFrequently) so browser keeps texture in GPU VRAM
+  const gpu = document.createElement("canvas");
+  gpu.width = dw;
+  gpu.height = dh;
+  const gctx = gpu.getContext("2d");
+  gctx.imageSmoothingEnabled = true;
+  gctx.imageSmoothingQuality = "high";
+  gctx.drawImage(src, 0, 0, sw, sh, 0, 0, dw, dh);
+  if (src._anchorRatioX !== undefined) gpu._anchorRatioX = src._anchorRatioX;
+  if (src._escMetrics !== undefined) gpu._escMetrics = src._escMetrics;
+  return gpu;
+}
+
+function prepareMallBg004(img) {
+  const iw = img.naturalWidth || img.width || 2336;
+  const ih = img.naturalHeight || img.height || 1752;
+  const sx = Math.round(iw * 0.022);
+  const sw = Math.round(iw * 0.955);
+  const sh = Math.round(ih * 0.975);
+  const out = document.createElement("canvas");
+  out.width = 984;
+  out.height = 738;
+  const octx = out.getContext("2d");
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = "high";
+  octx.drawImage(img, sx, 0, sw, sh, 0, 0, 984, 738);
+  out._preCropped004 = true;
+  return out;
+}
+
 function copyCanvasRegion004(src, sx, sy, sw, sh) {
   const dst = document.createElement("canvas");
   dst.width = Math.max(1, sw);
   dst.height = Math.max(1, sh);
-  const dctx = dst.getContext("2d", { willReadFrequently: true });
-  if (src instanceof HTMLCanvasElement) {
-    const sctx = src.getContext("2d", { willReadFrequently: true });
-    dctx.putImageData(sctx.getImageData(sx, sy, dst.width, dst.height), 0, 0);
-  } else {
-    dctx.drawImage(src, sx, sy, dst.width, dst.height, 0, 0, dst.width, dst.height);
-  }
+  const dctx = dst.getContext("2d");
+  dctx.drawImage(src, sx, sy, dst.width, dst.height, 0, 0, dst.width, dst.height);
   return dst;
 }
 
@@ -174,9 +209,10 @@ function trimAlphaBounds004(canvas, data, w, h, x0 = 0, x1 = w - 1) {
   return cropped;
 }
 
-function cleanSinglePickup004(img) {
+function cleanSinglePickup004(img, maxDim = 192) {
   const { canvas, data, w, h } = keyImageCorners004(img, { colorTolerance: 34, whiteThreshold: 236 });
-  return trimAlphaBounds004(canvas, data, w, h, 0, w - 1);
+  const trimmed = trimAlphaBounds004(canvas, data, w, h, 0, w - 1);
+  return toGpuCanvas004(trimmed, maxDim);
 }
 
 // Slices 4-frame AI Bot walk / shoot sheets cleanly via column runs (with exact fallback cuts)
@@ -184,7 +220,7 @@ function sliceAiBot4Frames004(img, fallbackCuts) {
   const { canvas, data, w, h } = keyImageCorners004(img, { colorTolerance: 36 });
   if (!data) {
     const step = Math.floor(w / 4);
-    return [0, 1, 2, 3].map(i => copyCanvasRegion004(canvas, i * step, 0, step, h));
+    return [0, 1, 2, 3].map(i => toGpuCanvas004(copyCanvasRegion004(canvas, i * step, 0, step, h), 180));
   }
 
   const runs = [];
@@ -213,7 +249,7 @@ function sliceAiBot4Frames004(img, fallbackCuts) {
   }
 
   const ranges = merged.length === 4 ? merged : fallbackCuts.map((c, i) => [c, fallbackCuts[i + 1] - 1]).slice(0, 4);
-  return ranges.map(([x0, x1]) => trimAlphaBounds004(canvas, data, w, h, Math.max(0, x0), Math.min(w - 1, x1)));
+  return ranges.map(([x0, x1]) => toGpuCanvas004(trimAlphaBounds004(canvas, data, w, h, Math.max(0, x0), Math.min(w - 1, x1)), 180));
 }
 
 // Slices 8-frame AI Bot death sheet using pre-measured minimum-density column cuts (for 1493w, scaled proportionally)
@@ -225,21 +261,32 @@ function sliceAiBotDeath8Frames004(img) {
   for (let i = 0; i < 8; i++) {
     const x0 = Math.max(0, Math.round(baseCuts[i] * scale));
     const x1 = Math.min(w - 1, Math.round(baseCuts[i + 1] * scale) - 1);
-    frames.push(trimAlphaBounds004(canvas, data, w, h, x0, x1));
+    frames.push(toGpuCanvas004(trimAlphaBounds004(canvas, data, w, h, x0, x1), 180));
   }
   return frames;
 }
 
-// Keeps FULL original square canvas dimensions on all 4 escalator layers so they overlay 1:1!
+// Downscales huge 2048x2048 escalator WebP layers ONCE on load to crisp 640x640 GPU-accelerated textures!
 function prepareEscalatorLayer004(img, measureMetrics = false) {
-  const { canvas, data, w, h } = keyImageCorners004(img, { colorTolerance: 30, darkThreshold: 28 });
+  const natW = img.naturalWidth || img.width || 640;
+  const natH = img.naturalHeight || img.height || 640;
+  const targetSize = 640;
+  const pre = document.createElement("canvas");
+  pre.width = targetSize;
+  pre.height = Math.max(1, Math.round(targetSize * (natH / Math.max(1, natW))));
+  const pctx = pre.getContext("2d");
+  pctx.imageSmoothingEnabled = true;
+  pctx.imageSmoothingQuality = "high";
+  pctx.drawImage(img, 0, 0, pre.width, pre.height);
+
+  const { canvas, data, w, h } = keyImageCorners004(pre, { colorTolerance: 30, darkThreshold: 28 });
+  let escMetrics = null;
   if (measureMetrics && data) {
-    // Measure bottom-left landing plate top surface Y and top-right landing plate top surface Y
     const findTopOpaqueRatioAtX = (xRatio) => {
       const xCenter = Math.round(w * xRatio);
       for (let y = 0; y < h; y++) {
         let hit = 0;
-        for (let dx = -6; dx <= 6; dx += 3) {
+        for (let dx = -4; dx <= 4; dx += 2) {
           const xx = Math.max(0, Math.min(w - 1, xCenter + dx));
           if (data[(y * w + xx) * 4 + 3] > 110) hit++;
         }
@@ -249,7 +296,7 @@ function prepareEscalatorLayer004(img, measureMetrics = false) {
     };
     const botDeckRatioY = findTopOpaqueRatioAtX(0.11) ?? 0.668;
     const topDeckRatioY = findTopOpaqueRatioAtX(0.87) ?? 0.328;
-    canvas._escMetrics = {
+    escMetrics = {
       botDeckRatioY,
       topDeckRatioY,
       botPlateLeftRatioX: 0.040,
@@ -258,7 +305,9 @@ function prepareEscalatorLayer004(img, measureMetrics = false) {
       topPlateRightRatioX: 0.960
     };
   }
-  return canvas;
+  const gpuCanvas = toGpuCanvas004(canvas, 0);
+  if (escMetrics) gpuCanvas._escMetrics = escMetrics;
+  return gpuCanvas;
 }
 
 function createLazySlot004(url, processor = null) {
@@ -300,10 +349,10 @@ function createLazySlot004(url, processor = null) {
 
 const STAGE004_SLOTS = {
   story:      createLazySlot004(resolveStage004AssetUrl("story.jpeg")),
-  mall1:      createLazySlot004(resolveStage004AssetUrl("bg/mall (1).jpeg")),
-  mall2:      createLazySlot004(resolveStage004AssetUrl("bg/mall (2).jpeg")),
-  mall3:      createLazySlot004(resolveStage004AssetUrl("bg/mall (3).jpeg")),
-  mall4:      createLazySlot004(resolveStage004AssetUrl("bg/mall (4).jpeg")),
+  mall1:      createLazySlot004(resolveStage004AssetUrl("bg/mall (1).jpeg"), prepareMallBg004),
+  mall2:      createLazySlot004(resolveStage004AssetUrl("bg/mall (2).jpeg"), prepareMallBg004),
+  mall3:      createLazySlot004(resolveStage004AssetUrl("bg/mall (3).jpeg"), prepareMallBg004),
+  mall4:      createLazySlot004(resolveStage004AssetUrl("bg/mall (4).jpeg"), prepareMallBg004),
 
   escRear:    createLazySlot004(resolveStage004AssetUrl("bg/esculator_rear.webp"),       img => prepareEscalatorLayer004(img, false)),
   escSteps:   createLazySlot004(resolveStage004AssetUrl("bg/esculator_steps.webp"),      img => prepareEscalatorLayer004(img, true)),
@@ -314,11 +363,73 @@ const STAGE004_SLOTS = {
   botShoot:   createLazySlot004(resolveStage004AssetUrl("enemy/aibot_shoot.png"), img => sliceAiBot4Frames004(img, [0, 286, 588, 926, 1336])),
   botDeath:   createLazySlot004(resolveStage004AssetUrl("enemy/aibot_death.png"), img => sliceAiBotDeath8Frames004(img)),
 
-  coins:      createLazySlot004(resolveStage004AssetUrl("coins.jpg"),       cleanSinglePickup004),
-  treasure1:  createLazySlot004(resolveStage004AssetUrl("treasure01.jpeg"), cleanSinglePickup004),
-  treasure2:  createLazySlot004(resolveStage004AssetUrl("treasure02.jpeg"), cleanSinglePickup004),
-  treasure3:  createLazySlot004(resolveStage004AssetUrl("treasure03.jpeg"), cleanSinglePickup004)
+  coins:      createLazySlot004(resolveStage004AssetUrl("coins.jpg"),       img => cleanSinglePickup004(img, 96)),
+  treasure1:  createLazySlot004(resolveStage004AssetUrl("treasure01.jpeg"), img => cleanSinglePickup004(img, 192)),
+  treasure2:  createLazySlot004(resolveStage004AssetUrl("treasure02.jpeg"), img => cleanSinglePickup004(img, 192)),
+  treasure3:  createLazySlot004(resolveStage004AssetUrl("treasure03.jpeg"), img => cleanSinglePickup004(img, 192))
 };
+
+let _bakedEscCache004 = null;
+
+function getBakedEscalatorPack004() {
+  const rear = STAGE004_SLOTS.escRear.get();
+  const steps = STAGE004_SLOTS.escSteps.get();
+  const glass = STAGE004_SLOTS.escGlass.get();
+  const metal = STAGE004_SLOTS.escMetal.get();
+  if (!steps && !rear) return null;
+
+  const key = `${Boolean(rear)}_${Boolean(steps)}_${Boolean(glass)}_${Boolean(metal)}`;
+  if (_bakedEscCache004 && _bakedEscCache004.key === key) {
+    return _bakedEscCache004;
+  }
+
+  const ref = steps || rear || glass || metal;
+  const w = ref.width || 640;
+  const h = ref.height || 640;
+
+  // Bake rear + steps into 1 GPU canvas for BACK pass
+  const backCanvas = document.createElement("canvas");
+  backCanvas.width = w;
+  backCanvas.height = h;
+  const bctx = backCanvas.getContext("2d");
+  if (rear) bctx.drawImage(rear, 0, 0, w, h);
+  if (steps) bctx.drawImage(steps, 0, 0, w, h);
+
+  // Bake glass (0.86 alpha) + metalcover into 1 GPU canvas for FRONT pass
+  let frontCanvas = null;
+  if (glass || metal) {
+    frontCanvas = document.createElement("canvas");
+    frontCanvas.width = w;
+    frontCanvas.height = h;
+    const fctx = frontCanvas.getContext("2d");
+    if (glass) {
+      fctx.save();
+      fctx.globalAlpha = 0.86;
+      fctx.drawImage(glass, 0, 0, w, h);
+      fctx.restore();
+    }
+    if (metal) fctx.drawImage(metal, 0, 0, w, h);
+  }
+
+  _bakedEscCache004 = {
+    key,
+    backCanvas,
+    frontCanvas,
+    rear,
+    steps,
+    glass,
+    metal,
+    metrics: steps?._escMetrics || {
+      botDeckRatioY: 0.668,
+      topDeckRatioY: 0.328,
+      botPlateLeftRatioX: 0.040,
+      botStepStartRatioX: 0.205,
+      topStepEndRatioX: 0.785,
+      topPlateRightRatioX: 0.960
+    }
+  };
+  return _bakedEscCache004;
+}
 
 function getMallSlotKey004(bgTemplate) {
   if (bgTemplate === "mall2" || bgTemplate === "bg002") return "mall2";
@@ -348,27 +459,7 @@ const STAGE004_ASSETS = {
   primeStory: () => STAGE004_SLOTS.story.ensure(),
   getStoryImage: () => STAGE004_SLOTS.story.get(),
   getMallBg: (tpl) => STAGE004_SLOTS[getMallSlotKey004(tpl)]?.get() || STAGE004_SLOTS.mall1.get(),
-  getEscalatorLayers: () => {
-    const rear = STAGE004_SLOTS.escRear.get();
-    const steps = STAGE004_SLOTS.escSteps.get();
-    const glass = STAGE004_SLOTS.escGlass.get();
-    const metal = STAGE004_SLOTS.escMetal.get();
-    if (!steps && !rear) return null;
-    return {
-      rear,
-      steps,
-      glass,
-      metal,
-      metrics: steps?._escMetrics || {
-        botDeckRatioY: 0.668,
-        topDeckRatioY: 0.328,
-        botPlateLeftRatioX: 0.040,
-        botStepStartRatioX: 0.205,
-        topStepEndRatioX: 0.785,
-        topPlateRightRatioX: 0.960
-      }
-    };
-  },
+  getEscalatorLayers: () => getBakedEscalatorPack004(),
   getAiBotSlices: () => {
     const walk = STAGE004_SLOTS.botWalk.get();
     const shoot = STAGE004_SLOTS.botShoot.get();

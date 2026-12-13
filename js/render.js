@@ -1394,7 +1394,7 @@ function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer
   const prevSmooth = ctx.imageSmoothingEnabled;
   ctx.imageSmoothingEnabled = false;
 
-  // Back leg (left half of sprite, hip-pivoted with subtle depth shade)
+  // Back leg (left half of sprite, hip-pivoted with subtle alpha depth — avoids slow per-frame ctx.filter)
   ctx.save();
   ctx.translate(-3.5 + backShiftX, hipY + backLift);
   ctx.rotate(backAngle);
@@ -1402,9 +1402,8 @@ function drawAnimatedSpriteLegs(legLayer, spriteW, spriteH, animState, animTimer
   ctx.beginPath();
   ctx.rect(-spriteW * 0.5, legY - 1, spriteW * 0.52, legH + 5);
   ctx.clip();
-  ctx.filter = "brightness(0.88)";
+  ctx.globalAlpha = 0.88;
   ctx.drawImage(src, -spriteW / 2, -spriteH, spriteW, spriteH);
-  ctx.filter = "none";
   ctx.restore();
 
   // Front leg (right half of sprite, hip-pivoted)

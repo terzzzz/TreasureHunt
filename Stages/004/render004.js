@@ -96,8 +96,12 @@ function drawEscalatorGeometry004(esc, pass = "BACK") {
     if (dir < 0) ctx.scale(-1, 1);
 
     if (pass === "BACK") {
-      if (layers.rear) ctx.drawImage(layers.rear, localX, drawY, drawW, drawH);
-      if (layers.steps) ctx.drawImage(layers.steps, localX, drawY, drawW, drawH);
+      if (layers.backCanvas) {
+        ctx.drawImage(layers.backCanvas, localX, drawY, drawW, drawH);
+      } else {
+        if (layers.rear) ctx.drawImage(layers.rear, localX, drawY, drawW, drawH);
+        if (layers.steps) ctx.drawImage(layers.steps, localX, drawY, drawW, drawH);
+      }
 
       // Animated moving-tread yellow chevron pulse along the escalator slope
       const stepPhase = ((now * 1.6 * (esc.motorDir || 1)) % 1 + 1) % 1;
@@ -113,14 +117,18 @@ function drawEscalatorGeometry004(esc, pass = "BACK") {
         ctx.stroke();
       }
     } else if (pass === "FRONT") {
-      if (layers.glass) {
-        ctx.save();
-        ctx.globalAlpha = 0.86;
-        ctx.drawImage(layers.glass, localX, drawY, drawW, drawH);
-        ctx.restore();
-      }
-      if (layers.metal) {
-        ctx.drawImage(layers.metal, localX, drawY, drawW, drawH);
+      if (layers.frontCanvas) {
+        ctx.drawImage(layers.frontCanvas, localX, drawY, drawW, drawH);
+      } else {
+        if (layers.glass) {
+          ctx.save();
+          ctx.globalAlpha = 0.86;
+          ctx.drawImage(layers.glass, localX, drawY, drawW, drawH);
+          ctx.restore();
+        }
+        if (layers.metal) {
+          ctx.drawImage(layers.metal, localX, drawY, drawW, drawH);
+        }
       }
     }
     ctx.restore();
@@ -255,15 +263,12 @@ function drawAiBotCommon004(e, isBoss = false) {
       const drawX = Math.round(-drawW * anchorRatio);
       const drawY = -targetH + 2;
 
-      if (isBoss && !isDead) {
-        // Crimson-gold Overlord armor tint
-        ctx.filter = "hue-rotate(145deg) saturate(1.45) contrast(1.08)";
-      }
       UBRender.drawSpriteWithFlash(ctx, frame, drawX, drawY, drawW, targetH, isDead ? 0 : e.hurtTimer);
-      ctx.filter = "none";
 
-      // Boss twin shoulder pod crown & glowing red command visor
+      // Boss crimson command armor trim & crown (avoids slow per-frame ctx.filter!)
       if (isBoss && !isDead) {
+        ctx.fillStyle = "rgba(225, 29, 72, 0.26)";
+        ctx.fillRect(drawX + drawW * 0.24, drawY + targetH * 0.14, drawW * 0.52, targetH * 0.62);
         ctx.fillStyle = "#dc2626";
         ctx.fillRect(-16, -targetH - 5, 32, 5);
         ctx.fillStyle = "#facc15";
@@ -408,14 +413,16 @@ const stage004Renderer = {
 
     const bgImg = getAssets004()?.getMallBg(scr?.bgTemplate);
     if (bgImg) {
-      const iw = bgImg.naturalWidth || bgImg.width || 2336;
-      const ih = bgImg.naturalHeight || bgImg.height || 1752;
-      // Crop out the ~2.1% white picture-frame border on mall (1..4).jpeg so mall fills 100% edge-to-edge
-      const sx = Math.round(iw * 0.022);
-      const sy = 0;
-      const sw = Math.round(iw * 0.955);
-      const sh = Math.round(ih * 0.975);
-      ctx.drawImage(bgImg, sx, sy, sw, sh, 0, 0, worldW, worldH);
+      if (bgImg._preCropped004) {
+        ctx.drawImage(bgImg, 0, 0, worldW, worldH);
+      } else {
+        const iw = bgImg.naturalWidth || bgImg.width || 2336;
+        const ih = bgImg.naturalHeight || bgImg.height || 1752;
+        const sx = Math.round(iw * 0.022);
+        const sw = Math.round(iw * 0.955);
+        const sh = Math.round(ih * 0.975);
+        ctx.drawImage(bgImg, sx, 0, sw, sh, 0, 0, worldW, worldH);
+      }
     }
   },
 
