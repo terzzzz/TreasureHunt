@@ -1,7 +1,8 @@
-// js/scoreboard.js — UNBOUND SEEKERS Global Scoreboard (Stages × 16 Boards × Top 5,000)
+// js/scoreboard.js — UNBOUND SEEKERS Global Scoreboard (Stages × 16 Boards × Top 100)
 "use strict";
 
 const SCOREBOARD_API_URL = "https://script.google.com/macros/s/AKfycbyWETo6Kn9b__EvAXFPUHGQAMDSGQw92SZiL4zNOlJQL0jNb0MCUqh9RIrYaph3Axdt/exec";
+const MAX_BOARD_RANKS = 100;
 const PAGE_CHUNK_SIZE = 30;
 const CARD_BASE_W = 880;
 const CARD_BASE_H = 550;
@@ -542,7 +543,7 @@ const ScoreboardUI = (() => {
       <div id="ub-sb-card">
         <div id="ub-sb-header">
           <div id="ub-sb-controls">
-            <strong id="ub-sb-title-badge">TOP 5,000</strong>
+            <strong id="ub-sb-title-badge">TOP 100</strong>
             <select id="ub-sb-stage-select" class="ub-sb-select">
               ${SCOREBOARD_STAGES.map(s => `<option value="${s.id}">${s.label}</option>`).join("")}
             </select>
@@ -690,20 +691,23 @@ const ScoreboardUI = (() => {
       `;
     }).join("");
 
-    countEl.textContent = state.total > 0
-      ? `Showing ${state.rows.length} of ${state.total.toLocaleString()}`
+    const shownTotal = Math.min(MAX_BOARD_RANKS, state.total || state.rows.length);
+    countEl.textContent = shownTotal > 0
+      ? `Showing ${state.rows.length} of ${shownTotal.toLocaleString()} (Top ${MAX_BOARD_RANKS})`
       : "0 records";
 
     if (state.loading) {
-      statusEl.textContent = `Loading #${state.nextOffset + 1}–#${state.nextOffset + PAGE_CHUNK_SIZE}...`;
+      const endIdx = Math.min(MAX_BOARD_RANKS, state.nextOffset + PAGE_CHUNK_SIZE);
+      statusEl.textContent = `Loading #${state.nextOffset + 1}–#${endIdx}...`;
     } else if (state.lastError) {
       statusEl.textContent = `Load error: ${state.lastError} (click REFRESH)`;
     } else if (state.rows.length === 0) {
       statusEl.textContent = "No records yet — be the first!";
-    } else if (state.hasMore) {
-      statusEl.textContent = `Scroll down to load next ${PAGE_CHUNK_SIZE}`;
+    } else if (state.hasMore && state.rows.length < MAX_BOARD_RANKS) {
+      const nextCount = Math.min(PAGE_CHUNK_SIZE, MAX_BOARD_RANKS - state.rows.length);
+      statusEl.textContent = `Scroll down to load next ${nextCount}`;
     } else {
-      statusEl.textContent = "End of leaderboard";
+      statusEl.textContent = `End of Top ${MAX_BOARD_RANKS} leaderboard`;
     }
   }
 
@@ -711,24 +715,34 @@ const ScoreboardUI = (() => {
     const state = getBoardState(sheetKey);
     if (state.loading || !state.hasMore) return;
 
+    const remaining = MAX_BOARD_RANKS - state.rows.length;
+    if (remaining <= 0) {
+      state.hasMore = false;
+      renderRows(sheetKey);
+      return;
+    }
+
     state.loading = true;
     state.lastError = "";
     const token = ++state.reqToken;
+    const reqLimit = Math.min(PAGE_CHUNK_SIZE, remaining);
     renderRows(sheetKey);
 
     try {
-      const url = `${SCOREBOARD_API_URL}?board=${encodeURIComponent(sheetKey)}&offset=${state.nextOffset}&limit=${PAGE_CHUNK_SIZE}&_t=${Date.now()}`;
+      const url = `${SCOREBOARD_API_URL}?board=${encodeURIComponent(sheetKey)}&offset=${state.nextOffset}&limit=${reqLimit}&_t=${Date.now()}`;
       const res = await fetchWithTimeout(url, { cache: "no-store" }, FETCH_TIMEOUT_MS);
       const data = await res.json();
 
       if (boardCache.get(sheetKey) !== state || state.reqToken !== token) return;
       if (!data.ok) throw new Error(data.error || "Failed to load");
 
-      const incoming = Array.isArray(data.rows) ? data.rows : [];
+      const incoming = (Array.isArray(data.rows) ? data.rows : [])
+        .filter(r => !Number.isFinite(Number(r.rank)) || Number(r.rank) <= MAX_BOARD_RANKS)
+        .slice(0, Math.max(0, MAX_BOARD_RANKS - state.rows.length));
       state.rows.push(...incoming);
-      state.total = data.total || state.rows.length;
-      state.nextOffset = data.nextOffset || state.rows.length;
-      state.hasMore = incoming.length > 0 && Boolean(data.hasMore);
+      state.total = Math.min(MAX_BOARD_RANKS, data.total || state.rows.length);
+      state.nextOffset = Math.min(MAX_BOARD_RANKS, data.nextOffset || state.rows.length);
+      state.hasMore = incoming.length > 0 && Boolean(data.hasMore) && state.rows.length < MAX_BOARD_RANKS;
     } catch (err) {
       if (boardCache.get(sheetKey) !== state || state.reqToken !== token) return;
       state.lastError = err.message || "Network error";
@@ -739,6 +753,25 @@ const ScoreboardUI = (() => {
         if (getActiveSheetKey() === sheetKey) renderRows(sheetKey);
       }
     }
+  }
+
+  async function checkTop100Eligibility(sheetKey, score) {
+    const url = `${SCOREBOARD_API_URL}?board=${encodeURIComponent(sheetKey)}&offset=${MAX_BOARD_RANKS - 1}&limit=1&_t=${Date.now()}`;
+    const res = await fetchWithTimeout(url, { cache: "no-store" }, FETCH_TIMEOUT_MS);
+    const data = await res.json();
+    if (!data || !data.ok) throw new Error((data && data.error) || "Eligibility check failed");
+
+    const total = Number(data.total || 0);
+    const rows = Array.isArray(data.rows) ? data.rows : [];
+    if (total < MAX_BOARD_RANKS || rows.length === 0) {
+      return { eligible: true, total, cutoffScore: null };
+    }
+    const cutoffScore = Number(rows[0].score || 0);
+    return {
+      eligible: score > cutoffScore,
+      total,
+      cutoffScore
+    };
   }
 
   async function selectBoard(boardKey, opts = {}) {
@@ -814,14 +847,58 @@ const ScoreboardUI = (() => {
     const sheetBoardKey = toSheetBoardKey(stageId, baseKey);
 
     submitBox.style.display = "flex";
-    submitBtn.disabled = false;
-    msgEl.textContent = "Allowed: A-Z, a-z, 0-9, _ - . ! @ # $ + * ?";
+    nameInput.style.display = "none";
+    submitBtn.style.display = "none";
+    submitBtn.disabled = true;
     nameInput.value = getDefaultPlayerName();
     summaryEl.textContent = `STAGE ${stageId} (${sheetBoardKey})  |  SCORE: ${score.toLocaleString()}  |  FLOOR: ${floorBeaten}F  |  OS: ${os}  |  SITE: ${platform}`;
+    msgEl.textContent = `Checking Top ${MAX_BOARD_RANKS} eligibility...`;
 
     let isSubmitting = false;
 
-    submitBtn.onclick = async () => {
+    const runEligibilityCheck = async () => {
+      submitBtn.onclick = null;
+      nameInput.style.display = "none";
+      submitBtn.style.display = "none";
+      submitBtn.disabled = true;
+      msgEl.textContent = `Checking Top ${MAX_BOARD_RANKS} eligibility...`;
+
+      try {
+        const check = await checkTop100Eligibility(sheetBoardKey, score);
+        if (!isOpen()) return;
+
+        if (!check.eligible) {
+          nameInput.style.display = "none";
+          submitBtn.style.display = "none";
+          submitBtn.disabled = true;
+          msgEl.textContent = `Outside Top ${MAX_BOARD_RANKS} — need > ${Number(check.cutoffScore || 0).toLocaleString()} pts to sign your name.`;
+          return;
+        }
+
+        nameInput.style.display = "";
+        submitBtn.style.display = "";
+        submitBtn.textContent = "POST SCORE";
+        submitBtn.disabled = false;
+        msgEl.textContent = check.cutoffScore !== null
+          ? `Top ${MAX_BOARD_RANKS} Qualified! (Beats #${MAX_BOARD_RANKS}: ${check.cutoffScore.toLocaleString()}) — Allowed: A-Z, a-z, 0-9, _ - . ! @ # $ + * ?`
+          : `Top ${MAX_BOARD_RANKS} Qualified! Allowed: A-Z, a-z, 0-9, _ - . ! @ # $ + * ?`;
+
+        submitBtn.onclick = handlePostScore;
+        if (!isPortraitMode()) {
+          setTimeout(() => nameInput.focus(), 50);
+        }
+      } catch (err) {
+        if (!isOpen()) return;
+        nameInput.style.display = "none";
+        submitBtn.style.display = "";
+        submitBtn.textContent = "RETRY CHECK";
+        submitBtn.disabled = false;
+        msgEl.textContent = `Could not verify Top ${MAX_BOARD_RANKS} cutoff (${err.message || "Network error"}).`;
+        submitBtn.onclick = () => runEligibilityCheck();
+      }
+    };
+
+    const handlePostScore = async () => {
       if (isSubmitting) return;
       isSubmitting = true;
 
@@ -852,12 +929,14 @@ const ScoreboardUI = (() => {
         const data = await res.json();
         if (!data.ok) throw new Error(data.error || "Submit failed");
 
-        highlightRank = data.rank;
-        msgEl.textContent = data.rank
-          ? `Rank #${data.rank} of ${data.total} (${data.record.endedAtGmt})`
-          : "Submitted (outside Top 5,000)";
+        const rankedInTop100 = Boolean(data.rank && Number(data.rank) <= MAX_BOARD_RANKS);
+        highlightRank = rankedInTop100 ? Number(data.rank) : null;
+        const shownTotal = Math.min(MAX_BOARD_RANKS, Number(data.total || 0));
+        msgEl.textContent = rankedInTop100
+          ? `Rank #${data.rank} of ${shownTotal} (${data.record.endedAtGmt})`
+          : `Outside Top ${MAX_BOARD_RANKS} — not listed on the leaderboard.`;
 
-        await refreshCurrentBoard(data.total || 1);
+        await refreshCurrentBoard(shownTotal || 1);
       } catch (err) {
         msgEl.textContent = `${err.message} — retrieving current table...`;
         await refreshCurrentBoard(0);
@@ -867,10 +946,10 @@ const ScoreboardUI = (() => {
           r => r.name === cleanName && Number(r.score) === score && Number(r.floorBeaten) === floorBeaten
         );
 
-        if (savedRow) {
+        if (savedRow && Number(savedRow.rank) <= MAX_BOARD_RANKS) {
           highlightRank = savedRow.rank;
           renderRows(sheetBoardKey);
-          msgEl.textContent = `Saved! Rank #${savedRow.rank} of ${state.total} (${savedRow.endedAtGmt})`;
+          msgEl.textContent = `Saved! Rank #${savedRow.rank} of ${Math.min(MAX_BOARD_RANKS, state.total)} (${savedRow.endedAtGmt})`;
         } else {
           submitBtn.disabled = false;
           msgEl.textContent = `${err.message} — table refreshed. Click POST SCORE to retry.`;
@@ -881,9 +960,7 @@ const ScoreboardUI = (() => {
     };
 
     selectBoard(baseKey, { stageId });
-    if (!isPortraitMode()) {
-      setTimeout(() => nameInput.focus(), 50);
-    }
+    runEligibilityCheck();
   }
 
   function openBrowser(initialBoardKey = "E_BLIND", initialStageId = null) {
