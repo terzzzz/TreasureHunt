@@ -36,7 +36,7 @@ const MALL_ARCHETYPES_004 = Object.freeze([
   "GRAND_PROMENADE"
 ]);
 
-const ENEMY_KINDS_004 = new Set(["aibot", "man_with_flyer", "shielded_man", "mall_boss"]);
+const ENEMY_KINDS_004 = new Set(["aibot", "man_with_flyer", "flyer_drone", "shielded_man", "mall_boss"]);
 
 function createEnemyInstance004(kind, centerX, floorY, minX, maxX, transitions = 0, isBoss = false) {
   const atkMult = UBProcgen.getAttackMultiplier(transitions);
@@ -97,6 +97,10 @@ function createEnemyInstance004(kind, centerX, floorY, minX, maxX, transitions =
       burstTimer: 0,
       shootAnimClock: 0,
       flyerState: "DOCKED",
+      flyerHp: 45,
+      flyerMaxHp: 45,
+      flyerDestroyed: false,
+      activeDroneRef: null,
       flyerX: x + w * 0.5 + 16,
       flyerY: y - 10,
       flyerTargetX: x + w * 0.5,

@@ -1328,7 +1328,7 @@ function stepEnemies(scr) {
       e.knockTimer = Math.max(0, e.knockTimer - DT);
       if ((e.stunTimer || 0) > 0) e.stunTimer = Math.max(0, e.stunTimer - DT);
       e.x = Math.max(24, Math.min(game.worldW - 24 - e.w, e.x + (e.knockVx || 0) * DT));
-      snapEnemyToGround(scr, e);
+      if (!e.isFlying) snapEnemyToGround(scr, e);
       continue;
     }
 
@@ -1375,22 +1375,24 @@ function stepEnemies(scr) {
 
     if ((e.stunTimer || 0) > 0 && e.aiState !== "LEAP") {
       e.stunTimer = Math.max(0, e.stunTimer - DT);
-      const floorUnder = getSupportingFloorYAt(scr, e.x + e.w * 0.5, e.y + e.h, 28);
-      if (floorUnder !== null) {
-        e.y = floorUnder - e.h;
-        e.vy = 0;
-      } else {
-        e.vy = Math.min((e.vy || 0) + 1220 * DT, 760);
-        e.y += e.vy * DT;
-        const landedY = getSupportingFloorYAt(scr, e.x + e.w * 0.5, e.y + e.h, 18);
-        if (landedY !== null) {
-          e.y = landedY - e.h;
+      if (!e.isFlying) {
+        const floorUnder = getSupportingFloorYAt(scr, e.x + e.w * 0.5, e.y + e.h, 28);
+        if (floorUnder !== null) {
+          e.y = floorUnder - e.h;
           e.vy = 0;
-        } else if (e.y > game.worldH + 36) {
-          e.alive = false;
-          game.score += e.scoreValue || 250;
-          SFX.beep(130, 0.24, "sawtooth", 0.09, 48);
-          continue;
+        } else {
+          e.vy = Math.min((e.vy || 0) + 1220 * DT, 760);
+          e.y += e.vy * DT;
+          const landedY = getSupportingFloorYAt(scr, e.x + e.w * 0.5, e.y + e.h, 18);
+          if (landedY !== null) {
+            e.y = landedY - e.h;
+            e.vy = 0;
+          } else if (e.y > game.worldH + 36) {
+            e.alive = false;
+            game.score += e.scoreValue || 250;
+            SFX.beep(130, 0.24, "sawtooth", 0.09, 48);
+            continue;
+          }
         }
       }
       if (e.stunTimer === 0 && e.aiState === "STUN") {

@@ -353,7 +353,7 @@ function drawManWithFlyer004(e) {
   const sx = 1 + hitP * 0.12;
   const sy = 1 - hitP * 0.11;
 
-  const droneDeployed = Boolean(e.flyerState && e.flyerState !== "DOCKED" && e.flyerState !== "DEAD");
+  const droneAway = Boolean(e.flyerDestroyed || (e.flyerState && e.flyerState !== "DOCKED"));
 
   UBRender.drawGroundShadow(ctx, cx, footY + 1, e.w * 0.52, 4.2, 0.34);
 
@@ -363,8 +363,8 @@ function drawManWithFlyer004(e) {
 
   let frame = null;
   if (slices) {
-    const walkSet = droneDeployed ? (slices.walkNoDrone || slices.walkWithDrone) : (slices.walkWithDrone || slices.walkNoDrone);
-    const shootSet = droneDeployed ? (slices.shootNoDrone || slices.shootWithDrone) : (slices.shootWithDrone || slices.shootNoDrone);
+    const walkSet = droneAway ? (slices.walkNoDrone || slices.walkWithDrone) : (slices.walkWithDrone || slices.walkNoDrone);
+    const shootSet = droneAway ? (slices.shootNoDrone || slices.shootWithDrone) : (slices.shootWithDrone || slices.shootNoDrone);
 
     if (e.state === "SHOOT" && shootSet && shootSet.length > 0) {
       const idx = Math.floor(e.shootAnimClock || 0) % shootSet.length;
@@ -397,7 +397,7 @@ function drawManWithFlyer004(e) {
     UBRender.drawTelegraphGlint(ctx, cx + facing * (e.w * 0.56), e.y + e.h * 0.46, "#fb923c", p, 10);
   }
 
-  if (e.hp < e.maxHp || e.alerted || e.state !== "PATROL" || droneDeployed) {
+  if (e.hp < e.maxHp || e.alerted || e.state !== "PATROL" || droneAway) {
     UBRender.drawHpBar(
       ctx,
       cx,
@@ -405,7 +405,7 @@ function drawManWithFlyer004(e) {
       44,
       e.hp,
       e.maxHp,
-      (e.stunTimer || 0) > 0 ? "#fde047" : (droneDeployed ? "#f97316" : "#f43f5e"),
+      (e.stunTimer || 0) > 0 ? "#fde047" : (droneAway && !e.flyerDestroyed ? "#f97316" : "#f43f5e"),
       { border: true }
     );
   }
@@ -419,20 +419,22 @@ function drawDeployedFlyerDrones004(scr) {
   const droneSprite = slices ? slices.drone : null;
   const now = typeof game !== "undefined" ? game.elapsedTime : (performance.now() * 0.001);
 
-  for (const e of scr.enemies) {
-    if (!e || e.kind !== "man_with_flyer" || !e.alive || e.hp <= 0) continue;
-    if (!e.flyerState || e.flyerState === "DOCKED" || e.flyerState === "DEAD") continue;
+  for (const d of scr.enemies) {
+    if (!d || d.kind !== "flyer_drone" || !d.alive || d.hp <= 0) continue;
 
-    const fx = Number.isFinite(e.flyerX) ? e.flyerX : (e.x + e.w * 0.5);
-    const fy = (Number.isFinite(e.flyerY) ? e.flyerY : (e.y - 12)) + Math.sin(now * 16) * 2.2;
-    const fDir = e.flyerFacing === -1 ? -1 : 1;
-    const isDiving = e.flyerState === "DIVE_HIT";
-    const isTelegraph = e.flyerState === "TELEGRAPH";
+    const fx = d.x + d.w * 0.5;
+    const fy = (d.y + d.h * 0.5) + Math.sin(now * 16) * 2.2;
+    const fDir = d.facing === -1 ? -1 : 1;
+    const isDiving = d.state === "DIVE_HIT";
+    const isTelegraph = d.state === "TELEGRAPH";
+    const hitP = (d.hitSquashTimer || 0) > 0 ? (d.hitSquashTimer / 0.14) : 0;
+    const sx = 1 + hitP * 0.14;
+    const sy = 1 - hitP * 0.12;
 
     ctx.save();
     ctx.translate(fx, fy);
     if (isDiving) ctx.rotate(fDir * 0.22);
-    ctx.scale(fDir, 1);
+    ctx.scale(fDir * sx, sy);
 
     // Subtle rotor blur streaks above the quadcopter
     ctx.fillStyle = isDiving || isTelegraph ? "rgba(248, 113, 113, 0.55)" : "rgba(148, 163, 184, 0.45)";
@@ -443,9 +445,9 @@ function drawDeployedFlyerDrones004(scr) {
     if (droneSprite) {
       const targetW = 36;
       const targetH = Math.max(12, Math.round(targetW * (droneSprite.height / Math.max(1, droneSprite.width))));
-      ctx.drawImage(droneSprite, -targetW * 0.5, -targetH * 0.5, targetW, targetH);
+      UBRender.drawSpriteWithFlash(ctx, droneSprite, -targetW * 0.5, -targetH * 0.5, targetW, targetH, d.hurtTimer);
     } else {
-      ctx.fillStyle = "#334155";
+      ctx.fillStyle = d.hurtTimer > 0 ? "#ef4444" : "#334155";
       ctx.fillRect(-14, -5, 28, 10);
       ctx.fillStyle = "#f97316";
       ctx.fillRect(-4, -2, 8, 5);
@@ -453,7 +455,7 @@ function drawDeployedFlyerDrones004(scr) {
     ctx.restore();
 
     if (isTelegraph) {
-      const p = 1 - Math.max(0, Math.min(1, (e.flyerTimer || 0) / 0.26));
+      const p = 1 - Math.max(0, Math.min(1, (d.stateTimer || 0) / 0.26));
       UBRender.drawTelegraphGlint(ctx, fx, fy + 6, "#ef4444", p, 12);
     } else if (isDiving) {
       ctx.save();
@@ -465,6 +467,19 @@ function drawDeployedFlyerDrones004(scr) {
       ctx.stroke();
       ctx.restore();
     }
+
+    // Targetable 45 HP bar right above the flying drone
+    UBRender.drawHpBar(
+      ctx,
+      fx,
+      fy - 16,
+      32,
+      d.hp,
+      d.maxHp || 45,
+      (d.stunTimer || 0) > 0 ? "#fde047" : "#f97316",
+      { h: 4, border: true }
+    );
+    if ((d.stunTimer || 0) > 0 && typeof drawEnemyStunStars === "function") drawEnemyStunStars(d);
   }
 }
 
@@ -503,23 +518,26 @@ function drawShieldedMan004(e) {
 
   let frame = null;
   if (slices) {
+    const walkSet = e.shieldBroken ? (slices.walkBroken || slices.walk) : slices.walk;
+    const attkSet = e.shieldBroken ? (slices.attkBroken || slices.attk) : slices.attk;
+
     if (e.state === "SHIELD_BREAK" && slices.brk && slices.brk.length > 0) {
       const dur = typeof BOOK004_SHIELD_MAN_CFG !== "undefined" ? BOOK004_SHIELD_MAN_CFG.breakAnimSec : 0.66;
       const elapsed = Math.max(0, dur - (e.breakAnimTimer || 0));
       const idx = Math.max(0, Math.min(slices.brk.length - 1, Math.floor((elapsed / dur) * slices.brk.length)));
       frame = slices.brk[idx];
-    } else if (e.state === "ATTACK" && slices.attk && slices.attk.length > 0) {
+    } else if (e.state === "ATTACK" && attkSet && attkSet.length > 0) {
       const dur = typeof BOOK004_SHIELD_MAN_CFG !== "undefined" ? BOOK004_SHIELD_MAN_CFG.attackDurationSec : 0.64;
       const t = Math.max(0, e.attackAnimTimer || 0);
-      const idx = Math.max(0, Math.min(slices.attk.length - 1, Math.floor((t / dur) * slices.attk.length)));
-      frame = slices.attk[idx];
-    } else if (slices.walk && slices.walk.length > 0) {
+      const idx = Math.max(0, Math.min(attkSet.length - 1, Math.floor((t / dur) * attkSet.length)));
+      frame = attkSet[idx];
+    } else if (walkSet && walkSet.length > 0) {
       const moving = Math.abs(e.vx || 0) > 4;
       if (!moving && e.shieldBroken && slices.brk && slices.brk.length > 0) {
         frame = slices.brk[slices.brk.length - 1];
       } else {
-        const idx = moving ? (Math.floor(e.animTimer || 0) % slices.walk.length) : 0;
-        frame = slices.walk[idx];
+        const idx = moving ? (Math.floor(e.animTimer || 0) % walkSet.length) : 0;
+        frame = walkSet[idx];
       }
     }
   }
@@ -634,6 +652,7 @@ const stage004Renderer = {
     if (e.kind === "aibot") return drawAiBotCommon004(e, false);
     if (e.kind === "mall_boss") return drawAiBotCommon004(e, true);
     if (e.kind === "man_with_flyer") return drawManWithFlyer004(e);
+    if (e.kind === "flyer_drone") return true; // Rendered in drawFront above escalators & hero
     if (e.kind === "shielded_man") return drawShieldedMan004(e);
     return false;
   },

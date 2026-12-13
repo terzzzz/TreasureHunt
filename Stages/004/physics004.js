@@ -323,6 +323,7 @@ function stepEnemy004(e, scr, atkMult, playerSawEnemy) {
   if (e.kind === "mall_boss") return stepMallBoss004(e, scr, atkMult);
   if (e.kind === "aibot") return stepAiBotEnemy004(e, scr, atkMult, playerSawEnemy);
   if (e.kind === "man_with_flyer") return stepManWithFlyer004(e, scr, atkMult, playerSawEnemy);
+  if (e.kind === "flyer_drone") return stepFlyerDrone004(e, scr, atkMult);
   if (e.kind === "shielded_man") return stepShieldedMan004(e, scr, atkMult, playerSawEnemy);
   return false;
 }

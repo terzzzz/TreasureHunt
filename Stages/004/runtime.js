@@ -459,6 +459,72 @@ function sliceManWithFlyer004(img, cols, extractDrone = false) {
   return { withDrone, noDrone, droneSprite };
 }
 
+// Generates broken-shield variants of shielded_man walk/attack frames ONCE on load (GPU-backed).
+// Clips the shattered upper translucent riot-shield glass on the front/right side while keeping the
+// soldier, baton, and jagged lower shield stub intact — matching shielded_man_break.png frame 5!
+function makeBrokenShieldFrames004(frames, isAttack = false) {
+  if (!Array.isArray(frames)) return null;
+  return frames.map((src) => {
+    if (!src) return src;
+    const w = src.width || 1;
+    const h = src.height || 1;
+    const work = document.createElement("canvas");
+    work.width = w;
+    work.height = h;
+    const wctx = work.getContext("2d", { willReadFrequently: true });
+    wctx.drawImage(src, 0, 0);
+    let imgData;
+    try {
+      imgData = wctx.getImageData(0, 0, w, h);
+    } catch (_) {
+      return src;
+    }
+    const px = imgData.data;
+
+    // Riot shield sits on the front (right) side of the right-facing sprite.
+    // Erase the upper shattered glass zone above a jagged diagonal break line (~54%-64% height).
+    const shieldStartX = Math.round(w * (isAttack ? 0.58 : 0.56));
+    const outerGlassX = Math.round(w * (isAttack ? 0.68 : 0.66));
+
+    for (let x = shieldStartX; x < w; x++) {
+      const t = (x - shieldStartX) / Math.max(1, w - shieldStartX);
+      // Jagged glass break profile descending slightly toward the outer edge
+      const jag = ((x * 7) % 5) - 2;
+      const breakY = Math.round(h * (0.54 + t * 0.10)) + jag;
+
+      for (let y = 0; y <= breakY && y < h; y++) {
+        const p = (y * w + x) * 4;
+        const a = px[p + 3];
+        if (a <= 12) continue;
+        const r = px[p], g = px[p + 1], b = px[p + 2];
+        const isBlueGlass = (b > r + 10 && b > 95) || (b > 130 && g > 130 && r < 195);
+        const isOuterShieldRim = x >= outerGlassX && (b >= r - 6) && (r + g + b) > 150 && (y > h * 0.06);
+        if (isBlueGlass || isOuterShieldRim) {
+          px[p + 3] = 0;
+        }
+      }
+
+      // Crisp 2px shattered cyan-white glass rim right along the jagged stub edge
+      if (breakY >= 2 && breakY < h - 2) {
+        const belowP = ((breakY + 2) * w + x) * 4;
+        if (px[belowP + 3] > 60 && px[belowP + 2] >= px[belowP] + 4) {
+          for (let dy = 0; dy <= 1; dy++) {
+            const ep = ((breakY + dy) * w + x) * 4;
+            px[ep] = 210;
+            px[ep + 1] = 242;
+            px[ep + 2] = 255;
+            px[ep + 3] = 235;
+          }
+        }
+      }
+    }
+
+    wctx.putImageData(imgData, 0, 0);
+    work._anchorRatioX = src._anchorRatioX;
+    return toGpuCanvas004(work, 180);
+  });
+}
+
 // Downscales huge 2048x2048 escalator WebP layers ONCE on load to crisp 640x640 GPU-accelerated textures!
 function prepareEscalatorLayer004(img, measureMetrics = false) {
   const natW = img.naturalWidth || img.width || 640;
@@ -558,8 +624,14 @@ const STAGE004_SLOTS = {
 
   flyerWalk:  createLazySlot004(resolveStage004AssetUrl("enemy/man_with_flyer_walk.png"),  img => sliceManWithFlyer004(img, 6, false)),
   flyerShoot: createLazySlot004(resolveStage004AssetUrl("enemy/man_with_flyer_shoot.png"), img => sliceManWithFlyer004(img, 3, true)),
-  shieldWalk: createLazySlot004(resolveStage004AssetUrl("enemy/shielded_man_walk.png"),    img => sliceGridRow004(img, 6, 1, 0, 180)),
-  shieldAttk: createLazySlot004(resolveStage004AssetUrl("enemy/shielded_man_attk.png"),    img => sliceGridRow004(img, 8, 2, 1, 180)),
+  shieldWalk: createLazySlot004(resolveStage004AssetUrl("enemy/shielded_man_walk.png"),    img => {
+    const intact = sliceGridRow004(img, 6, 1, 0, 180);
+    return { intact, broken: makeBrokenShieldFrames004(intact, false) };
+  }),
+  shieldAttk: createLazySlot004(resolveStage004AssetUrl("enemy/shielded_man_attk.png"),    img => {
+    const intact = sliceGridRow004(img, 8, 2, 1, 180);
+    return { intact, broken: makeBrokenShieldFrames004(intact, true) };
+  }),
   shieldBreak:createLazySlot004(resolveStage004AssetUrl("enemy/shielded_man_break.png"),   img => sliceGridRow004(img, 6, 1, 0, 180)),
 
   coins:      createLazySlot004(resolveStage004AssetUrl("coins.jpg"),       img => cleanSinglePickup004(img, 96)),
@@ -678,11 +750,17 @@ const STAGE004_ASSETS = {
     };
   },
   getShieldManSlices: () => {
-    const walk = STAGE004_SLOTS.shieldWalk.get();
-    const attk = STAGE004_SLOTS.shieldAttk.get();
+    const walkPack = STAGE004_SLOTS.shieldWalk.get();
+    const attkPack = STAGE004_SLOTS.shieldAttk.get();
     const brk = STAGE004_SLOTS.shieldBreak.get();
-    if (!walk && !attk && !brk) return null;
-    return { walk, attk, brk };
+    if (!walkPack && !attkPack && !brk) return null;
+    return {
+      walk: walkPack ? walkPack.intact : null,
+      walkBroken: walkPack ? walkPack.broken : null,
+      attk: attkPack ? attkPack.intact : null,
+      attkBroken: attkPack ? attkPack.broken : null,
+      brk
+    };
   },
   getCoins: () => STAGE004_SLOTS.coins.get(),
   getTreasureSprites: () => {

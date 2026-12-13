@@ -374,7 +374,7 @@ function stepMallBoss004(e, scr, atkMult = 1) {
 }
 
 // ============================================================================
-// DRONE TROOPER (man_with_flyer): 2-Burst Slow MG + Head-Bonk Flyer Drone
+// DRONE TROOPER (man_with_flyer): 2-Burst Slow MG + 45 HP Targetable Flyer Drone
 // ============================================================================
 
 function getFlyerDockPos004(e) {
@@ -385,145 +385,231 @@ function getFlyerDockPos004(e) {
   };
 }
 
-function stepFlyerDroneSubunit004(e, scr, atkMult, dt, allowLaunch) {
-  if (!e || e.kind !== "man_with_flyer") return;
-  const dock = getFlyerDockPos004(e);
+function createFlyerDroneEntity004(owner) {
+  const dock = getFlyerDockPos004(owner);
+  const w = 34, h = 18;
+  const maxHp = owner.flyerMaxHp || 45;
+  const curHp = Math.max(1, Math.min(maxHp, Number.isFinite(owner.flyerHp) ? owner.flyerHp : maxHp));
+  return UBProcgen.createEnemyBase({
+    kind: "flyer_drone",
+    isBoss: false,
+    isFlying: true,
+    name: "FLYER DRONE 攻擊無人機",
+    x: Math.round(dock.x - w * 0.5),
+    y: Math.round(dock.y - h * 0.5),
+    w,
+    h,
+    hp: curHp,
+    maxHp,
+    atk: owner.flyerAtk || 5,
+    scoreValue: 180,
+    ownerRef: owner,
+    facing: owner.facing === -1 ? -1 : 1,
+    state: "SEEK_ABOVE",
+    stateTimer: 2.4,
+    targetX: dock.x,
+    targetY: dock.y,
+    hitDealt: false,
+    seenByPlayer: true
+  });
+}
 
-  if (!e.alive || e.hp <= 0) {
-    if (e.flyerState && e.flyerState !== "DOCKED" && e.flyerState !== "DEAD") {
-      if (typeof spawnParticles === "function") {
-        spawnParticles(e.flyerX || dock.x, e.flyerY || dock.y, "#f97316", 12, 160);
-      }
-      e.flyerState = "DEAD";
+function stepFlyerDrone004(drone, scr, atkMult = 1) {
+  if (!drone || drone.kind !== "flyer_drone") return false;
+  const dt = typeof UBPhysics !== "undefined" ? UBPhysics.getDelta() : (1 / 60);
+  const owner = drone.ownerRef;
+
+  if (!drone.alive || drone.hp <= 0) {
+    if (owner) {
+      owner.flyerDestroyed = true;
+      owner.flyerHp = 0;
+      owner.flyerState = "DESTROYED";
+      owner.activeDroneRef = null;
     }
-    return;
+    return true;
   }
 
-  if ((e.flyerCooldown || 0) > 0) e.flyerCooldown = Math.max(0, e.flyerCooldown - dt);
-  if (!e.flyerState) e.flyerState = "DOCKED";
+  // Sync remaining HP back to owner continuously
+  if (owner) owner.flyerHp = drone.hp;
 
+  // If operator was defeated, the drone loses signal and explodes cleanly
+  if (!owner || !owner.alive || owner.hp <= 0) {
+    drone.hp = 0;
+    drone.alive = false;
+    if (typeof spawnParticles === "function") {
+      spawnParticles(drone.x + drone.w * 0.5, drone.y + drone.h * 0.5, "#f97316", 12, 160);
+    }
+    SFX?.beep?.(180, 0.16, "sawtooth", 0.08, 65);
+    return true;
+  }
+
+  const dock = getFlyerDockPos004(owner);
   const hasHero = typeof hero !== "undefined" && hero && typeof game !== "undefined" && game.state === "PLAY";
   const heroCx = hasHero ? (hero.x + (hero.w || 34) * 0.5) : dock.x;
   const heroHeadY = hasHero ? (hero.y + 8) : dock.y;
-  const heroFootY = hasHero ? (hero.y + (hero.h || 50)) : -999;
-  const floorY = e.floorY || (e.y + e.h);
+  let cx = drone.x + drone.w * 0.5;
+  let cy = drone.y + drone.h * 0.5;
 
-  if (e.flyerState === "DOCKED") {
-    e.flyerX = dock.x;
-    e.flyerY = dock.y;
-    e.flyerFacing = e.facing === -1 ? -1 : 1;
-    e.flyerHitDealt = false;
-
-    if (allowLaunch && hasHero && (e.flyerCooldown || 0) <= 0 && (e.postHitIdleTimer || 0) <= 0 && (e.stunTimer || 0) <= 0) {
-      const dx = heroCx - (e.x + e.w * 0.5);
-      const dy = Math.abs(heroFootY - floorY);
-      if (Math.abs(dx) <= BOOK004_FLYER_MAN_CFG.flyerTriggerRangeX && dy <= BOOK004_FLYER_MAN_CFG.flyerTriggerRangeY) {
-        e.flyerState = "SEEK_ABOVE";
-        e.flyerTimer = 2.4;
-        e.flyerHitDealt = false;
-        SFX?.beep?.(520, 0.10, "triangle", 0.06, 860);
-      }
-    }
-    return;
-  }
-
-  if (e.flyerState === "SEEK_ABOVE") {
-    e.flyerTimer -= dt;
-    if (!hasHero || e.flyerTimer <= 0 || (e.postHitIdleTimer || 0) > 0) {
-      e.flyerState = "RETURN";
-      return;
+  if (drone.state === "SEEK_ABOVE") {
+    drone.stateTimer -= dt;
+    if (!hasHero || drone.stateTimer <= 0 || (owner.postHitIdleTimer || 0) > 0) {
+      drone.state = "RETURN";
+      return true;
     }
     const goalX = heroCx;
     const goalY = Math.max(BOOK004_CFG.ceilingH + 18, hero.y - 34);
-    const vx = goalX - e.flyerX;
-    const vy = goalY - e.flyerY;
+    const vx = goalX - cx;
+    const vy = goalY - cy;
     const dist = Math.hypot(vx, vy);
-    if (Math.abs(vx) > 4) e.flyerFacing = vx >= 0 ? 1 : -1;
+    if (Math.abs(vx) > 4) drone.facing = vx >= 0 ? 1 : -1;
 
     if (dist <= 12) {
-      e.flyerX = goalX;
-      e.flyerY = goalY;
-      e.flyerState = "TELEGRAPH";
-      e.flyerTimer = BOOK004_FLYER_MAN_CFG.flyerTelegraphSec;
-      e.flyerTargetX = heroCx;
-      e.flyerTargetY = heroHeadY;
+      cx = goalX;
+      cy = goalY;
+      drone.state = "TELEGRAPH";
+      drone.stateTimer = BOOK004_FLYER_MAN_CFG.flyerTelegraphSec;
+      drone.targetX = heroCx;
+      drone.targetY = heroHeadY;
       SFX?.beep?.(780, 0.08, "square", 0.06, 980);
     } else {
       const step = Math.min(dist, BOOK004_FLYER_MAN_CFG.flyerSpeed * dt);
-      e.flyerX += (vx / dist) * step;
-      e.flyerY += (vy / dist) * step;
+      cx += (vx / dist) * step;
+      cy += (vy / dist) * step;
     }
-    return;
+    drone.x = cx - drone.w * 0.5;
+    drone.y = cy - drone.h * 0.5;
+    return true;
   }
 
-  if (e.flyerState === "TELEGRAPH") {
-    e.flyerTimer -= dt;
-    if (!hasHero || (e.postHitIdleTimer || 0) > 0) {
-      e.flyerState = "RETURN";
-      return;
+  if (drone.state === "TELEGRAPH") {
+    drone.stateTimer -= dt;
+    if (!hasHero || (owner.postHitIdleTimer || 0) > 0) {
+      drone.state = "RETURN";
+      return true;
     }
-    e.flyerX += (heroCx - e.flyerX) * Math.min(1, dt * 7);
-    e.flyerTargetX = heroCx;
-    e.flyerTargetY = heroHeadY;
-    if (e.flyerTimer <= 0) {
-      e.flyerState = "DIVE_HIT";
-      e.flyerTimer = 0.55;
+    cx += (heroCx - cx) * Math.min(1, dt * 7);
+    drone.targetX = heroCx;
+    drone.targetY = heroHeadY;
+    drone.x = cx - drone.w * 0.5;
+    drone.y = cy - drone.h * 0.5;
+    if (drone.stateTimer <= 0) {
+      drone.state = "DIVE_HIT";
+      drone.stateTimer = 0.55;
       SFX?.beep?.(640, 0.11, "sawtooth", 0.07, 260);
     }
-    return;
+    return true;
   }
 
-  if (e.flyerState === "DIVE_HIT") {
-    e.flyerTimer -= dt;
-    const vx = (e.flyerTargetX ?? heroCx) - e.flyerX;
-    const vy = (e.flyerTargetY ?? heroHeadY) - e.flyerY;
+  if (drone.state === "DIVE_HIT") {
+    drone.stateTimer -= dt;
+    const vx = (drone.targetX ?? heroCx) - cx;
+    const vy = (drone.targetY ?? heroHeadY) - cy;
     const dist = Math.hypot(vx, vy);
     if (dist > 1) {
       const step = Math.min(dist, BOOK004_FLYER_MAN_CFG.flyerDiveSpeed * dt);
-      e.flyerX += (vx / dist) * step;
-      e.flyerY += (vy / dist) * step;
+      cx += (vx / dist) * step;
+      cy += (vy / dist) * step;
     }
+    drone.x = cx - drone.w * 0.5;
+    drone.y = cy - drone.h * 0.5;
 
-    if (hasHero && !e.flyerHitDealt && (hero.invulnTimer || 0) <= 0) {
-      const droneBox = { x: e.flyerX - 15, y: e.flyerY - 10, w: 30, h: 20 };
+    if (hasHero && !drone.hitDealt && (hero.invulnTimer || 0) <= 0) {
       const heroHeadBox = { x: hero.x - 2, y: hero.y - 4, w: (hero.w || 34) + 4, h: Math.round((hero.h || 50) * 0.65) };
-      if (rectsOverlap(droneBox, heroHeadBox)) {
-        e.flyerHitDealt = true;
+      if (rectsOverlap(drone, heroHeadBox)) {
+        drone.hitDealt = true;
         const dmg = Math.max(3, Math.round(BOOK004_FLYER_MAN_CFG.baseFlyerDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
-        const kbDir = heroCx >= e.flyerX ? 1 : -1;
-        damageHero(dmg, kbDir, 0.35, 0.10, e);
+        const kbDir = heroCx >= cx ? 1 : -1;
+        // Pass owner as attacker so operator enters universal 2-4s post-hit idle while drone returns
+        damageHero(dmg, kbDir, 0.35, 0.10, owner);
         if (typeof spawnParticles === "function") {
-          spawnParticles(e.flyerX, e.flyerY, "#fde047", 10, 140);
+          spawnParticles(cx, cy, "#fde047", 10, 140);
         }
-        e.flyerState = "RETURN";
-        e.flyerCooldown = BOOK004_FLYER_MAN_CFG.flyerCooldownSec;
-        return;
+        drone.state = "RETURN";
+        owner.flyerCooldown = BOOK004_FLYER_MAN_CFG.flyerCooldownSec;
+        return true;
       }
     }
 
-    if (dist <= 8 || e.flyerTimer <= 0) {
+    if (dist <= 8 || drone.stateTimer <= 0) {
       if (typeof spawnParticles === "function") {
-        spawnParticles(e.flyerX, e.flyerY, "#38bdf8", 5, 90);
+        spawnParticles(cx, cy, "#38bdf8", 5, 90);
       }
-      e.flyerState = "RETURN";
-      e.flyerCooldown = BOOK004_FLYER_MAN_CFG.flyerCooldownSec;
+      drone.state = "RETURN";
+      owner.flyerCooldown = BOOK004_FLYER_MAN_CFG.flyerCooldownSec;
+    }
+    return true;
+  }
+
+  // RETURN back to shoulder dock (preserving remaining HP out of 45!)
+  const rx = dock.x - cx;
+  const ry = dock.y - cy;
+  const rDist = Math.hypot(rx, ry);
+  if (Math.abs(rx) > 4) drone.facing = rx >= 0 ? 1 : -1;
+  if (rDist <= 12) {
+    owner.flyerHp = drone.hp;
+    owner.flyerState = "DOCKED";
+    owner.activeDroneRef = null;
+    drone.alive = false;
+    drone._dockedBack = true;
+    if (scr && Array.isArray(scr.enemies)) {
+      const idx = scr.enemies.indexOf(drone);
+      if (idx >= 0) scr.enemies.splice(idx, 1);
+    }
+  } else {
+    const step = Math.min(rDist, BOOK004_FLYER_MAN_CFG.flyerReturnSpeed * dt);
+    cx += (rx / rDist) * step;
+    cy += (ry / rDist) * step;
+    drone.x = cx - drone.w * 0.5;
+    drone.y = cy - drone.h * 0.5;
+  }
+  return true;
+}
+
+function stepFlyerDroneSubunit004(e, scr, atkMult, dt, allowLaunch) {
+  if (!e || e.kind !== "man_with_flyer") return;
+
+  // Check if an active deployed drone was shot down by the player
+  if (e.activeDroneRef) {
+    const d = e.activeDroneRef;
+    if (!d.alive && !d._dockedBack) {
+      e.flyerDestroyed = true;
+      e.flyerHp = 0;
+      e.flyerState = "DESTROYED";
+      e.activeDroneRef = null;
     }
     return;
   }
 
-  // RETURN back to shoulder dock
-  const rx = dock.x - e.flyerX;
-  const ry = dock.y - e.flyerY;
-  const rDist = Math.hypot(rx, ry);
-  if (Math.abs(rx) > 4) e.flyerFacing = rx >= 0 ? 1 : -1;
-  if (rDist <= 12) {
-    e.flyerX = dock.x;
-    e.flyerY = dock.y;
-    e.flyerState = "DOCKED";
-  } else {
-    const step = Math.min(rDist, BOOK004_FLYER_MAN_CFG.flyerReturnSpeed * dt);
-    e.flyerX += (rx / rDist) * step;
-    e.flyerY += (ry / rDist) * step;
+  if (e.flyerDestroyed || (Number.isFinite(e.flyerHp) && e.flyerHp <= 0)) {
+    e.flyerDestroyed = true;
+    e.flyerState = "DESTROYED";
+    return;
+  }
+
+  if (!e.alive || e.hp <= 0) return;
+
+  if ((e.flyerCooldown || 0) > 0) e.flyerCooldown = Math.max(0, e.flyerCooldown - dt);
+  e.flyerState = "DOCKED";
+
+  const hasHero = typeof hero !== "undefined" && hero && typeof game !== "undefined" && game.state === "PLAY";
+  if (!allowLaunch || !hasHero || (e.flyerCooldown || 0) > 0 || (e.postHitIdleTimer || 0) > 0 || (e.stunTimer || 0) > 0) {
+    return;
+  }
+
+  const heroCx = hero.x + (hero.w || 34) * 0.5;
+  const heroFootY = hero.y + (hero.h || 50);
+  const floorY = e.floorY || (e.y + e.h);
+  const dx = heroCx - (e.x + e.w * 0.5);
+  const dy = Math.abs(heroFootY - floorY);
+
+  if (Math.abs(dx) <= BOOK004_FLYER_MAN_CFG.flyerTriggerRangeX && dy <= BOOK004_FLYER_MAN_CFG.flyerTriggerRangeY) {
+    const drone = createFlyerDroneEntity004(e);
+    e.activeDroneRef = drone;
+    e.flyerState = "DEPLOYED";
+    if (scr && Array.isArray(scr.enemies)) {
+      scr.enemies.push(drone);
+    }
+    SFX?.beep?.(520, 0.10, "triangle", 0.06, 860);
   }
 }
 
