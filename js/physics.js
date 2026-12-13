@@ -168,10 +168,13 @@ const UBPhysics = (() => {
       enemy.weaponAngle = -0.25;
       enemy.attackFrame = 0;
     }
-    if (enemy.kind === "snake" || enemy.kind === "scorpion" || enemy.kind === "dartman" || enemy.kind === "sandworm") {
+    if (enemy.kind === "snake" || enemy.kind === "scorpion" || enemy.kind === "dartman" || enemy.kind === "sandworm" ||
+        enemy.kind === "aibot" || enemy.kind === "man_with_flyer" || enemy.kind === "shielded_man" || enemy.kind === "mall_boss") {
       enemy.state = "POST_HIT_IDLE";
       enemy.stateTimer = 0;
       enemy.shootTimer = 0;
+      enemy.burstRemaining = 0;
+      enemy.struckThisSwing = false;
       enemy._shotFiredThisCycle = false;
       enemy.stingerBox = null;
       enemy.vx = 0;
@@ -1174,6 +1177,12 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
   const maxHp = enemy.maxHp || enemy.hp || 1;
   const prevHp = enemy.hp;
 
+  const hooks = UBPhysics.getHooks(game.activeScreen);
+  if (hooks && typeof hooks.modifyEnemyDamage === "function") {
+    const modded = hooks.modifyEnemyDamage(enemy, dmg, hitX, isCannonBlast);
+    if (Number.isFinite(modded)) dmg = modded;
+  }
+
   enemy.hp -= dmg;
   enemy.hurtTimer = 0.14;
   enemy.seenByPlayer = true;
@@ -1229,7 +1238,6 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
     SFX.beep(310, 0.14, "triangle", 0.08, 170);
   }
 
-  const hooks = UBPhysics.getHooks(game.activeScreen);
   if (hooks && typeof hooks.onEnemyDamaged === "function") {
     hooks.onEnemyDamaged(enemy, hitX, isCannonBlast);
   }
@@ -1333,7 +1341,8 @@ function stepEnemies(scr) {
         const floorY = e.floorY || ((scr && scr.worldH ? scr.worldH : 720) - 34);
         e.y = floorY - e.h;
         e.vx = 0;
-      } else if (e.kind === "snake" || e.kind === "scorpion" || e.kind === "dartman") {
+      } else if (e.kind === "snake" || e.kind === "scorpion" || e.kind === "dartman" ||
+                 e.kind === "aibot" || e.kind === "man_with_flyer" || e.kind === "shielded_man" || e.kind === "mall_boss") {
         e.vx = 0;
       } else {
         const floorUnder = getSupportingFloorYAt(scr, e.x + e.w * 0.5, e.y + e.h, 28);
@@ -1349,7 +1358,10 @@ function stepEnemies(scr) {
       if (e.postHitIdleTimer === 0) {
         if (e.kind === "sandworm") e.state = "WALK";
         else if (e.kind === "snake") e.state = "COILED";
-        else if (e.kind === "scorpion" || e.kind === "dartman") e.state = "PATROL";
+        else if (e.kind === "scorpion" || e.kind === "dartman" ||
+                 e.kind === "aibot" || e.kind === "man_with_flyer" || e.kind === "shielded_man" || e.kind === "mall_boss") {
+          e.state = "PATROL";
+        }
         else if (e.kind === "bowman") e.aiState = "IDLE";
         else e.aiState = e.isBoss ? "CHASE" : "PATROL";
       }

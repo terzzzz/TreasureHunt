@@ -36,7 +36,7 @@ const MALL_ARCHETYPES_004 = Object.freeze([
   "GRAND_PROMENADE"
 ]);
 
-const ENEMY_KINDS_004 = new Set(["aibot", "mall_boss"]);
+const ENEMY_KINDS_004 = new Set(["aibot", "man_with_flyer", "shielded_man", "mall_boss"]);
 
 function createEnemyInstance004(kind, centerX, floorY, minX, maxX, transitions = 0, isBoss = false) {
   const atkMult = UBProcgen.getAttackMultiplier(transitions);
@@ -70,6 +70,75 @@ function createEnemyInstance004(kind, centerX, floorY, minX, maxX, transitions =
       maxX,
       patrolMinX: minX,
       patrolMaxX: maxX - w
+    });
+  }
+
+  if (kind === "man_with_flyer") {
+    const w = 42, h = 64;
+    const x = Math.round(centerX - w * 0.5);
+    const y = floorY - h;
+    return UBProcgen.createEnemyBase({
+      kind: "man_with_flyer",
+      isBoss: false,
+      name: "DRONE TROOPER 無人機兵",
+      x,
+      y,
+      w,
+      h,
+      hp: 75,
+      maxHp: 75,
+      atk: Math.max(3, Math.round(4.0 * atkMult)),
+      flyerAtk: Math.max(3, Math.round(4.5 * atkMult)),
+      scoreValue: 460,
+      state: "PATROL",
+      stateTimer: 0,
+      shootCooldown: 1.25,
+      burstRemaining: 0,
+      burstTimer: 0,
+      shootAnimClock: 0,
+      flyerState: "DOCKED",
+      flyerX: x + w * 0.5 + 16,
+      flyerY: y - 10,
+      flyerTargetX: x + w * 0.5,
+      flyerTargetY: y - 10,
+      flyerTimer: 0,
+      flyerCooldown: 0.9,
+      flyerHitDealt: false,
+      flyerFacing: 1,
+      floorY,
+      minX,
+      maxX,
+      patrolMinX: minX,
+      patrolMaxX: Math.max(minX, maxX - w)
+    });
+  }
+
+  if (kind === "shielded_man") {
+    const w = 44, h = 66;
+    return UBProcgen.createEnemyBase({
+      kind: "shielded_man",
+      isBoss: false,
+      name: "RIOT TROOPER 防暴盾兵",
+      x: Math.round(centerX - w * 0.5),
+      y: floorY - h,
+      w,
+      h,
+      hp: 120,
+      maxHp: 120,
+      atk: Math.max(8, Math.round(12 * atkMult)),
+      scoreValue: 500,
+      state: "PATROL",
+      stateTimer: 0,
+      attackCooldown: 0.75,
+      attackAnimTimer: 0,
+      struckThisSwing: false,
+      shieldBroken: false,
+      breakAnimTimer: 0,
+      floorY,
+      minX,
+      maxX,
+      patrolMinX: minX,
+      patrolMaxX: Math.max(minX, maxX - w)
     });
   }
 
@@ -411,8 +480,8 @@ function populateMallEntities004(scr, rng, stageIndex = 0) {
 
   if (scr.roomType === "START") return;
 
-  // 2. Spawn Rogue AI Guide Bots across the 3 floors (2–4 bots scaling smoothly by floor)
-  const desiredBots = Math.min(5, 2 + Math.floor((stageIndex + 1) / 3));
+  // 2. Spawn balanced mix of Mega Mall enemies across the 3 floors (AI Bots, Drone Troopers, Riot Shield Troopers)
+  const desiredCount = Math.min(5, 2 + Math.floor((stageIndex + 1) / 3));
   const botCandidates = [];
   for (const z of rng.shuffle([...useZones])) {
     const midX = Math.round((z.minX + z.maxX) * 0.5);
@@ -421,22 +490,26 @@ function populateMallEntities004(scr, rng, stageIndex = 0) {
     botCandidates.push(z);
   }
 
-  const count = Math.min(desiredBots, botCandidates.length);
+  // Rotate enemy roster so every combat room showcases a varied mix of all 3 Book 4 enemy types
+  const rosterBag = rng.shuffle(["aibot", "man_with_flyer", "shielded_man"]);
+  const count = Math.min(desiredCount, botCandidates.length);
   for (let i = 0; i < count; i++) {
     const z = botCandidates[i];
     const cx = Math.round(rng.range(z.minX + 36, Math.max(z.minX + 40, z.maxX - 36)));
-    const bot = createEnemyInstance004("aibot", cx, z.floorY, z.minX, z.maxX, stageIndex, false);
-    bot.facing = cx > spawnCx ? -1 : 1;
-    bot.animTimer = rng() * 4;
-    scr.enemies.push(bot);
+    const kind = i < rosterBag.length ? rosterBag[i] : rng.pick(["aibot", "man_with_flyer", "shielded_man"]);
+    const enemy = createEnemyInstance004(kind, cx, z.floorY, z.minX, z.maxX, stageIndex, false);
+    enemy.facing = cx > spawnCx ? -1 : 1;
+    enemy.animTimer = rng() * 4;
+    scr.enemies.push(enemy);
   }
 
-  // Ensure at least 2 bots on combat floors
+  // Ensure at least 2 enemies on combat floors
   if (scr.enemies.length < 2) {
     const safeFy = Math.abs(BOOK004_CFG.Y2 - spawnFy) > 40 ? BOOK004_CFG.Y2 : BOOK004_CFG.Y3;
-    const bot = createEnemyInstance004("aibot", 640, safeFy, 80, 900, stageIndex, false);
-    bot.facing = -1;
-    scr.enemies.push(bot);
+    const fallbackKind = scr.enemies.length === 0 ? "shielded_man" : "man_with_flyer";
+    const enemy = createEnemyInstance004(fallbackKind, 640, safeFy, 80, 900, stageIndex, false);
+    enemy.facing = -1;
+    scr.enemies.push(enemy);
   }
 }
 

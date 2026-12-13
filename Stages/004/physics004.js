@@ -252,9 +252,15 @@ function stepWeather004(scr) {
 
   stepEnemyProjectiles004(scr, dt);
 
-  // Advance 8-frame explosion / death sequences for defeated AI Bots & Mall Boss
+  // Advance 8-frame explosion / death sequences & return any deployed flyer drones smoothly during post-hit idle
   for (const e of (scr.enemies || [])) {
-    if (!e || (e.alive && e.hp > 0)) continue;
+    if (!e) continue;
+    if (e.kind === "man_with_flyer" && (!e.alive || e.hp <= 0 || (e.postHitIdleTimer || 0) > 0 || (e.stunTimer || 0) > 0)) {
+      if (typeof stepFlyerDroneSubunit004 === "function") {
+        stepFlyerDroneSubunit004(e, scr, 1, dt, false);
+      }
+    }
+    if (e.alive && e.hp > 0) continue;
     if (e.kind === "mall_boss" && e.state !== "DEAD") {
       stepMallBoss004(e, scr, 1);
     } else if (e.kind === "aibot") {
@@ -270,11 +276,39 @@ function stepWeather004(scr) {
   }
 }
 
+function modifyEnemyDamage004(e, dmg) {
+  if (!e || !e.alive) return dmg;
+  if (e.kind === "shielded_man" && e.shieldBroken) {
+    const mult = typeof BOOK004_SHIELD_MAN_CFG !== "undefined" ? BOOK004_SHIELD_MAN_CFG.brokenDamageTakenMult : 1.5;
+    return Math.max(1, Math.round(dmg * mult));
+  }
+  return dmg;
+}
+
 function onEnemyDamaged004(e) {
   if (!e || !e.alive || typeof hero === "undefined" || !hero) return;
   e.alerted = true;
   if (e.state === "PATROL") {
     e.facing = (hero.x + hero.w * 0.5) < (e.x + e.w * 0.5) ? -1 : 1;
+  }
+
+  // Riot Trooper (shielded_man): when HP reaches 50% left, shatter shield & take +50% damage from all hits!
+  if (e.kind === "shielded_man" && !e.shieldBroken && e.hp > 0 && e.hp <= (e.maxHp || 120) * 0.5) {
+    e.shieldBroken = true;
+    e.state = "SHIELD_BREAK";
+    e.breakAnimTimer = typeof BOOK004_SHIELD_MAN_CFG !== "undefined" ? BOOK004_SHIELD_MAN_CFG.breakAnimSec : 0.66;
+    e.attackAnimTimer = 0;
+    e.struckThisSwing = false;
+    e.vx = 0;
+    const cx = e.x + e.w * 0.5;
+    const cy = e.y + e.h * 0.42;
+    if (typeof spawnParticles === "function") {
+      spawnParticles(cx, cy, "#bae6fd", 18, 210);
+      spawnParticles(cx, cy, "#ffffff", 12, 175);
+      spawnParticles(cx, cy, "#f43f5e", 8, 130);
+    }
+    SFX?.beep?.(880, 0.10, "sawtooth", 0.11, 220);
+    SFX?.beep?.(540, 0.16, "square", 0.09, 140);
   }
 }
 
@@ -288,6 +322,8 @@ function stepEnemy004(e, scr, atkMult, playerSawEnemy) {
   if (!e || e.kind === "alien") return false;
   if (e.kind === "mall_boss") return stepMallBoss004(e, scr, atkMult);
   if (e.kind === "aibot") return stepAiBotEnemy004(e, scr, atkMult, playerSawEnemy);
+  if (e.kind === "man_with_flyer") return stepManWithFlyer004(e, scr, atkMult, playerSawEnemy);
+  if (e.kind === "shielded_man") return stepShieldedMan004(e, scr, atkMult, playerSawEnemy);
   return false;
 }
 
@@ -304,6 +340,7 @@ if (globalThis.UBBookRuntimes?.get?.("004")) {
     sampleSlopeFloorY: sampleSlopeFloorY004,
     onRoomEnter: () => { if (typeof hero !== "undefined" && hero) hero._activeEscalator004 = null; },
     onEnemyStunEnd: onEnemyStunEnd004,
+    modifyEnemyDamage: modifyEnemyDamage004,
     onEnemyDamaged: onEnemyDamaged004,
     stepEnemy: stepEnemy004,
     stepWeather: stepWeather004

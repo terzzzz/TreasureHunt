@@ -266,6 +266,199 @@ function sliceAiBotDeath8Frames004(img) {
   return frames;
 }
 
+// Slices a uniform grid row (e.g. 6x1 walk/break, or row 1 of 8x2 attack) into GPU-backed trimmed frames
+function sliceGridRow004(img, cols, rows = 1, targetRow = 0, maxDim = 180) {
+  const { canvas, data, w, h } = keyImageCorners004(img, { colorTolerance: 34 });
+  const cellW = w / cols;
+  const cellH = h / rows;
+  const y0 = Math.max(0, Math.floor(targetRow * cellH));
+  const y1 = Math.min(h - 1, Math.floor((targetRow + 1) * cellH) - 1);
+  const frames = [];
+
+  for (let i = 0; i < cols; i++) {
+    const x0 = Math.max(0, Math.floor(i * cellW));
+    const x1 = Math.min(w - 1, Math.floor((i + 1) * cellW) - 1);
+    if (!data) {
+      frames.push(toGpuCanvas004(copyCanvasRegion004(canvas, x0, y0, Math.max(1, x1 - x0 + 1), Math.max(1, y1 - y0 + 1)), maxDim));
+      continue;
+    }
+
+    let minX = x1, maxX = x0, minY = y1, maxY = y0 - 1;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if (data[(y * w + x) * 4 + 3] > 20) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) {
+      frames.push(toGpuCanvas004(copyCanvasRegion004(canvas, x0, y0, Math.max(1, x1 - x0 + 1), Math.max(1, y1 - y0 + 1)), maxDim));
+      continue;
+    }
+
+    const lowerStart = minY + Math.floor((maxY - minY) * 0.48);
+    let sumX = 0, count = 0;
+    for (let y = lowerStart; y <= maxY; y += 2) {
+      for (let x = minX; x <= maxX; x += 2) {
+        if (data[(y * w + x) * 4 + 3] > 60) {
+          sumX += (x - minX);
+          count++;
+        }
+      }
+    }
+
+    const cw = maxX - minX + 1;
+    const ch = maxY - minY + 1;
+    const cropped = copyCanvasRegion004(canvas, minX, minY, cw, ch);
+    cropped._anchorRatioX = count > 0 ? (sumX / count) / Math.max(1, cw) : 0.5;
+    frames.push(toGpuCanvas004(cropped, maxDim));
+  }
+  return frames;
+}
+
+// Slices man_with_flyer sheets (6x1 walk or 3x1 shoot), cleanly separating the hovering flyer drone
+// via connected components so withDrone and noDrone share identical dimensions/anchors (0px jitter!)
+function sliceManWithFlyer004(img, cols, extractDrone = false) {
+  const { canvas, data, w, h } = keyImageCorners004(img, { colorTolerance: 34 });
+  const cellW = w / cols;
+  const withDrone = [];
+  const noDrone = [];
+  let droneSprite = null;
+
+  for (let i = 0; i < cols; i++) {
+    const x0 = Math.max(0, Math.floor(i * cellW));
+    const x1 = Math.min(w - 1, Math.floor((i + 1) * cellW) - 1);
+    const cw = Math.max(1, x1 - x0 + 1);
+
+    const fullTrimmed = trimAlphaBounds004(canvas, data, w, h, x0, x1);
+    const fullGpu = toGpuCanvas004(fullTrimmed, 196);
+    withDrone.push(fullGpu);
+
+    if (!data) {
+      noDrone.push(fullGpu);
+      continue;
+    }
+
+    // Find full non-transparent bounds in this cell (matches trimAlphaBounds004)
+    let minX = x1, maxX = x0, minY = h, maxY = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if (data[(y * w + x) * 4 + 3] > 20) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) {
+      noDrone.push(fullGpu);
+      continue;
+    }
+
+    const bw = maxX - minX + 1;
+    const bh = maxY - minY + 1;
+
+    // Copy cell region to a temporary work canvas to flood-fill connected components
+    const work = document.createElement("canvas");
+    work.width = bw;
+    work.height = bh;
+    const wctx = work.getContext("2d", { willReadFrequently: true });
+    wctx.drawImage(canvas, minX, minY, bw, bh, 0, 0, bw, bh);
+    const imgData = wctx.getImageData(0, 0, bw, bh);
+    const px = imgData.data;
+
+    const total = bw * bh;
+    const compId = new Int32Array(total);
+    const queue = new Int32Array(total);
+    const comps = []; // { id, count, minX, maxX, minY, maxY }
+    let nextId = 1;
+
+    for (let idx = 0; idx < total; idx++) {
+      if (compId[idx] !== 0 || px[idx * 4 + 3] <= 20) continue;
+      const cid = nextId++;
+      let head = 0, tail = 0;
+      queue[tail++] = idx;
+      compId[idx] = cid;
+      let cMinX = bw, cMaxX = 0, cMinY = bh, cMaxY = 0, cnt = 0;
+
+      while (head < tail) {
+        const cur = queue[head++];
+        const cx = cur % bw;
+        const cy = (cur - cx) / bw;
+        cnt++;
+        if (cx < cMinX) cMinX = cx;
+        if (cx > cMaxX) cMaxX = cx;
+        if (cy < cMinY) cMinY = cy;
+        if (cy > cMaxY) cMaxY = cy;
+
+        if (cx > 0) { const n = cur - 1; if (compId[n] === 0 && px[n * 4 + 3] > 20) { compId[n] = cid; queue[tail++] = n; } }
+        if (cx < bw - 1) { const n = cur + 1; if (compId[n] === 0 && px[n * 4 + 3] > 20) { compId[n] = cid; queue[tail++] = n; } }
+        if (cy > 0) { const n = cur - bw; if (compId[n] === 0 && px[n * 4 + 3] > 20) { compId[n] = cid; queue[tail++] = n; } }
+        if (cy < bh - 1) { const n = cur + bw; if (compId[n] === 0 && px[n * 4 + 3] > 20) { compId[n] = cid; queue[tail++] = n; } }
+      }
+      comps.push({ id: cid, count: cnt, minX: cMinX, maxX: cMaxX, minY: cMinY, maxY: cMaxY });
+    }
+
+    // Largest component is the soldier; upper detached component (bottom <= 36% of cell height) is the drone!
+    let soldierId = -1, maxCount = 0;
+    for (const c of comps) {
+      if (c.count > maxCount) { maxCount = c.count; soldierId = c.id; }
+    }
+
+    let droneComp = null;
+    const eraseIds = new Set();
+    for (const c of comps) {
+      if (c.id === soldierId) continue;
+      if (c.maxY <= Math.round(bh * 0.36) && c.count >= 120) {
+        eraseIds.add(c.id);
+        if (!droneComp || c.count > droneComp.count) droneComp = c;
+      }
+    }
+
+    // Extract crisp standalone flyer drone sprite once (prefer first cell with clean drone)
+    if (extractDrone && !droneSprite && droneComp) {
+      const dw = droneComp.maxX - droneComp.minX + 1;
+      const dh = droneComp.maxY - droneComp.minY + 1;
+      const dCan = document.createElement("canvas");
+      dCan.width = dw;
+      dCan.height = dh;
+      const dctx = dCan.getContext("2d");
+      const dImg = dctx.createImageData(dw, dh);
+      for (let yy = 0; yy < dh; yy++) {
+        for (let xx = 0; xx < dw; xx++) {
+          const sIdx = (droneComp.minY + yy) * bw + (droneComp.minX + xx);
+          if (compId[sIdx] === droneComp.id) {
+            const sp = sIdx * 4;
+            const dp = (yy * dw + xx) * 4;
+            dImg.data[dp] = px[sp];
+            dImg.data[dp + 1] = px[sp + 1];
+            dImg.data[dp + 2] = px[sp + 2];
+            dImg.data[dp + 3] = px[sp + 3];
+          }
+        }
+      }
+      dctx.putImageData(dImg, 0, 0);
+      droneSprite = toGpuCanvas004(dCan, 96);
+    }
+
+    // Erase drone pixels from work canvas to build the noDrone frame (identical dimensions & anchor!)
+    if (eraseIds.size > 0) {
+      for (let idx = 0; idx < total; idx++) {
+        if (eraseIds.has(compId[idx])) px[idx * 4 + 3] = 0;
+      }
+      wctx.putImageData(imgData, 0, 0);
+    }
+    work._anchorRatioX = fullTrimmed._anchorRatioX;
+    noDrone.push(toGpuCanvas004(work, 196));
+  }
+
+  return { withDrone, noDrone, droneSprite };
+}
+
 // Downscales huge 2048x2048 escalator WebP layers ONCE on load to crisp 640x640 GPU-accelerated textures!
 function prepareEscalatorLayer004(img, measureMetrics = false) {
   const natW = img.naturalWidth || img.width || 640;
@@ -363,6 +556,12 @@ const STAGE004_SLOTS = {
   botShoot:   createLazySlot004(resolveStage004AssetUrl("enemy/aibot_shoot.png"), img => sliceAiBot4Frames004(img, [0, 286, 588, 926, 1336])),
   botDeath:   createLazySlot004(resolveStage004AssetUrl("enemy/aibot_death.png"), img => sliceAiBotDeath8Frames004(img)),
 
+  flyerWalk:  createLazySlot004(resolveStage004AssetUrl("enemy/man_with_flyer_walk.png"),  img => sliceManWithFlyer004(img, 6, false)),
+  flyerShoot: createLazySlot004(resolveStage004AssetUrl("enemy/man_with_flyer_shoot.png"), img => sliceManWithFlyer004(img, 3, true)),
+  shieldWalk: createLazySlot004(resolveStage004AssetUrl("enemy/shielded_man_walk.png"),    img => sliceGridRow004(img, 6, 1, 0, 180)),
+  shieldAttk: createLazySlot004(resolveStage004AssetUrl("enemy/shielded_man_attk.png"),    img => sliceGridRow004(img, 8, 2, 1, 180)),
+  shieldBreak:createLazySlot004(resolveStage004AssetUrl("enemy/shielded_man_break.png"),   img => sliceGridRow004(img, 6, 1, 0, 180)),
+
   coins:      createLazySlot004(resolveStage004AssetUrl("coins.jpg"),       img => cleanSinglePickup004(img, 96)),
   treasure1:  createLazySlot004(resolveStage004AssetUrl("treasure01.jpeg"), img => cleanSinglePickup004(img, 192)),
   treasure2:  createLazySlot004(resolveStage004AssetUrl("treasure02.jpeg"), img => cleanSinglePickup004(img, 192)),
@@ -443,7 +642,7 @@ function primeStage004RoomAssets(scr) {
   if (scr?.roomType === "TREASURE" || scr?.isFinal) {
     keys.push("treasure1", "treasure2", "treasure3");
   } else if (scr?.roomType !== "START") {
-    keys.push("botWalk", "botShoot", "botDeath");
+    keys.push("botWalk", "botShoot", "botDeath", "flyerWalk", "flyerShoot", "shieldWalk", "shieldAttk", "shieldBreak");
   }
   for (const k of keys) STAGE004_SLOTS[k]?.ensure();
   return keys;
@@ -465,6 +664,25 @@ const STAGE004_ASSETS = {
     const shoot = STAGE004_SLOTS.botShoot.get();
     const dead = STAGE004_SLOTS.botDeath.get();
     return (walk && shoot && dead) ? { walk, shoot, dead } : null;
+  },
+  getFlyerManSlices: () => {
+    const walk = STAGE004_SLOTS.flyerWalk.get();
+    const shoot = STAGE004_SLOTS.flyerShoot.get();
+    if (!walk && !shoot) return null;
+    return {
+      walkWithDrone: walk ? walk.withDrone : null,
+      walkNoDrone: walk ? walk.noDrone : null,
+      shootWithDrone: shoot ? shoot.withDrone : null,
+      shootNoDrone: shoot ? shoot.noDrone : null,
+      drone: (shoot && shoot.droneSprite) || (walk && walk.droneSprite) || null
+    };
+  },
+  getShieldManSlices: () => {
+    const walk = STAGE004_SLOTS.shieldWalk.get();
+    const attk = STAGE004_SLOTS.shieldAttk.get();
+    const brk = STAGE004_SLOTS.shieldBreak.get();
+    if (!walk && !attk && !brk) return null;
+    return { walk, attk, brk };
   },
   getCoins: () => STAGE004_SLOTS.coins.get(),
   getTreasureSprites: () => {
@@ -524,7 +742,9 @@ const existingRenderer004 =
     },
     onEnemyDamaged: (enemy) => {
       if (typeof onEnemyDamaged004 === "function") onEnemyDamaged004(enemy);
-    }
+    },
+    modifyEnemyDamage: (enemy, dmg, hitX, isCannonBlast) =>
+      typeof modifyEnemyDamage004 === "function" ? modifyEnemyDamage004(enemy, dmg, hitX, isCannonBlast) : dmg
   },
   sprites() {
     return {};
