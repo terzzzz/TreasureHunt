@@ -8,13 +8,13 @@ const BOOK004_AIBOT_CFG = Object.freeze({
   shootRangeX: 340,
   retreatRangeX: 84,
   sameFloorTolY: 72,
-  spinupSec: 0.44,
+  spinupSec: 0.52,
   burstCount: 3,
-  burstIntervalSec: 0.14,
-  recoverSec: 0.30,
-  shootCooldownSec: 2.15,
-  bulletSpeed: 255,
-  baseBulletDmg: 8,
+  burstIntervalSec: 0.20,
+  recoverSec: 0.42,
+  shootCooldownSec: 3.10,
+  bulletSpeed: 153,
+  baseBulletDmg: 4.8,
   deathDurationSec: 1.15
 });
 
@@ -154,7 +154,7 @@ function stepAiBotEnemy004(e, scr, atkMult = 1, playerSawEnemy = true) {
       const dir = (e.facing === -1) ? -1 : 1;
       const baseAngle = dir === 1 ? 0 : Math.PI;
       const spread = ((BOOK004_AIBOT_CFG.burstCount - e.burstRemaining) - 1) * 0.035;
-      const dmg = Math.max(5, Math.round(BOOK004_AIBOT_CFG.baseBulletDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
+      const dmg = Math.max(3, Math.round(BOOK004_AIBOT_CFG.baseBulletDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
       spawnBotBullet004(scr, e, baseAngle + spread, BOOK004_AIBOT_CFG.bulletSpeed, dmg, false);
       e.burstRemaining--;
       e.burstTimer = BOOK004_AIBOT_CFG.burstIntervalSec;
