@@ -798,8 +798,10 @@ function drawHowToPlayScreen() {
       ],
       tipTitle: "TRAITS & BOOKS",
       tipLines: [
-        "• Book 01: Ink Ruins (flat stone & ladders). Book 02: Snow Peak (slippery slopes & chasms).",
-        "• Defeat Room 0's Hat Alien to loot the Super Cannon Hat! Eat Chicken (+50 HP, +2 Bones)."
+        "• Book 01: Ruins | Book 02: Snow | Book 03: Sand | Book 04: Mega Mall.",
+        "• Mall Tip: Jump over an escalator to reach behind it (works mid-ride!).",
+        "• Mall Tip: Press [S / DOWN] at the top of an escalator to ride down.",
+        "• Defeat Room 0's Hat Alien to loot the Cannon Hat! Chicken: +50 HP, +2 Bones."
       ]
     },
     {
@@ -816,8 +818,10 @@ function drawHowToPlayScreen() {
       ],
       tipTitle: "特質與作業簿",
       tipLines: [
-        "• 第一冊《墨跡遺跡》為平地梯子；第二冊《雪山攀登》含斜坡、微滑雪地與無底深淵。",
-        "• 擊敗起始房「頂帽外星人」可奪取頂帽大炮！吃烤雞回復 50 HP 並加 2 骨頭。"
+        "• 一：遺跡 | 二：雪山斜坡 | 三：黃沙地穴 | 四：巨型商場。",
+        "• 商場提示：跳過電扶梯可抵達後方區域（搭乘途中亦可跳躍過去）。",
+        "• 商場提示：在電扶梯頂端按 [S / 下] 即可向下搭乘。",
+        "• 擊敗起始房「頂帽外星人」奪取大炮！吃烤雞回 50 HP 並加 2 骨頭。"
       ]
     },
     {
@@ -834,8 +838,10 @@ function drawHowToPlayScreen() {
       ],
       tipTitle: "特性と練習帳",
       tipLines: [
-        "• 第1冊「インク遺跡」は平地とはしご、第2冊「雪山クライム」は坂道・滑りやすい雪・底なし谷が登場！",
-        "• 最初の部屋のハット星人を倒すとシルクハット大砲を入手！チキンでHP50回復＆骨+2。"
+        "• 1:遺跡 | 2:雪山坂道 | 3:砂の地下穴 | 4:巨大モール。",
+        "• モール案内：エスカレーターを飛び越えると奥へ行けます（乗車中も可）。",
+        "• モール案内：エスカレーターの上端で [S / 下] を押すと下りられます。",
+        "• ハット星人撃破で大砲入手！チキンでHP50回復＆骨+2。"
       ]
     }
   ];

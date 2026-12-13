@@ -843,6 +843,63 @@ function drawEnemyProjectiles004(scr) {
   }
 }
 
+function drawMallRoamingHelper004() {
+  const cw = (typeof canvas !== "undefined" && canvas && canvas.width) ? canvas.width : W;
+  const isPortrait = (typeof PORTRAIT_VIEW !== "undefined" && PORTRAIT_VIEW.isPortrait) || cw < 700;
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  const lines = [
+    { lang: "EN", color: "#bae6fd", text: "1. Jump over an escalator to reach behind it (works mid-ride too!)." },
+    { lang: "EN", color: "#bae6fd", text: "2. Press S / DOWN at the top of an escalator to ride downwards." },
+    { lang: "繁", color: "#fef08a", text: "1. 跳過電扶梯可前往後方區域（搭乘途中亦可跳躍過去）。" },
+    { lang: "繁", color: "#fef08a", text: "2. 在電扶梯頂端按 [S / 下] 即可向下搭乘。" },
+    { lang: "日", color: "#bbf7d0", text: "1. エスカレーターを飛び越えると奥のエリアへ行けます（乗車中も可）。" },
+    { lang: "日", color: "#bbf7d0", text: "2. エスカレーターの上端で [S / 下] を押すと下りられます。" }
+  ];
+
+  const boxW = isPortrait ? Math.max(280, cw - 24) : 498;
+  const boxX = Math.round((cw - boxW) * 0.5);
+  const boxY = isPortrait ? 94 : 56;
+  const headerH = 20;
+  const rowH = isPortrait ? 15 : 15;
+  const padBot = 7;
+  const boxH = headerH + lines.length * rowH + padBot;
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.84)";
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.65)";
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+  // Header strip
+  ctx.fillStyle = "rgba(30, 58, 138, 0.72)";
+  ctx.fillRect(boxX + 1, boxY + 1, boxW - 2, headerH - 1);
+  ctx.font = "bold 10.5px sans-serif";
+  ctx.fillStyle = "#38bdf8";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(
+    "MALL GUIDE  •  商場移動提示  •  モール移動ガイド",
+    boxX + boxW * 0.5,
+    boxY + headerH * 0.5 + 0.5,
+    boxW - 14
+  );
+
+  // Trilingual roaming tips
+  ctx.textAlign = "left";
+  ctx.font = isPortrait ? "10px sans-serif" : "10.5px sans-serif";
+  let curY = boxY + headerH + 9;
+  for (const item of lines) {
+    ctx.fillStyle = item.color;
+    ctx.fillText(item.text, boxX + 10, curY, boxW - 20);
+    curY += rowH;
+  }
+
+  ctx.restore();
+}
+
 // ============================================================================
 // BOOK 004 STAGE RENDERER REGISTRATION
 // ============================================================================
@@ -1005,6 +1062,11 @@ const stage004Renderer = {
         "rgba(6, 78, 59, 0.84)", "#34d399", "#a7f3d0",
         Math.min(0.92, scr.poisonHealedBannerTimer * 1.4)
       );
+    }
+
+    // 4b. Book 04 Start-Room Trilingual Mall Roaming Helper (JP / EN / ZH-Hant)
+    if (scr && scr.roomType === "START" && typeof game !== "undefined" && game.state === "PLAY") {
+      drawMallRoamingHelper004();
     }
 
     // 5. Screen-pinned Mall Concourse Header
