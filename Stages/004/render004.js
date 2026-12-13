@@ -603,21 +603,215 @@ function drawShieldedMan004(e) {
   return true;
 }
 
+// ============================================================================
+// BOOK 004 BOSS: THE JUGGERNAUT (Green Tank Weak-Point, Extended Fume, 60-Shot Gatling)
+// ============================================================================
+
+function drawJuggernautBoss004(e) {
+  const slices = getAssets004()?.getJuggernautSlices();
+  const now = typeof game !== "undefined" ? game.elapsedTime : (performance.now() * 0.001);
+  const isDead = !e.alive || e.hp <= 0 || e.state === "DEAD" || e.state === "DYING";
+
+  let deadFrameIdx = 0;
+  let deadAlpha = 1.0;
+  if (isDead) {
+    const maxDur = (typeof BOOK004_BOSS_CFG !== "undefined" && BOOK004_BOSS_CFG.deathDurationSec) || 2.15;
+    const elapsed = Math.max(0, Number(e.deathTimer || 0));
+    if (e.state === "DEAD") {
+      if (!Number.isFinite(e._bossFadeStart004)) e._bossFadeStart004 = now;
+      const fadeT = now - e._bossFadeStart004;
+      if (fadeT >= 0.75) return true;
+      deadAlpha = Math.max(0, 1 - fadeT / 0.75);
+      deadFrameIdx = 4;
+    } else {
+      deadFrameIdx = Math.max(0, Math.min(4, Math.floor((elapsed / maxDur) * 5)));
+    }
+  }
+
+  const cx = e.x + e.w * 0.5;
+  const footY = e.y + e.h;
+  // Native Juggernaut sheets face RIGHT (+1), so flip when facing LEFT (-1)
+  const facing = e.facing === -1 ? -1 : 1;
+  const flipScaleX = facing === -1 ? -1 : 1;
+  const hitP = !isDead && (e.hitSquashTimer || 0) > 0 ? (e.hitSquashTimer / 0.14) : 0;
+  const sx = 1 + hitP * 0.06;
+  const sy = 1 - hitP * 0.05;
+
+  const isWalking = !isDead && Math.abs(e.vx || 0) > 2;
+  const walkBobY = isWalking ? -Math.abs(Math.sin(e.animTimer || 0)) * 3.5 : 0;
+  const walkTilt = isWalking ? Math.sin(e.animTimer || 0) * 0.028 : 0;
+  const setupShakeX = (!isDead && e.state === "GATLING_SETUP")
+    ? (Math.sin(now * 62) * 1.8 * (1 - Math.max(0, (e.stateTimer || 0) / 2.25)))
+    : 0;
+
+  UBRender.drawGroundShadow(ctx, cx, footY + 1, e.w * 0.62, 7.0, 0.38 * deadAlpha);
+
+  ctx.save();
+  if (isDead) ctx.globalAlpha = deadAlpha;
+  ctx.translate(cx + setupShakeX, footY + walkBobY);
+  if (walkTilt !== 0) ctx.rotate(walkTilt);
+  ctx.scale(flipScaleX * sx, sy);
+
+  let frame = null;
+  if (slices) {
+    if (isDead && slices.die && slices.die.length > 0) {
+      frame = slices.die[Math.min(slices.die.length - 1, deadFrameIdx)];
+    } else if (e.state === "FUME_WINDUP" && slices.fume && slices.fume.length > 0) {
+      frame = slices.fume[0];
+    } else if (e.state === "FUME_SPRAY" && slices.fume && slices.fume.length > 0) {
+      const fClock = e.fumeAnimClock || 0;
+      const idx = fClock < 0.16 ? 1 : (fClock < 0.32 ? 2 : (Math.floor(fClock * 8) % 2 === 0 ? 3 : 4));
+      frame = slices.fume[Math.min(slices.fume.length - 1, idx)];
+    } else if (e.state === "GATLING_FIRE" && slices.shoot && slices.shoot.length > 0) {
+      const idx = 1 + (Math.floor(e.shootAnimClock || 0) % 4);
+      frame = slices.shoot[Math.min(slices.shoot.length - 1, idx)];
+    } else if (slices.shoot && slices.shoot.length > 0) {
+      frame = slices.shoot[0];
+    }
+  }
+
+  if (frame) {
+    const targetH = isDead && deadFrameIdx >= 2 ? 108 : 116;
+    const drawW = Math.round(targetH * (frame.width / Math.max(1, frame.height)));
+    const anchorRatio = Number.isFinite(frame._anchorRatioX) ? frame._anchorRatioX : 0.48;
+    const drawX = Math.round(-drawW * anchorRatio);
+    const drawY = -targetH + 3;
+    UBRender.drawSpriteWithFlash(ctx, frame, drawX, drawY, drawW, targetH, isDead ? 0 : e.hurtTimer);
+  }
+  ctx.restore();
+
+  if (isDead) return true;
+
+  // Highlight the rear GREEN ACID TANK weak-point so players immediately see where to aim!
+  if (typeof getJuggernautTankBox004 === "function") {
+    const tb = getJuggernautTankBox004(e);
+    const heroBehind = typeof hero !== "undefined" && hero &&
+      ((facing === 1 && (hero.x + hero.w * 0.5) < cx) || (facing === -1 && (hero.x + hero.w * 0.5) > cx));
+    const pulse = 0.5 + 0.5 * Math.sin(now * 7.5);
+    const tcx = facing === 1 ? (e.x + 12) : (e.x + e.w - 12);
+    const tcy = e.y + 24;
+    ctx.save();
+    ctx.strokeStyle = (e.tankHitFlashTimer || 0) > 0
+      ? "rgba(255, 255, 255, 0.95)"
+      : `rgba(74, 222, 128, ${(heroBehind ? 0.65 : 0.28) + 0.25 * pulse})`;
+    ctx.lineWidth = heroBehind ? 2.2 : 1.4;
+    ctx.beginPath();
+    ctx.arc(tcx, tcy, heroBehind ? (15 + pulse * 3) : 13, 0, Math.PI * 2);
+    ctx.stroke();
+    if (heroBehind) {
+      ctx.font = "bold 8px monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#bbf7d0";
+      ctx.fillText("TANK!", tcx, tcy - 18);
+    }
+    ctx.restore();
+  }
+
+  // Attack telegraphs & long Gatling Spin-Up progress bar
+  if (e.state === "FUME_WINDUP") {
+    const p = 1 - Math.max(0, Math.min(1, (e.stateTimer || 0) / 0.72));
+    UBRender.drawTelegraphGlint(ctx, cx + facing * (e.w * 0.62), e.y + e.h * 0.58, "#4ade80", p, 16);
+  } else if (e.state === "GATLING_SETUP") {
+    const dur = (typeof BOOK004_BOSS_CFG !== "undefined" && BOOK004_BOSS_CFG.gatlingSetupSec) || 2.25;
+    const p = 1 - Math.max(0, Math.min(1, (e.stateTimer || 0) / dur));
+    UBRender.drawTelegraphGlint(ctx, cx + facing * (e.w * 0.64), e.y + e.h * 0.60, "#f59e0b", p, 18);
+
+    // Overhead spin-up warning bar so player has time to hop onto upper platforms!
+    const bw = 112, bh = 7;
+    const bx = Math.round(cx - bw * 0.5);
+    const by = Math.round(e.y - 38);
+    ctx.save();
+    ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = p > 0.75 ? "#ef4444" : "#f59e0b";
+    ctx.fillRect(bx + 1, by + 1, Math.round((bw - 2) * p), bh - 2);
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx, by, bw, bh);
+    ctx.font = "bold 9px monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fef08a";
+    ctx.fillText("GATLING SPIN-UP 機槍預熱!", cx, by - 3);
+    ctx.restore();
+  } else if (e.state === "GATLING_FIRE" && (e.burstRemaining || 0) > 0) {
+    ctx.save();
+    ctx.font = "bold 9px monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fbbf24";
+    ctx.fillText(`GATLING ${e.burstRemaining}/60`, cx, e.y - 34);
+    ctx.restore();
+  }
+
+  // Frontal armor-deflect hint when player shoots his armored chest instead of his green back tank
+  if ((e.armorHintTimer || 0) > 0) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, e.armorHintTimer * 1.2);
+    ctx.font = "bold 9px monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#4ade80";
+    ctx.fillText("ARMOR! HIT GREEN TANK 射擊背後毒氣罐!", cx, e.y - 48);
+    ctx.restore();
+  }
+
+  UBRender.drawHpBar(
+    ctx,
+    cx,
+    e.y - 18,
+    164,
+    e.hp,
+    e.maxHp,
+    (e.stunTimer || 0) > 0 ? "#fde047" : "#22c55e",
+    { h: 7, border: true, label: e.name || "THE JUGGERNAUT 毒氣重裝兵", labelColor: "#dcfce7" }
+  );
+  if ((e.stunTimer || 0) > 0 && typeof drawEnemyStunStars === "function") drawEnemyStunStars(e);
+  return true;
+}
+
 function drawEnemyProjectiles004(scr) {
   if (!scr) return;
+  const now = typeof game !== "undefined" ? game.elapsedTime : (performance.now() * 0.001);
+
+  // Extended billowing Toxic Green Fume clouds (Juggernaut Attack 1)
+  for (const f of (scr.toxicFumes || [])) {
+    const ratio = Math.max(0, Math.min(1, (f.life || 0) / Math.max(0.01, f.maxLife || 1)));
+    const alpha = Math.min(0.86, ratio * 1.45);
+    const r = f.r || 24;
+    const swirlX = Math.cos(now * 5 + (f.seed || 0)) * 4;
+    const swirlY = Math.sin(now * 4 + (f.seed || 0)) * 3;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const grad = ctx.createRadialGradient(f.x + swirlX, f.y + swirlY, r * 0.15, f.x, f.y, r);
+    grad.addColorStop(0, "rgba(190, 242, 100, 0.92)");
+    grad.addColorStop(0.45, "rgba(74, 222, 128, 0.72)");
+    grad.addColorStop(0.82, "rgba(22, 101, 52, 0.45)");
+    grad.addColorStop(1, "rgba(22, 101, 52, 0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Secondary swirling toxic lobe for rich fume texture
+    ctx.fillStyle = "rgba(134, 239, 172, 0.35)";
+    ctx.beginPath();
+    ctx.arc(f.x - swirlX * 1.6, f.y - r * 0.25, r * 0.58, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
   for (const b of (scr.enemyBullets || [])) {
     const cx = b.x + b.w * 0.5;
     const cy = b.y + b.h * 0.5;
+    const isJugg = b.kind === "juggernaut_round";
     const isBoss = b.kind === "boss_laser";
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(b.angle || Math.atan2(b.vy || 0, b.vx || 1));
 
-    ctx.fillStyle = isBoss ? "rgba(244, 63, 94, 0.35)" : "rgba(56, 189, 248, 0.35)";
+    ctx.fillStyle = isJugg ? "rgba(251, 191, 36, 0.42)" : (isBoss ? "rgba(244, 63, 94, 0.35)" : "rgba(56, 189, 248, 0.35)");
     ctx.fillRect(-b.w * 0.85, -b.h * 0.8, b.w * 1.5, b.h * 1.6);
 
-    ctx.fillStyle = isBoss ? "#fb7185" : "#38bdf8";
+    ctx.fillStyle = isJugg ? "#f59e0b" : (isBoss ? "#fb7185" : "#38bdf8");
     ctx.fillRect(-b.w * 0.5, -b.h * 0.5, b.w, b.h);
 
     ctx.fillStyle = "#ffffff";
@@ -665,7 +859,7 @@ const stage004Renderer = {
   drawEnemy(e) {
     if (!e) return false;
     if (e.kind === "aibot") return drawAiBotCommon004(e, false);
-    if (e.kind === "mall_boss") return drawAiBotCommon004(e, true);
+    if (e.kind === "mall_boss") return drawJuggernautBoss004(e);
     if (e.kind === "man_with_flyer") return drawManWithFlyer004(e);
     if (e.kind === "flyer_drone") return true; // Rendered in drawFront above escalators & hero
     if (e.kind === "shielded_man") return drawShieldedMan004(e);
@@ -751,17 +945,17 @@ const stage004Renderer = {
     UBRender.captureTransform();
     if (!scr) return;
 
-    // 1. Render 8-frame explosion / collapse animations for defeated AI Bots & Mall Boss
+    // 1. Render multi-frame death animations for defeated AI Bots & The Juggernaut Boss
     for (const e of (scr.enemies || [])) {
       if (!e || (e.alive && e.hp > 0)) continue;
       if (e.kind === "aibot" && (e.deathTimer || 0) > 0) {
         drawAiBotCommon004(e, false);
       } else if (e.kind === "mall_boss") {
-        drawAiBotCommon004(e, true);
+        drawJuggernautBoss004(e);
       }
     }
 
-    // 2. Deployed Flyer Drones & Enemy bullets / security mortars
+    // 2. Deployed Flyer Drones, Juggernaut Extended Toxic Fumes & Enemy bullets
     drawDeployedFlyerDrones004(scr);
     drawEnemyProjectiles004(scr);
 
@@ -772,12 +966,53 @@ const stage004Renderer = {
       }
     }
 
-    // 4. Screen-pinned Mall Concourse Header
+    // 4. Compact Book-3-style Poison status pill (if hit by Juggernaut toxic fume)
+    const camX = (typeof GAME_CAMERA !== "undefined" && GAME_CAMERA.active) ? GAME_CAMERA.x : 0;
+    const camY = (typeof GAME_CAMERA !== "undefined" && GAME_CAMERA.active) ? GAME_CAMERA.y : 0;
+    const isPortrait = typeof W === "number" && typeof H === "number" && H > W;
+    const pillTop = camY + (isPortrait ? 86 : 48);
+    const pillLeft = camX + 10;
+    const isPoisoned = typeof hero !== "undefined" && hero && hero.poisoned && typeof game !== "undefined" && game.state === "PLAY";
+
+    const drawMiniStatusPill004 = (x, y, text, bg, border, fg, alpha = 0.88) => {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = "bold 9px monospace";
+      const tw = Math.ceil(ctx.measureText(text).width);
+      const pw = tw + 12;
+      const ph = 15;
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, y, pw, ph);
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x, y, pw, ph);
+      ctx.fillStyle = fg;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, x + 6, y + ph * 0.5 + 0.5);
+      ctx.restore();
+      return pw;
+    };
+
+    if (isPoisoned) {
+      const sec = Math.ceil(Math.max(0, Number(hero.poisonTimer ?? 15)));
+      drawMiniStatusPill004(pillLeft, pillTop, `PSN ${sec}s`, "rgba(20, 83, 45, 0.84)", "#4ade80", "#bbf7d0");
+    }
+    if (scr && scr.poisonHealedBannerTimer > 0) {
+      drawMiniStatusPill004(
+        pillLeft, pillTop + (isPoisoned ? 18 : 0),
+        "CURED 毒解除",
+        "rgba(6, 78, 59, 0.84)", "#34d399", "#a7f3d0",
+        Math.min(0.92, scr.poisonHealedBannerTimer * 1.4)
+      );
+    }
+
+    // 5. Screen-pinned Mall Concourse Header
     drawNotebookHeaderOverlay(true, "MEGA MALL 巨型商場 メガモール", "#38bdf8", {
       pinned: true,
       floorPrefix: "MALL",
       shortTitle: "MALL",
-      bossLabel: "CENTRAL ATRIUM 中央中庭 首領戰",
+      bossLabel: "3F SKY DECK 毒氣重裝兵 首領戰",
       boxFill: "rgba(15, 23, 42, 0.80)",
       boxStroke: "rgba(56, 189, 248, 0.55)",
       textColor: "rgba(241, 245, 249, 0.95)"

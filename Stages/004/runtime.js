@@ -525,6 +525,59 @@ function makeBrokenShieldFrames004(frames, isAttack = false) {
   });
 }
 
+// Slices 5-frame Juggernaut Boss sheets using exact pre-measured column cuts (for 1344w, scaled proportionally)
+// Anchors horizontally to the heavy armored boots/torso (ignoring fume/shell FX) so feet stay 100% locked!
+function sliceJuggernaut5Frames004(img, baseCuts, maxDim = 256) {
+  const { canvas, data, w, h } = keyImageCorners004(img, { colorTolerance: 34 });
+  const scale = w / 1344;
+  const frames = [];
+  for (let i = 0; i < 5; i++) {
+    const x0 = Math.max(0, Math.round(baseCuts[i] * scale));
+    const x1 = Math.min(w - 1, Math.round(baseCuts[i + 1] * scale) - 1);
+    const trimmed = trimAlphaBounds004(canvas, data, w, h, x0, x1);
+
+    // Refine _anchorRatioX using dark armored body pixels in lower legs (excludes green fume & shell piles)
+    if (data && trimmed) {
+      let minX = x1, maxX = x0, minY = h, maxY = -1;
+      for (let y = 0; y < h; y++) {
+        for (let x = x0; x <= x1; x++) {
+          if (data[(y * w + x) * 4 + 3] > 20) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX > minX && maxY > minY) {
+        const cw = maxX - minX + 1;
+        const bodyTop = minY + Math.floor((maxY - minY) * 0.35);
+        const bodyBot = minY + Math.floor((maxY - minY) * 0.90);
+        let sumX = 0, count = 0;
+        for (let y = bodyTop; y <= bodyBot; y += 2) {
+          for (let x = minX; x <= maxX; x += 2) {
+            const p = (y * w + x) * 4;
+            if (data[p + 3] <= 120) continue;
+            const r = data[p], g = data[p + 1], b = data[p + 2];
+            // Exclude bright green fume/acid and bright orange muzzle flashes
+            const isGreenFx = g > 130 && g > r + 25 && g > b + 25;
+            const isFireFx = r > 200 && g > 130 && b < 110;
+            if (!isGreenFx && !isFireFx && (r + g + b) < 360) {
+              sumX += (x - minX);
+              count++;
+            }
+          }
+        }
+        if (count > 30) {
+          trimmed._anchorRatioX = (sumX / count) / Math.max(1, cw);
+        }
+      }
+    }
+    frames.push(toGpuCanvas004(trimmed, maxDim));
+  }
+  return frames;
+}
+
 // Downscales huge 2048x2048 escalator WebP layers ONCE on load to crisp 640x640 GPU-accelerated textures!
 function prepareEscalatorLayer004(img, measureMetrics = false) {
   const natW = img.naturalWidth || img.width || 640;
@@ -634,6 +687,10 @@ const STAGE004_SLOTS = {
   }),
   shieldBreak:createLazySlot004(resolveStage004AssetUrl("enemy/shielded_man_break.png"),   img => sliceGridRow004(img, 6, 1, 0, 180)),
 
+  bossFume:   createLazySlot004(resolveStage004AssetUrl("enemy/bk4_boss_fume.png"),  img => sliceJuggernaut5Frames004(img, [0, 241, 511, 774, 1043, 1344], 256)),
+  bossShoot:  createLazySlot004(resolveStage004AssetUrl("enemy/bk4_boss_shoot.png"), img => sliceJuggernaut5Frames004(img, [0, 251, 526, 806, 1081, 1344], 256)),
+  bossDie:    createLazySlot004(resolveStage004AssetUrl("enemy/bk4_boss_die.png"),   img => sliceJuggernaut5Frames004(img, [0, 287, 530, 793, 1062, 1344], 256)),
+
   coins:      createLazySlot004(resolveStage004AssetUrl("coins.jpg"),       img => cleanSinglePickup004(img, 96)),
   treasure1:  createLazySlot004(resolveStage004AssetUrl("treasure01.jpeg"), img => cleanSinglePickup004(img, 192)),
   treasure2:  createLazySlot004(resolveStage004AssetUrl("treasure02.jpeg"), img => cleanSinglePickup004(img, 192)),
@@ -713,6 +770,8 @@ function primeStage004RoomAssets(scr) {
   const keys = [getMallSlotKey004(scr?.bgTemplate), "escRear", "escSteps", "escGlass", "escMetal", "coins"];
   if (scr?.roomType === "TREASURE" || scr?.isFinal) {
     keys.push("treasure1", "treasure2", "treasure3");
+  } else if (scr?.roomType === "BOSS") {
+    keys.push("bossFume", "bossShoot", "bossDie");
   } else if (scr?.roomType !== "START") {
     keys.push("botWalk", "botShoot", "botDeath", "flyerWalk", "flyerShoot", "shieldWalk", "shieldAttk", "shieldBreak");
   }
@@ -761,6 +820,13 @@ const STAGE004_ASSETS = {
       attkBroken: attkPack ? attkPack.broken : null,
       brk
     };
+  },
+  getJuggernautSlices: () => {
+    const fume = STAGE004_SLOTS.bossFume.get();
+    const shoot = STAGE004_SLOTS.bossShoot.get();
+    const die = STAGE004_SLOTS.bossDie.get();
+    if (!fume && !shoot && !die) return null;
+    return { fume, shoot, die };
   },
   getCoins: () => STAGE004_SLOTS.coins.get(),
   getTreasureSprites: () => {
@@ -821,8 +887,8 @@ const existingRenderer004 =
     onEnemyDamaged: (enemy) => {
       if (typeof onEnemyDamaged004 === "function") onEnemyDamaged004(enemy);
     },
-    modifyEnemyDamage: (enemy, dmg, hitX, isCannonBlast) =>
-      typeof modifyEnemyDamage004 === "function" ? modifyEnemyDamage004(enemy, dmg, hitX, isCannonBlast) : dmg
+    modifyEnemyDamage: (enemy, dmg, hitX, hitY, isCannonBlast) =>
+      typeof modifyEnemyDamage004 === "function" ? modifyEnemyDamage004(enemy, dmg, hitX, hitY, isCannonBlast) : dmg
   },
   sprites() {
     return {};

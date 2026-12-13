@@ -1179,8 +1179,16 @@ function damageEnemy(enemy, dmg, hitX, hitY, isCannonBlast = false) {
 
   const hooks = UBPhysics.getHooks(game.activeScreen);
   if (hooks && typeof hooks.modifyEnemyDamage === "function") {
-    const modded = hooks.modifyEnemyDamage(enemy, dmg, hitX, isCannonBlast);
+    const modded = hooks.modifyEnemyDamage(enemy, dmg, hitX, hitY, isCannonBlast);
     if (Number.isFinite(modded)) dmg = modded;
+  }
+
+  // Armor deflection (e.g. frontal shot on Book 4 Juggernaut — only his rear green tank takes damage!)
+  if (dmg <= 0) {
+    enemy.seenByPlayer = true;
+    spawnParticles(hitX, hitY, "#cbd5e1", 6, 130);
+    SFX.beep(780, 0.05, "triangle", 0.06, 520);
+    return;
   }
 
   enemy.hp -= dmg;

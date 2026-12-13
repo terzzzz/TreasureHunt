@@ -42,28 +42,34 @@ function createEnemyInstance004(kind, centerX, floorY, minX, maxX, transitions =
   const atkMult = UBProcgen.getAttackMultiplier(transitions);
 
   if (isBoss || kind === "mall_boss") {
-    const w = 88, h = 112;
-    const bossHp = 1180; // Fixed Boss HP constant (no difficulty scaling)
+    const w = 78, h = 112;
+    const bossHp = 550; // Fixed Boss HP constant (~50% smaller than usual bosses due to rear green-tank weak-point!)
     return UBProcgen.createEnemyBase({
       kind: "mall_boss",
       isBoss: true,
-      name: "AEGIS-X OVERLORD 暴走商場總控機",
+      name: "THE JUGGERNAUT 毒氣重裝兵",
       x: Math.round(centerX - w * 0.5),
       y: floorY - h,
       w,
       h,
       hp: bossHp,
       maxHp: bossHp,
-      atk: Math.max(12, Math.round(14 * atkMult)),
-      mortarAtk: Math.max(14, Math.round(16 * atkMult)),
-      contactAtk: Math.max(12, Math.round(14 * atkMult)),
-      scoreValue: 5500,
-      state: "PATROL",
-      stateTimer: 0,
-      shootCooldown: 1.4,
-      mortarCooldown: 3.4,
+      facing: -1,
+      atk: Math.max(4, Math.round(5.5 * atkMult)),
+      fumeAtk: Math.max(8, Math.round(10 * atkMult)),
+      contactAtk: Math.max(10, Math.round(12 * atkMult)),
+      scoreValue: 6000,
+      state: "WALK_SLOW",
+      stateTimer: 1.6,
+      walkDir: -1,
+      attackCooldown: 1.8,
+      nextAttackKind: "FUME",
       burstRemaining: 0,
       burstTimer: 0,
+      fumeEmitTimer: 0,
+      setupSoundTimer: 0,
+      armorHintTimer: 0,
+      tankHitFlashTimer: 0,
       deathTimer: 0,
       floorY,
       minX,
@@ -554,34 +560,37 @@ function generateBoss004(transitions = 10) {
   const wallW = BOOK004_CFG.wallW;
   const innerL = wallW;
   const innerR = W - wallW;
-  const { Y1, Y2, Y3, slab2H, slab3H } = BOOK004_CFG;
+  const { Y1, Y2, Y3, slab3H } = BOOK004_CFG;
   const { h: heroH } = UBProcgen.getHeroSize();
 
-  // Grand Central Mall Atrium: Twin escalators to 2F balconies + 3F skylight sniper gallery
-  const escalators = [
-    createEscalator004("boss_esc_L", Y1, Y2, 165, 1, 1),
-    createEscalator004("boss_esc_R", Y1, Y2, 819, -1, 1)
-  ];
+  // Top-floor Juggernaut Arena with elevated skylight ceiling so players can jump onto Book-3-style platforms!
+  const bossCeilingH = 34;
+  const lowerStepY = Y3 - 74;    // 192
+  const upperBridgeY = Y3 - 136; // 130
 
   const solids = UBProcgen.createRoomBoundaries(W, H, {
-    ceilingH: BOOK004_CFG.ceilingH,
+    ceilingH: bossCeilingH,
     wallW,
     markBoundary: true,
     floorH: BOOK004_CFG.floorH,
     floorExtras: { isBottomFloor: true, isMallSlab: true, floorY: Y1 }
   });
-  const oneWay = [];
 
-  // Open central atrium above 1F so the giant Aegis-X Overlord commands the plaza while side escalators reach 2F ledges!
+  // Solid full-width Top Floor (3F) battle deck so neither player nor Juggernaut drops away from the duel
   solids.push(
-    { x: innerL, y: Y2, w: 155, h: slab2H, isMallSlab: true, floorY: Y2 },
-    { x: innerR - 155, y: Y2, w: 155, h: slab2H, isMallSlab: true, floorY: Y2 }
+    { x: innerL, y: Y3, w: innerR - innerL, h: slab3H, isMallSlab: true, floorY: Y3 },
+    { x: innerL, y: Y2, w: innerR - innerL, h: BOOK004_CFG.slab2H, isMallSlab: true, floorY: Y2 }
   );
-  oneWay.push(
-    { x: innerL + 155, y: Y2, w: 235, h: 12, isEscalatorBridge: true, floorY: Y2 },
-    { x: innerR - 390, y: Y2, w: 235, h: 12, isEscalatorBridge: true, floorY: Y2 },
-    { x: 402, y: Y3 + 70, w: 180, h: 12, kind: "skybridge" }
-  );
+
+  // Bullet non-blocking jump-through platforms (modeled directly on Book 3's Boss Room!)
+  const oneWay = [
+    { x: innerL + 64,  y: lowerStepY,   w: 120, h: 12, kind: "skybridge" },
+    { x: innerR - 184, y: lowerStepY,   w: 120, h: 12, kind: "skybridge" },
+    { x: innerL + 8,   y: upperBridgeY, w: 132, h: 12, kind: "skybridge" },
+    { x: innerR - 140, y: upperBridgeY, w: 132, h: 12, kind: "skybridge" },
+    { x: 310,          y: upperBridgeY, w: 124, h: 12, kind: "skybridge" },
+    { x: 550,          y: upperBridgeY, w: 124, h: 12, kind: "skybridge" }
+  ];
 
   return {
     id: `stage004_boss_${transitions || 10}`,
@@ -590,32 +599,36 @@ function generateBoss004(transitions = 10) {
     bgTemplate: "mall4",
     worldW: W,
     worldH: H,
-    pageLeft: "ATRIUM",
-    pageRight: "BOSS",
+    ceilingH: bossCeilingH,
+    pageLeft: "3F DECK",
+    pageRight: "JUGGERNAUT",
     solids,
     slopes: [],
     oneWay,
     ladders: [],
-    escalators,
+    escalators: [],
     enemyBullets: [],
     mortars: [],
-    // Universal Rule: 2 Roast Chickens in every Boss Chamber
+    toxicFumes: [],
+    // Universal Rule: 2 Roast Chickens in every Boss Chamber (perched on the elevated side ledges like Book 3)
     pickups: [
-      UBProcgen.createPickup("chicken", innerL + 58, Y2 - 28, 34, 28),
-      UBProcgen.createPickup("chicken", innerR - 92, Y2 - 28, 34, 28)
+      UBProcgen.createPickup("chicken", innerL + 56, upperBridgeY - 28, 34, 28),
+      UBProcgen.createPickup("chicken", innerR - 90, upperBridgeY - 28, 34, 28)
     ],
-    spawn: { x: innerL + 36, y: Y1 - heroH },
+    // Spawn player at left corner of Top Floor
+    spawn: { x: innerL + 32, y: Y3 - heroH },
     exit: {
       x: innerR - 54,
-      y: Y1 - 68,
+      y: Y3 - 68,
       w: 42,
       h: 68,
       dir: "right",
       side: "right",
       lockedUntilBossDead: true
     },
+    // Spawn Juggernaut Boss at middle of Top Floor
     enemies: [
-      createEnemyInstance004("mall_boss", W * 0.66, Y1, innerL + 40, innerR - 40, transitions, true)
+      createEnemyInstance004("mall_boss", W * 0.54, Y3, innerL + 20, innerR - 20, transitions, true)
     ]
   };
 }
