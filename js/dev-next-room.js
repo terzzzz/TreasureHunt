@@ -5,58 +5,29 @@
 
   const BTN = { w: 110, h: 24, marginRight: 18, yLandscape: 74, yPortrait: 102 };
   const FPS_BOX = { w: 110, h: 22, gap: 6 };
+
   let hooked = false;
-  let fpsFrameCount = 0;
-  let fpsWindowStart = performance.now();
-  let currentFps = 60;
-  let currentFrameMs = 16.7;
-  let lastFrameNow = performance.now();
-
-  function sampleRenderedFrame() {
-    const now = performance.now();
-    const dt = now - lastFrameNow;
-    lastFrameNow = now;
-    if (dt > 0 && dt < 250) {
-      currentFrameMs = currentFrameMs * 0.85 + dt * 0.15;
-    }
-
-    fpsFrameCount++;
-    const elapsed = now - fpsWindowStart;
-    if (elapsed >= 350) {
-      currentFps = Math.round((fpsFrameCount * 1000) / elapsed);
-      fpsFrameCount = 0;
-      fpsWindowStart = now;
-    }
-  }
-
-  // Smoothed FPS tracking via requestAnimationFrame
   let lastFrameTime = performance.now();
   let smoothedFps = 60;
   let minRecentFps = 60;
   let minResetTimer = performance.now();
 
-  function trackFps(now) {
+  function sampleRenderedFrame() {
+    const now = performance.now();
     const dt = now - lastFrameTime;
     lastFrameTime = now;
 
     if (dt > 0 && dt < 1000) {
       const instantFps = 1000 / dt;
-      smoothedFps = smoothedFps * 0.9 + instantFps * 0.1;
-
-      if (instantFps < minRecentFps) {
-        minRecentFps = instantFps;
-      }
+      smoothedFps = smoothedFps * 0.88 + instantFps * 0.12;
+      if (instantFps < minRecentFps) minRecentFps = instantFps;
     }
 
-    // Refresh the 1-second low-water mark every 1.5s so dips are easy to spot
     if (now - minResetTimer >= 1500) {
       minRecentFps = smoothedFps;
       minResetTimer = now;
     }
-
-    requestAnimationFrame(trackFps);
   }
-  requestAnimationFrame(trackFps);
 
   function triggerAutoNextRoom() {
     if (typeof game === "undefined" || game.state !== "PLAY" || !game.activeScreen) return;
@@ -87,12 +58,8 @@
     };
   }
 
-  function drawDevOverlay() {
-    if (typeof game === "undefined" || game.state !== "PLAY" || typeof ctx === "undefined") return;
-    const { x, y, w, h } = getButtonRect();
+  function drawPillBox(x, y, w, h, borderColor, textColor, label, fontSize = 11) {
     ctx.save();
-
-    // 1. NEXT ROOM [N] button
     ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
     ctx.strokeStyle = borderColor;
     ctx.lineWidth = 1.5;
@@ -106,49 +73,27 @@
     ctx.stroke();
 
     ctx.fillStyle = textColor;
-    ctx.font = 'bold 11px "Courier New", monospace';
+    ctx.font = `bold ${fontSize}px "Courier New", monospace`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("NEXT ROOM [N]", x + w * 0.5, y + h * 0.5 + 0.5);
-
-    // 2. Live FPS & 1.5s Min FPS readout directly underneath
-    const fpsY = y + h + FPS_BOX.gap;
-    const fpsVal = Math.round(smoothedFps);
-    const minVal = Math.round(minRecentFps);
-    const fpsColor = fpsVal >= 55 ? "#4ade80" : fpsVal >= 42 ? "#facc15" : "#f87171";
-
-    ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
-    ctx.strokeStyle = fpsColor;
-    ctx.lineWidth = 1.25;
-    ctx.beginPath();
-    if (typeof ctx.roundRect === "function") {
-      ctx.roundRect(x, fpsY, FPS_BOX.w, FPS_BOX.h, 4);
-    } else {
-      ctx.rect(x, fpsY, FPS_BOX.w, FPS_BOX.h);
-    }
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = fpsColor;
-    ctx.font = 'bold 10px "Courier New", monospace';
-    ctx.fillText(`FPS:${fpsVal} MIN:${minVal}`, x + FPS_BOX.w * 0.5, fpsY + FPS_BOX.h * 0.5 + 0.5);
-
+    ctx.fillText(label, x + w * 0.5, y + h * 0.5 + 0.5);
     ctx.restore();
   }
 
   function drawFpsBadge(x, y) {
     if (typeof ctx === "undefined") return;
-    const fps = Math.max(0, currentFps);
-    const color = fps >= 50 ? "#4ade80" : (fps >= 30 ? "#facc15" : "#f87171");
-    drawPillBox(x, y, FPS_BOX.w, FPS_BOX.h, color, color, `${fps} FPS`);
+    const fpsVal = Math.max(0, Math.round(smoothedFps));
+    const minVal = Math.max(0, Math.round(minRecentFps));
+    const fpsColor = fpsVal >= 55 ? "#4ade80" : (fpsVal >= 35 ? "#facc15" : "#f87171");
+    drawPillBox(x, y, FPS_BOX.w, FPS_BOX.h, fpsColor, fpsColor, `FPS:${fpsVal} MIN:${minVal}`, 10);
   }
 
-  function drawNextRoomAndFpsHud() {
+  function drawDevOverlay() {
     if (typeof game === "undefined" || game.state !== "PLAY" || typeof ctx === "undefined") return;
     const { x, y, w, h } = getButtonRect();
 
-    drawFpsBadge(x - FPS_BOX.w - FPS_BOX.gap, y);
-    drawPillBox(x, y, w, h, "#38bdf8", "#38bdf8", "NEXT ROOM [N]");
+    drawPillBox(x, y, w, h, "#38bdf8", "#38bdf8", "NEXT ROOM [N]", 11);
+    drawFpsBadge(x, y + h + FPS_BOX.gap);
 
     if (Array.isArray(game.hudButtons)) {
       game.hudButtons.push({ x, y, w, h, onClick: triggerAutoNextRoom });
@@ -182,7 +127,7 @@
       const origDrawPortraitHUD = window.drawPortraitHUD;
       window.drawPortraitHUD = function (...args) {
         const result = origDrawPortraitHUD.apply(this, args);
-        drawNextRoomAndFpsHud();
+        drawDevOverlay();
         return result;
       };
     }
