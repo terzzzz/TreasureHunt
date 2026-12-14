@@ -97,4 +97,5 @@ Playable in browser on **itch.io** and **PLiCY** across desktop and mobile devic
 - **02/12/26:** Defined Book 02's custom background and monster roster, and refactored the codebase into per-book modular runtimes (`Stages/001/` and `Stages/002/`) to cleanly isolate each book's distinct rendering and physics rules.
 - **03/12/26:** Polished **Book 02 (v2)** for release with a deterministic script/asset bootloader, mobile/portrait viewport support, and trilingual UI refinements.
 - **10/12/26:** Added **Book 03 (Sand Crypt / 黃沙地穴)** with modular runtime/enemy/physics/render files, auto-discovery and runtime sync for stage books, universal `[B]` Boss Door HUD support, `RANKING [L]` shortcut access, and `PSN` / `SLW` HUD status indicators.
-- 13/12/26: Deal with low frame issue in book 4; adding enemy 2.
+- 13/12/26: Deal with low frame issue in book 4; adding enemy 2. Done the whole book 4.
+- 
