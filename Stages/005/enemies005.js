@@ -2,12 +2,13 @@
 "use strict";
 
 const BOOK005_BAT_CFG = Object.freeze({
-  triggerRangeX: 235,
-  triggerRangeY: 220,
+  triggerRangeX: 340,
+  triggerRangeY: 360,
+  hoverPatrolSpeed: 58,
   telegraphSec: 0.42,
   swoopSpeed: 235,
   swoopMaxSec: 1.05,
-  cooldownSec: 2.20,
+  cooldownSec: 2.00,
   returnSpeed: 135,
   baseDmg: 6,
   deathDurationSec: 0.90
@@ -89,14 +90,39 @@ function stepCaveBat005(e, scr, atkMult = 1, playerSawEnemy = true) {
   const dx = heroCx - cx;
   const dy = heroCy - cy;
 
+  if (e.state === "HOVER_PATROL") {
+    // Mid-air visible patrol bats flying across cavern lanes
+    const minX = Number.isFinite(e.patrolMinX) ? e.patrolMinX : (BOOK005_CFG.wallW + 40);
+    const maxX = Number.isFinite(e.patrolMaxX) ? e.patrolMaxX : (scr.worldW - BOOK005_CFG.wallW - e.w - 40);
+    e.facing = e.facing === -1 ? -1 : 1;
+    e.x += e.facing * BOOK005_BAT_CFG.hoverPatrolSpeed * dt;
+    if (e.x <= minX) { e.x = minX; e.facing = 1; }
+    else if (e.x >= maxX) { e.x = maxX; e.facing = -1; }
+    e.y = (e.roostY ?? cy) - e.h * 0.5 + Math.sin(e.wingPhase * 0.55) * 18;
+    if (hasHero && (e.swoopCooldown || 0) <= 0 &&
+        Math.abs(dx) <= BOOK005_BAT_CFG.triggerRangeX &&
+        Math.abs(dy) <= BOOK005_BAT_CFG.triggerRangeY &&
+        (playerSawEnemy || Math.abs(dx) <= 260)) {
+      e.state = "TELEGRAPH";
+      e.stateTimer = BOOK005_BAT_CFG.telegraphSec;
+      e.facing = dx < 0 ? -1 : 1;
+      SFX?.beep?.(680, 0.08, "triangle", 0.05, 920);
+    }
+    return true;
+  }
+
   if (e.state === "ROOST" || e.state === "PATROL") {
+    if (e.startsAirborne) {
+      e.state = "HOVER_PATROL";
+      return true;
+    }
     e.state = "ROOST";
     e.x = (e.roostX ?? cx) - e.w * 0.5;
     e.y = (e.roostY ?? cy) - e.h * 0.5;
     if (hasHero && (e.swoopCooldown || 0) <= 0 &&
         Math.abs(dx) <= BOOK005_BAT_CFG.triggerRangeX &&
         Math.abs(dy) <= BOOK005_BAT_CFG.triggerRangeY &&
-        (playerSawEnemy || Math.abs(dx) <= 190)) {
+        (playerSawEnemy || Math.abs(dx) <= 240)) {
       e.state = "TELEGRAPH";
       e.stateTimer = BOOK005_BAT_CFG.telegraphSec;
       e.facing = dx < 0 ? -1 : 1;
@@ -278,9 +304,32 @@ function stepSpiderHybrid005(e, scr, atkMult = 1, playerSawEnemy = true) {
     return true;
   }
 
-  // PHASE 2: Aggressive upright ground spear melee
+  // PHASE 2: Aggressive upright ground spear melee + occasional medium-range spider-web shots
   if ((e.attackCooldown || 0) > 0) e.attackCooldown = Math.max(0, e.attackCooldown - dt);
+  if ((e.shootCooldown || 0) > 0) e.shootCooldown = Math.max(0, e.shootCooldown - dt);
   if (typeof snapEnemyToGround === "function") snapEnemyToGround(scr, e);
+
+  if (e.state === "WEB_WINDUP") {
+    e.vx = 0;
+    e.facing = dx < 0 ? -1 : 1;
+    e.stateTimer -= dt;
+    if (e.stateTimer <= 0) {
+      spawnSpiderWeb005(scr, e, atkMult);
+      e.state = "WEB_SHOOT";
+      e.stateTimer = BOOK005_SPIDER_CFG.webShootFollowSec;
+      e.shootCooldown = BOOK005_SPIDER_CFG.webCooldownSec + 0.6;
+    }
+    return true;
+  }
+
+  if (e.state === "WEB_SHOOT") {
+    e.vx = 0;
+    e.stateTimer -= dt;
+    if (e.stateTimer <= 0) {
+      e.state = "PATROL";
+    }
+    return true;
+  }
 
   if (e.state === "ATTACK") {
     e.vx = 0;
@@ -320,6 +369,11 @@ function stepSpiderHybrid005(e, scr, atkMult = 1, playerSawEnemy = true) {
       e.attackAnimTimer = 0;
       e.struckThisSwing = false;
       SFX?.beep?.(320, 0.08, "sawtooth", 0.06, 170);
+    } else if (absDx >= 130 && absDx <= 300 && (e.shootCooldown || 0) <= 0) {
+      e.vx = 0;
+      e.state = "WEB_WINDUP";
+      e.stateTimer = BOOK005_SPIDER_CFG.webWindupSec;
+      SFX?.beep?.(540, 0.08, "triangle", 0.05, 700);
     } else if (absDx > BOOK005_SPIDER_CFG.spearRangeX * 0.72) {
       e.vx = dir * BOOK005_SPIDER_CFG.groundChaseSpeed;
       e.x = Math.max(BOOK005_CFG.wallW + 10, Math.min(scr.worldW - BOOK005_CFG.wallW - e.w - 10, e.x + e.vx * dt));

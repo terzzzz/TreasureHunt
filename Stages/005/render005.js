@@ -321,7 +321,7 @@ function drawCaveBat005(e, fromDeathPass = false) {
       idx = Math.floor((e.wingPhase || 0) * 0.45) % frames.length;
     }
     const f = frames[idx] || frames[0];
-    drawSpriteAspect005(f, 0, 0, isDead ? 44 : 42, isDead ? 0 : e.hurtTimer, { refH: frames._refH });
+    drawSpriteAspect005(f, 0, 0, isDead ? 56 : 56, isDead ? 0 : e.hurtTimer, { refH: frames._refH });
   } else {
     // Crisp dark violet bat with articulated flapping wings
     ctx.fillStyle = isDead ? "#312e81" : "#1e1b4b";
@@ -423,7 +423,7 @@ function drawSpiderHybrid005(e, fromDeathPass = false) {
       idx = Math.floor(e.animTimer || 0) % frames.length;
     }
     const f = frames[idx] || frames[0];
-    drawSpriteAspect005(f, 0, inverted ? e.h : 0, isDead ? 68 : 66, isDead ? 0 : e.hurtTimer, { footAlign: true, refH: frames._refH });
+    drawSpriteAspect005(f, 0, inverted ? e.h : 0, isDead ? 72 : 72, isDead ? 0 : e.hurtTimer, { footAlign: true, refH: frames._refH });
   } else {
     ctx.translate(0, inverted ? 24 : -24);
     const legWiggle = isDead ? 0 : Math.sin(e.animTimer || 0) * 4;

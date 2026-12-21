@@ -763,19 +763,26 @@ function resolveCollisions(scr, stunned, jumpedThisTick = false) {
 
   for (const s of (scr.solids || [])) {
     if (onActiveEscalator && s.isMallSlab && !s.isBottomFloor) continue;
-    if (onActiveLadder && s.y < game.worldH - 40) {
+    // Only bypass thin horizontal slab decks overlapping a ladder — NEVER bypass tall vertical pillars or walls!
+    if (onActiveLadder && s.y < game.worldH - 40 && !s.isPillar && s.h <= 56) {
       const overlapsLadderX = s.x < hero.activeLadder.x + hero.activeLadder.w + 8 &&
                               s.x + s.w > hero.activeLadder.x - 8;
       if (overlapsLadderX) continue;
     }
     if (rectsOverlap(hero, s)) {
-      if (hero.vy > 0) {
+      if (hero.vy > 0 && prevBottom <= s.y + 18) {
         hero.y = s.y - hero.h;
         hero.vy = 0;
         hero.grounded = true;
-      } else if (hero.vy < 0) {
+      } else if (hero.vy < 0 && hero.y >= s.y + s.h - 18) {
         hero.y = s.y + s.h;
         hero.vy = 0;
+      } else {
+        // Side-embed safety: push out horizontally to the nearer face instead of warping to top of pillar!
+        const heroCx = hero.x + hero.w * 0.5;
+        const solidCx = s.x + s.w * 0.5;
+        hero.x = heroCx < solidCx ? (s.x - hero.w) : (s.x + s.w);
+        hero.vx = 0;
       }
     }
   }

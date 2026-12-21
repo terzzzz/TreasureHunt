@@ -261,24 +261,34 @@ function buildCavernLayout005(rng, archetype, opts = {}) {
   };
 
   if (archetype === "TOWER_ASCENT") {
-    // Central vertical limestone tower with staggered side ledges & rope/rock ladders ascending to upper exit
-    const towerX = 416, towerW = 152, towerTopY = 304;
+    // Central vertical limestone tower with staggered side ledges & UNOBSTRUCTED exterior ladders
+    // Calibrated for Prosthesis hero (walkSpeed=130.2, safe jump rise<=78px, climb gap<=52px)
+    const towerX = 416, towerW = 152, towerTopY = 364;
     const p = addPillar(towerX, towerTopY, towerW, floorY, "pillarBlock");
     ledgeSpots.push({ x: p.x, y: p.y, w: p.w });
     addCrystalsOnSurface005(crystals, rng, p.x, p.y, p.w, 2);
 
-    const l1 = addOneWayLedge(118, 560, 198, "ledge");
-    const l2 = addOneWayLedge(190, 428, 178, "island");
-    const r1 = addOneWayLedge(630, 526, 206, "ledge");
-    const r2 = addSolidLedge(696, 326, 264, 42, "terrace");
+    const l1 = addOneWayLedge(118, 608, 198, "ledge");      // 74px rise from floorY=682
+    const l2 = addOneWayLedge(190, 476, 196, "island");     // extends to x=386, flush to tower ladder!
+    const r1 = addOneWayLedge(598, 536, 238, "ledge");      // overlaps right tower ladder cleanly
+    const rBridge = addOneWayLedge(560, 444, 128, "island");// smooth bridge off tower to r1/r2
+    const r2 = addSolidLedge(696, 364, 264, 42, "terrace");
+    // Flush one-way landing lip extending left of r2 right over the exterior ladder
+    addOneWayLedge(644, 364, 58, "island");
     ledgeSpots.push({ x: r2.x, y: r2.y, w: r2.w });
     addCrystalsOnSurface005(crystals, rng, l1.x, l1.y, l1.w, 1);
     addCrystalsOnSurface005(crystals, rng, r1.x, r1.y, r1.w, 1);
     addCrystalsOnSurface005(crystals, rng, r2.x, r2.y, r2.w, 2);
 
-    addLadder(276, 428, 560, "ladderRope");
-    addLadder(590, 326, 526, "ladderRock");
-    addLadder(475, 304, 682, "ladderRock");
+    // Unobstructed exterior rope/rock ladders (zero overlap with solid pillars!)
+    addLadder(160, 608, 682, "ladderRope");
+    addLadder(260, 476, 608, "ladderRope");
+    addLadder(382, 364, 476, "ladderRock"); // Left exterior face of tower (382..416), flush with l2 & tower lip
+    addLadder(568, 364, 682, "ladderRock"); // Right exterior face of tower (568..602), flush with tower & r1
+    addLadder(654, 364, 536, "ladderRock"); // Exterior face below r2 lip (654..688 < 696)
+
+    // Small flush top lip on left of tower so stepping off left ladder lands right on tower
+    addOneWayLedge(382, 364, 40, "island");
 
     addOverhang(120, 190, 96, "overhangWide");
     addOverhang(440, 150, 88, "overhangSpire");
@@ -286,21 +296,21 @@ function buildCavernLayout005(rng, archetype, opts = {}) {
     spiderSpans.push({ minX: 290, maxX: 430 });
 
     spawnX = mx(58, 34); spawnFloorY = floorY;
-    exitX = mx(892, 42); exitFloorY = 326;
+    exitX = mx(892, 42); exitFloorY = 364;
     exitSide = flipRoom ? "left" : "right";
   } else if (archetype === "STALACTITE_GALLERY") {
-    // Floating mid-air limestone islands under wide ceiling overhangs hiding swooping bats
-    const i1 = addOneWayLedge(110, 540, 156, "island");
-    const i2 = addOneWayLedge(310, 424, 162, "island");
-    const i3 = addOneWayLedge(520, 512, 164, "island");
-    const i4 = addOneWayLedge(714, 386, 156, "island");
-    const endL = addSolidLedge(798, 286, 162, 34, "ledge");
+    // Floating mid-air limestone islands (<=70px rise, <=26px gap) under wide ceiling overhangs
+    const i1 = addOneWayLedge(108, 612, 166, "island");
+    const i2 = addOneWayLedge(294, 542, 174, "island");
+    const i3 = addOneWayLedge(488, 472, 174, "island");
+    const i4 = addOneWayLedge(682, 402, 128, "island");
+    const endL = addSolidLedge(808, 356, 152, 34, "ledge");
+    // Flush one-way landing lip extending left of endL directly over the ladder
+    addOneWayLedge(760, 356, 52, "island");
     ledgeSpots.push({ x: endL.x, y: endL.y, w: endL.w });
 
-    addPillar(372, 440, 42, floorY, "pillarHourglass");
-    addPillar(582, 528, 44, floorY, "pillarRound");
-    addLadder(156, 540, floorY, "ladderRope");
-    addLadder(770, 286, 386, "ladderRope");
+    addLadder(156, 612, floorY, "ladderRope");
+    addLadder(768, 356, 402, "ladderRope"); // 768..802, strictly left of endL (808)!
 
     addOverhang(90,  220, 118, "overhangWide");
     addOverhang(350, 238, 124, "overhangWide");
@@ -310,46 +320,52 @@ function buildCavernLayout005(rng, archetype, opts = {}) {
     for (const s of [i1, i2, i3, i4]) addCrystalsOnSurface005(crystals, rng, s.x, s.y, s.w, 1);
 
     spawnX = mx(56, 34); spawnFloorY = floorY;
-    exitX = mx(890, 42); exitFloorY = 286;
+    exitX = mx(890, 42); exitFloorY = 356;
     exitSide = flipRoom ? "left" : "right";
   } else if (archetype === "SINKHOLE_CHASM") {
     // High left & right limestone cliffs dropping into a deep central crystal basin
-    const cliffL = addSolidLedge(innerL, 356, 224, 38, "terrace");
-    const cliffR = addSolidLedge(innerR - 224, 356, 224, 38, "terrace");
+    const cliffL = addSolidLedge(innerL, 368, 224, 38, "terrace");
+    const cliffR = addSolidLedge(innerR - 224, 368, 224, 38, "terrace");
     ledgeSpots.push({ x: cliffL.x, y: cliffL.y, w: cliffL.w });
     ledgeSpots.push({ x: cliffR.x, y: cliffR.y, w: cliffR.w });
     addCrystalsOnSurface005(crystals, rng, cliffL.x, cliffL.y, cliffL.w, 2);
     addCrystalsOnSurface005(crystals, rng, cliffR.x, cliffR.y, cliffR.w, 2);
 
-    addPillar(224, 356, 52, floorY, "pillarRound");
-    addPillar(innerR - 276, 356, 52, floorY, "pillarRound");
+    // Supporting pillars tucked flush UNDER the cliffs (not blocking the cliff-edge ladders!)
+    addPillar(196, 406, 52, floorY, "pillarRound");
+    addPillar(innerR - 248, 406, 52, floorY, "pillarRound");
 
-    const midLow = addOneWayLedge(392, 540, 200, "island");
-    const midHigh = addOneWayLedge(410, 396, 164, "island");
+    const midLow  = addOneWayLedge(392, 608, 200, "island");
+    const midMid  = addOneWayLedge(402, 536, 180, "island");
+    const midHigh = addOneWayLedge(412, 464, 160, "island");
     addCrystalsOnSurface005(crystals, rng, midLow.x, midLow.y, midLow.w, 2);
+    addCrystalsOnSurface005(crystals, rng, midHigh.x, midHigh.y, midHigh.w, 1);
 
-    addLadder(276, 356, floorY, "ladderRock");
-    addLadder(innerR - 310, 356, floorY, "ladderRock");
+    // Exterior rock ladders flush against cliff edges (248..282 and 702..736) with one-way top lips
+    addOneWayLedge(244, 368, 44, "island");
+    addOneWayLedge(696, 368, 44, "island");
+    addLadder(248, 368, floorY, "ladderRock");
+    addLadder(702, 368, floorY, "ladderRock");
 
     addOverhang(250, 175, 98, "overhangSpire");
     addOverhang(556, 185, 102, "overhangWide");
     spiderSpans.push({ minX: 410, maxX: 560 });
 
     // Extra crystals on the deep basin floor
-    addCrystalsOnSurface005(crystals, rng, 300, floorY, 380, 3);
+    addCrystalsOnSurface005(crystals, rng, 316, floorY, 350, 3);
 
-    spawnX = mx(54, 34); spawnFloorY = 356;
-    exitX = mx(innerR - 64, 42); exitFloorY = 356;
+    spawnX = mx(54, 34); spawnFloorY = 368;
+    exitX = mx(innerR - 64, 42); exitFloorY = 368;
     exitSide = flipRoom ? "left" : "right";
   } else if (archetype === "WEB_CEILING_RUNWAY") {
-    // Exposed upper ceiling runway designed for inverted Spider-Hybrids raining webs onto narrow ledges
-    const b1 = addOneWayLedge(134, 544, 152, "ledge");
-    const b2 = addOneWayLedge(330, 468, 138, "island");
-    const b3 = addOneWayLedge(516, 514, 146, "island");
-    const b4 = addOneWayLedge(700, 434, 154, "ledge");
-    addPillar(468, 520, 46, floorY, "pillarHourglass");
-    addLadder(190, 544, floorY, "ladderRope");
-    addLadder(758, 434, floorY, "ladderRope");
+    // Exposed upper ceiling runway designed for inverted Spider-Hybrids raining webs onto ledges
+    const b1 = addOneWayLedge(134, 608, 152, "ledge");
+    const b2 = addOneWayLedge(322, 536, 142, "island");
+    const b3 = addOneWayLedge(502, 540, 148, "island");
+    const b4 = addOneWayLedge(686, 468, 156, "ledge");
+    addLadder(190, 608, floorY, "ladderRope");
+    addLadder(558, 540, floorY, "ladderRope");
+    addLadder(746, 468, floorY, "ladderRope");
 
     // Wide open ceiling runway for Spider-Hybrids, flanked by small overhangs
     addOverhang(innerL + 8, 128, 86, "overhangSpire");
@@ -362,22 +378,30 @@ function buildCavernLayout005(rng, archetype, opts = {}) {
     exitX = mx(innerR - 64, 42); exitFloorY = floorY;
     exitSide = flipRoom ? "left" : "right";
   } else {
-    // STEPPED_CATHEDRAL: Asymmetric ascending terraces divided by tall LOS-blocking limestone pillars
-    const t1 = addSolidLedge(innerL, 560, 210, 34, "terrace");
-    const t2 = addSolidLedge(310, 444, 214, 34, "ledge");
-    const t3 = addSolidLedge(618, 336, 342, 38, "terrace");
+    // STEPPED_CATHEDRAL: Asymmetric ascending terraces divided by tall LOS-blocking pillars
+    // Every pillar has unobstructed exterior rock ladders so Prosthesis traverses effortlessly
+    addOneWayLedge(110, 618, 120, "island"); // Floor recovery step up to t1 (682 -> 618 -> 560)
+    const t1 = addSolidLedge(innerL, 560, 200, 34, "terrace");
+    const t2 = addSolidLedge(310, 476, 214, 34, "ledge");
+    const t3 = addSolidLedge(650, 376, 310, 38, "terrace"); // Starts at x=650 so ladder 614..648 is 100% clear!
+    addOneWayLedge(606, 376, 48, "island"); // Flush landing lip right above exterior right ladder
     ledgeSpots.push({ x: t1.x, y: t1.y, w: t1.w }, { x: t2.x, y: t2.y, w: t2.w }, { x: t3.x, y: t3.y, w: t3.w });
 
     // Tall vertical LOS-blocking cathedral pillars
-    addPillar(262, 310, 46, floorY, "pillarBlock");
-    addPillar(564, 232, 48, floorY, "pillarHourglass");
+    addPillar(262, 388, 46, floorY, "pillarBlock");
+    addPillar(564, 348, 48, floorY, "pillarHourglass");
 
-    addOneWayLedge(150, 444, 108, "island");
-    addOneWayLedge(520, 356, 98, "island");
+    // Exterior rock ladders flanking both pillars (ZERO overlap with solids!)
+    addLadder(226, 388, 560, "ladderRock"); // Left of pillar1 (226..260 < 262)
+    addLadder(310, 388, 476, "ladderRock"); // Right of pillar1 (310..344 > 308)
+    addLadder(528, 348, 476, "ladderRope"); // Left of pillar2 (528..562 < 564)
+    addLadder(614, 348, 682, "ladderRock"); // Right of pillar2 (614..648 < 650 and > 612!)
 
-    addLadder(216, 444, 560, "ladderRock");
-    addLadder(526, 336, 444, "ladderRope");
-    addLadder(676, 336, floorY, "ladderRock");
+    // Flush one-way top caps on pillar1 and t1 lip so stepping off ladders is effortless
+    addOneWayLedge(222, 560, 42, "island");
+    addOneWayLedge(226, 388, 42, "island");
+    addOneWayLedge(526, 348, 44, "island");
+    addOneWayLedge(522, 476, 42, "island");
 
     addOverhang(120, 180, 96, "overhangWide");
     addOverhang(420, 170, 92, "overhangSpire");
@@ -387,7 +411,7 @@ function buildCavernLayout005(rng, archetype, opts = {}) {
     for (const s of [t1, t2, t3]) addCrystalsOnSurface005(crystals, rng, s.x, s.y, s.w, 2);
 
     spawnX = mx(52, 34); spawnFloorY = 560;
-    exitX = mx(innerR - 64, 42); exitFloorY = 336;
+    exitX = mx(innerR - 64, 42); exitFloorY = 376;
     exitSide = flipRoom ? "left" : "right";
   }
 
@@ -469,36 +493,70 @@ function populateCavernEntities005(scr, rng, stageIndex = 0) {
 
   if (scr.roomType === "START") return;
 
-  // 2. Cave Bats roosting inside ceilingOverhangs[]
+  // 2. Cave Bats: spawn 1 roosting under overhang + 1-2 visible mid-air patrol swarms
   const roosts = rng.shuffle([...(scr._roostSpots || [])]);
-  const batCount = Math.min(roosts.length, rng.int(1, stageIndex >= 3 ? 2 : 1));
-  for (let i = 0; i < batCount; i++) {
+  for (let i = 0; i < Math.min(roosts.length, 1); i++) {
     const r = roosts[i];
     if (Math.abs(r.x - spawnCx) < 95) continue;
     scr.enemies.push(createEnemyInstance005("cave_bat", r.x, r.y, r.minX, r.maxX, stageIndex, false));
   }
+  const midBatCount = stageIndex >= 3 ? 2 : 1;
+  for (let i = 0; i < midBatCount; i++) {
+    const bx = Math.round(rng.range(260, scr.worldW - 180));
+    const by = Math.round(rng.range(340, 540));
+    const bat = createEnemyInstance005("cave_bat", bx, by, Math.max(80, bx - 160), Math.min(scr.worldW - 100, bx + 160), stageIndex, false);
+    bat.startsAirborne = true;
+    bat.state = "HOVER_PATROL";
+    scr.enemies.push(bat);
+  }
 
-  // 3. Spider-Human Hybrids clinging inverted along open ceiling spans
+  // 3. Spider-Human Hybrids: ALWAYS place 1 visible on a walkable ledge/floor in GROUND phase
+  //    (so players immediately see spider_man.jpeg + spider_man_web.png + 0.4s web trap!)
+  const walkableSpiders = rng.shuffle((scr._ledgeSpots || []).filter(l => l.w >= 110 && !(Math.abs(l.y - spawnFy) < 40 && Math.abs(l.x + l.w * 0.5 - spawnCx) < 150)));
+  if (walkableSpiders.length > 0) {
+    const g = walkableSpiders[0];
+    const gx = Math.round(g.x + g.w * 0.5);
+    const spGround = createEnemyInstance005("spider_hybrid", gx, g.y - 48, Math.max(40, g.x + 8), Math.min(scr.worldW - 80, g.x + g.w - 8), stageIndex, false);
+    spGround.phase = "GROUND";
+    spGround.isFlying = false;
+    spGround.floorY = g.y;
+    spGround.y = g.y - spGround.h;
+    scr.enemies.push(spGround);
+  } else {
+    const gx = spawnCx < scr.worldW * 0.5 ? 640 : 320;
+    const spGround = createEnemyInstance005("spider_hybrid", gx, floorY - 48, 80, scr.worldW - 120, stageIndex, false);
+    spGround.phase = "GROUND";
+    spGround.isFlying = false;
+    spGround.floorY = floorY;
+    spGround.y = floorY - spGround.h;
+    scr.enemies.push(spGround);
+  }
+
+  // Plus 1 inverted ceiling Spider-Hybrid when room has a ceiling span
   const spans = rng.shuffle([...(scr._spiderSpans || [])]);
-  const spiderCount = Math.min(spans.length, scr.archetype === "WEB_CEILING_RUNWAY" ? 2 : 1);
-  for (let i = 0; i < spiderCount; i++) {
-    const sp = spans[i];
+  if (spans.length > 0 && (scr.archetype === "WEB_CEILING_RUNWAY" || stageIndex >= 2)) {
+    const sp = spans[0];
     const sx = Math.round((sp.minX + sp.maxX) * 0.5);
     scr.enemies.push(createEnemyInstance005("spider_hybrid", sx, BOOK005_CFG.ceilingH, sp.minX, sp.maxX, stageIndex, false));
   }
 
-  // 4. Limestone Gargoyle(s) perched in PETRIFIED statue state on ledges/pillars
-  const gargSpots = rng.shuffle((scr._ledgeSpots || []).filter(l => l.w >= 110 && !(Math.abs(l.y - spawnFy) < 40 && Math.abs(l.x + l.w * 0.5 - spawnCx) < 160)));
-  const gargCount = Math.min(gargSpots.length, stageIndex >= 4 ? 2 : 1);
-  for (let i = 0; i < gargCount; i++) {
-    const g = gargSpots[i];
-    const gx = Math.round(g.x + g.w * 0.5);
-    scr.enemies.push(createEnemyInstance005("gargoyle", gx, g.y, g.x + 8, g.x + g.w - 8, stageIndex, false));
+  // 4. Limestone Gargoyle: only spawn once optional gargoyle art sheet is enabled (no polygon-only mobs!)
+  if (typeof STAGE005_LOAD_OPTIONAL_ART !== "undefined" && STAGE005_LOAD_OPTIONAL_ART) {
+    const gargSpots = rng.shuffle((scr._ledgeSpots || []).filter(l => l.w >= 110 && !(Math.abs(l.y - spawnFy) < 40 && Math.abs(l.x + l.w * 0.5 - spawnCx) < 160)));
+    const gargCount = Math.min(gargSpots.length, stageIndex >= 4 ? 2 : 1);
+    for (let i = 0; i < gargCount; i++) {
+      const g = gargSpots[i];
+      const gx = Math.round(g.x + g.w * 0.5);
+      scr.enemies.push(createEnemyInstance005("gargoyle", gx, g.y, g.x + 8, g.x + g.w - 8, stageIndex, false));
+    }
   }
 
-  // Guarantee at least 2 active threats on every combat floor
+  // Guarantee at least 2 real-sprite active threats on every combat floor
   if (scr.enemies.length < 2) {
-    scr.enemies.push(createEnemyInstance005("gargoyle", 620, floorY, 260, 880, stageIndex, false));
+    const bat = createEnemyInstance005("cave_bat", 600, 440, 320, 860, stageIndex, false);
+    bat.startsAirborne = true;
+    bat.state = "HOVER_PATROL";
+    scr.enemies.push(bat);
   }
 }
 
@@ -551,13 +609,16 @@ function generateBoss005(transitions = 10) {
     floorExtras: { isBottomFloor: true, isCavernFloor: true, tileKind: "ledge" }
   });
 
-  // 3 staggered jump-through rock ledges (like Book 3 / Book 4) for dodging Sonic Echo Rings!
-  const sideY = floorY - 140; // 542
-  const midY = floorY - 224;  // 458
+  // Staggered jump-through rock ledges calibrated for Prosthesis hero (<=72px rise, <=36px climb gap!)
+  const stepY = floorY - 72;  // 610
+  const sideY = floorY - 144; // 538
+  const midY  = floorY - 216; // 466
   const oneWay = [
-    { x: innerL + 42,  y: sideY, w: 156, h: 16, tileKind: "island" },
-    { x: innerR - 198, y: sideY, w: 156, h: 16, tileKind: "island" },
-    { x: 404,          y: midY,  w: 176, h: 16, tileKind: "island" }
+    { x: innerL + 26,  y: stepY, w: 146, h: 16, tileKind: "island" },
+    { x: innerR - 172, y: stepY, w: 146, h: 16, tileKind: "island" },
+    { x: 156,          y: sideY, w: 204, h: 16, tileKind: "island" },
+    { x: 624,          y: sideY, w: 204, h: 16, tileKind: "island" },
+    { x: 396,          y: midY,  w: 192, h: 16, tileKind: "island" }
   ];
 
   // Foreground stalactite overhangs for Crimson Vampire Bat Lord ambush swoops & Swarm Call adds
@@ -603,8 +664,8 @@ function generateBoss005(transitions = 10) {
     sonicRings: [],
     // Universal Rule: 2 Roast Chickens in every Boss Chamber on left/right ledges
     pickups: [
-      UBProcgen.createPickup("chicken", innerL + 102, sideY - 28, 34, 28),
-      UBProcgen.createPickup("chicken", innerR - 136, sideY - 28, 34, 28)
+      UBProcgen.createPickup("chicken", 240, sideY - 28, 34, 28),
+      UBProcgen.createPickup("chicken", 710, sideY - 28, 34, 28)
     ],
     spawn: { x: innerL + 36, y: floorY - heroH },
     exit: {
@@ -637,9 +698,9 @@ function generateVault005() {
 
   // Fixed non-random treasure relic placement (Blood Chalice, Obsidian Bat Crown, Ancient Geode Chest)
   const spots = [
-    { x: 165, y: 560 },
-    { x: 416, y: 444 },
-    { x: 760, y: 336 }
+    { x: 145, y: 560 },
+    { x: 420, y: 476 },
+    { x: 760, y: 376 }
   ];
   VAULT_RELICS_005.forEach((def, idx) => {
     const sp = spots[idx % spots.length];
@@ -650,10 +711,166 @@ function generateVault005() {
   return scr;
 }
 
+// ============================================================================
+// PROSTHESIS-HERO PASSABILITY VERIFIER (Slowest Hero: walkSpeed = 130.2 px/s)
+// jumpVel = -505, GRAVITY = 1380 -> max jump = 92.4px (safe rise = 78px)
+// ============================================================================
+
+const PROSTHESIS_PASS_CFG_005 = Object.freeze({
+  safeJumpH: 78,
+  safeFlatGap: 80,
+  safeClimbGap: 52,
+  stepX: 12
+});
+
+function isRoomPassable005(room, opts = {}) {
+  if (!room || !room.spawn || !room.exit) return { ok: false, reason: "missing spawn/exit" };
+
+  const { w: heroW, h: heroH } = typeof UBProcgen !== "undefined" ? UBProcgen.getHeroSize() : { w: 34, h: 52 };
+  const maxJumpH = opts.safeJumpH ?? PROSTHESIS_PASS_CFG_005.safeJumpH;
+  const maxFlatGap = opts.safeFlatGap ?? PROSTHESIS_PASS_CFG_005.safeFlatGap;
+  const maxClimbGap = opts.safeClimbGap ?? PROSTHESIS_PASS_CFG_005.safeClimbGap;
+  const stepX = PROSTHESIS_PASS_CFG_005.stepX;
+
+  const isLadderObstructed = (lad) => {
+    const lx = lad.x + lad.w * 0.5;
+    for (const s of (room.solids || [])) {
+      if (s.isBoundary) continue;
+      // If a solid pillar overlaps the interior vertical shaft of the ladder, it cannot be climbed!
+      if (lx >= s.x + 2 && lx <= s.x + s.w - 2) {
+        const overlapTop = Math.max(lad.y + 4, s.y);
+        const overlapBot = Math.min(lad.y + lad.h - 4, s.y + s.h);
+        if (overlapBot - overlapTop > 20) return true;
+      }
+    }
+    return false;
+  };
+
+  const validLadders = (room.ladders || []).filter(l => !isLadderObstructed(l));
+
+  // Build walkable horizontal surface segments
+  const surfaces = [];
+  for (const s of (room.solids || [])) {
+    if (s.isBoundary && !s.isBottomFloor) continue;
+    if (s.w >= 28 && s.y > 40 && s.y < room.worldH) {
+      surfaces.push({ x1: s.x, x2: s.x + s.w, y: s.y, kind: "solid" });
+    }
+  }
+  for (const p of (room.oneWay || [])) {
+    if (p.w >= 24 && p.y > 40 && p.y < room.worldH) {
+      surfaces.push({ x1: p.x, x2: p.x + p.w, y: p.y, kind: "oneWay" });
+    }
+  }
+
+  // Discretize walkable nodes (x, y) not blocked by a solid wall at body height
+  const nodes = [];
+  const isBlockedStanding = (x, floorY) => {
+    const l = x - heroW * 0.35;
+    const r = x + heroW * 0.35;
+    for (const s of (room.solids || [])) {
+      if (s.isBottomFloor) continue;
+      if (r <= s.x + 2 || l >= s.x + s.w - 2) continue;
+      // Solid body overlaps hero torso (floorY - heroH + 6 .. floorY - 6)
+      if (s.y < floorY - 6 && s.y + s.h > floorY - heroH + 6) return true;
+    }
+    return false;
+  };
+
+  for (let si = 0; si < surfaces.length; si++) {
+    const sf = surfaces[si];
+    for (let x = sf.x1 + 10; x <= sf.x2 - 10; x += stepX) {
+      if (!isBlockedStanding(x, sf.y)) nodes.push({ x, y: sf.y, si });
+    }
+    const rx = sf.x2 - 10;
+    if (rx >= sf.x1 + 10 && !isBlockedStanding(rx, sf.y)) nodes.push({ x: rx, y: sf.y, si });
+  }
+
+  if (nodes.length === 0) return { ok: false, reason: "no walkable nodes" };
+
+  // Find closest node to a world target point (centerX, footY)
+  const findNearest = (tx, ty) => {
+    let best = -1, bestD = Infinity;
+    for (let i = 0; i < nodes.length; i++) {
+      const d = Math.hypot(nodes[i].x - tx, (nodes[i].y - ty) * 2.5);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  };
+
+  const spawnIdx = findNearest(room.spawn.x + heroW * 0.5, room.spawn.y + heroH);
+  const visited = new Uint8Array(nodes.length);
+  const q = [spawnIdx];
+  visited[spawnIdx] = 1;
+
+  while (q.length > 0) {
+    const cur = q.shift();
+    const a = nodes[cur];
+
+    for (let ni = 0; ni < nodes.length; ni++) {
+      if (visited[ni]) continue;
+      const b = nodes[ni];
+      const dx = Math.abs(b.x - a.x);
+      const dyUp = a.y - b.y;   // > 0 means b is higher
+      const dyDown = b.y - a.y; // > 0 means b is lower
+
+      let canMove = false;
+      // 1. Walk along same surface
+      if (a.si === b.si && dx <= stepX + 2 && Math.abs(b.y - a.y) <= 2) {
+        canMove = true;
+      }
+      // 2. Climb or descend an unobstructed ladder connecting a and b
+      if (!canMove && dx <= 38) {
+        for (const lad of validLadders) {
+          const lx = lad.x + lad.w * 0.5;
+          if (Math.abs(a.x - lx) <= 28 && Math.abs(b.x - lx) <= 28) {
+            const aOn = a.y >= lad.y - 14 && a.y <= lad.y + lad.h + 14;
+            const bOn = b.y >= lad.y - 14 && b.y <= lad.y + lad.h + 14;
+            if (aOn && bOn) { canMove = true; break; }
+          }
+        }
+      }
+      // 3. Prosthesis jump (upward or flat)
+      if (!canMove && dyUp >= -8 && dyUp <= maxJumpH) {
+        const allowGap = dyUp > 12 ? maxClimbGap : maxFlatGap;
+        if (dx <= allowGap) canMove = true;
+      }
+      // 4. Safe drop downward onto lower ledge/floor
+      if (!canMove && dyDown > 0 && dyDown <= 260 && dx <= maxFlatGap + 18) {
+        canMove = true;
+      }
+
+      if (canMove) {
+        visited[ni] = 1;
+        q.push(ni);
+      }
+    }
+  }
+
+  const exitIdx = findNearest(room.exit.x + room.exit.w * 0.5, room.exit.y + room.exit.h);
+  if (exitIdx < 0 || !visited[exitIdx]) {
+    return { ok: false, reason: `exit unreachable (${room.archetype || room.roomType})` };
+  }
+
+  // Also ensure Boss chickens and Vault treasures are reachable by Prosthesis hero
+  for (const p of (room.pickups || [])) {
+    if (room.roomType === "BOSS" && p.type === "chicken") {
+      const pi = findNearest(p.x + p.w * 0.5, p.y + p.h);
+      if (pi < 0 || !visited[pi]) return { ok: false, reason: `boss chicken unreachable at (${p.x},${p.y})` };
+    }
+    if (room.roomType === "TREASURE" && p.type === "treasure") {
+      const pi = findNearest(p.x + p.w * 0.5, p.y + p.h);
+      if (pi < 0 || !visited[pi]) return { ok: false, reason: `vault relic unreachable at (${p.x},${p.y})` };
+    }
+  }
+
+  return { ok: true };
+}
+
 if (globalThis.UBBookRuntimes?.get?.("005")) {
   Object.assign(globalThis.UBBookRuntimes.get("005"), {
     ownsEnemyKind: (kind) => ENEMY_KINDS_005.has(kind),
     createEnemyInstance: createEnemyInstance005,
+    isRoomPassable: (room) => isRoomPassable005(room).ok,
     generators: {
       generateStart: generateStart005,
       generateFloor: generateFloor005,

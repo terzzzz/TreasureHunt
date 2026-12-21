@@ -694,11 +694,10 @@ const STAGE005_SLOTS = {
 };
 
 function primeStage005RoomAssets(scr) {
-  const keys = ["caveAtlas", "coins"];
+  // Pre-warm real enemy sprites right from START room so Room 1 has zero decode delay or polygon flash!
+  const keys = ["caveAtlas", "coins", "bats", "batsDie", "spider", "spiderWeb", "spiderDie", "playerWebTrap"];
   if (scr?.roomType === "BOSS") {
-    keys.push("vampireBoss", "vampireBossFly", "vampireBossDie", "bats", "batsDie");
-  } else if (scr?.roomType !== "START" && scr?.roomType !== "TREASURE" && !scr?.isFinal) {
-    keys.push("bats", "batsDie", "spider", "spiderWeb", "spiderDie", "playerWebTrap");
+    keys.push("vampireBoss", "vampireBossFly", "vampireBossDie");
   }
   if (STAGE005_LOAD_OPTIONAL_ART) {
     keys.push(scr?.bgTemplate === "cave2" ? "cave2" : (scr?.bgTemplate === "cave3" ? "cave3" : "cave1"));
