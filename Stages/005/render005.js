@@ -795,18 +795,26 @@ const stage005Renderer = {
     }
 
     // 5. Spider Web Projectiles, Expanding Sonic Echo Rings & Blood-Feather Volley
+    const webBulletSprite = getAssets005()?.getSpiderWebBullet();
     for (const wb of (scr.enemyWebs || [])) {
       ctx.save();
-      ctx.fillStyle = "rgba(241, 245, 249, 0.86)";
-      ctx.strokeStyle = "#cbd5e1";
-      ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(wb.x, wb.y, wb.r || 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = "#64748b";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(wb.x - 6, wb.y - 6); ctx.lineTo(wb.x + 6, wb.y + 6);
-      ctx.moveTo(wb.x + 6, wb.y - 6); ctx.lineTo(wb.x - 6, wb.y + 6);
-      ctx.stroke();
+      if (webBulletSprite) {
+        const size = Math.max(24, Math.round((wb.r || 9) * 3.0));
+        ctx.translate(wb.x, wb.y);
+        ctx.rotate(now * 6.5 + (wb.vx || 0) * 0.01);
+        ctx.drawImage(webBulletSprite, Math.round(-size * 0.5), Math.round(-size * 0.5), size, size);
+      } else {
+        ctx.fillStyle = "rgba(241, 245, 249, 0.86)";
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(wb.x, wb.y, wb.r || 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = "#64748b";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(wb.x - 6, wb.y - 6); ctx.lineTo(wb.x + 6, wb.y + 6);
+        ctx.moveTo(wb.x + 6, wb.y - 6); ctx.lineTo(wb.x - 6, wb.y + 6);
+        ctx.stroke();
+      }
       ctx.restore();
     }
     for (const ring of (scr.sonicRings || [])) {

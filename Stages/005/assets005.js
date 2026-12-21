@@ -237,8 +237,39 @@ function trimImageToCanvas005(img, opts = {}) {
   } catch (_) {
     return img;
   }
-  keyImageDataCorners005(imgData, w, h, opts);
+  if (opts.keyMode === "blue") {
+    keyBlueToAlpha005(imgData, w, h, opts);
+  } else if (opts.keyMode === "black") {
+    keyBlackToAlpha005(imgData, w, h, opts);
+  } else {
+    keyImageDataCorners005(imgData, w, h, opts);
+  }
   return buildTrimmedCanvasFromImageData005(imgData, w, h, 0, 0, w - 1, h - 1, opts);
+}
+
+// Global blue chroma-key helper for sprites on solid blue backgrounds
+// (e.g., spider_web.jpeg). Removes BOTH exterior AND interior blue web gaps cleanly!
+function keyBlueToAlpha005(imgData, w, h, opts = {}) {
+  const d = imgData.data;
+  const cr = d[0], cg = d[1], cb = d[2];
+  const zeroDist = opts.blueZeroDist ?? 52;
+  const fullDist = opts.blueFullDist ?? 92;
+  const range = Math.max(1, fullDist - zeroDist);
+  const total = w * h;
+  for (let i = 0; i < total; i++) {
+    const p = i * 4;
+    const r = d[p], g = d[p + 1], b = d[p + 2];
+    const dist = Math.hypot(r - cr, g - cg, b - cb);
+    if (dist <= zeroDist || (b > r + 26 && b > g + 10 && r < 140)) {
+      d[p + 3] = 0;
+    } else if (dist < fullDist && b > r + 10) {
+      const aNorm = (dist - zeroDist) / range;
+      d[p + 3] = Math.min(d[p + 3], Math.round(aNorm * 255));
+      // Despill blue fringe around white cobweb strands
+      d[p + 2] = Math.min(b, Math.round((r + g) * 0.5 + 8));
+    }
+  }
+  return imgData;
 }
 
 // Global luminance/max-RGB black-key helper for VFX sheets on solid black backgrounds
@@ -679,6 +710,7 @@ const STAGE005_SLOTS = {
   spiderWeb:      createLazySlot005(resolveStage005AssetUrl("enemy/spider_man_web.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [445, 890, 1335] }), true),
   spiderDie:      createLazySlot005(resolveStage005AssetUrl("enemy/spider_man_die.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [345, 672, 1015] }), true),
   playerWebTrap:  createLazySlot005(resolveStage005AssetUrl("enemy/player_web_trap.png"), img => sliceHorizontalStrip005(img, 3, { keyMode: "black", blackZeroThreshold: 20, blackFullThreshold: 76, cutXs: [448, 896] }), true),
+  spiderWebBullet: createLazySlot005(resolveStage005AssetUrl("enemy/spider_web.jpeg"), img => trimImageToCanvas005(img, { keyMode: "blue", alphaThreshold: 18 }), true),
   vampireBoss:    createLazySlot005(resolveStage005AssetUrl("enemy/crimson_bat_lord.jpeg"), img => attachFrameMetrics005([trimImageToCanvas005(img, { colorTolerance: 36, whiteThreshold: 236 })]), true),
   vampireBossFly: createLazySlot005(resolveStage005AssetUrl("enemy/crimson_bat_lord_fly.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [450, 900, 1350] }), true),
   vampireBossDie: createLazySlot005(resolveStage005AssetUrl("enemy/crimson_bat_lord_die.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [346, 695, 1028] }), true),
@@ -695,7 +727,7 @@ const STAGE005_SLOTS = {
 
 function primeStage005RoomAssets(scr) {
   // Pre-warm real enemy sprites right from START room so Room 1 has zero decode delay or polygon flash!
-  const keys = ["caveAtlas", "coins", "bats", "batsDie", "spider", "spiderWeb", "spiderDie", "playerWebTrap"];
+  const keys = ["caveAtlas", "coins", "bats", "batsDie", "spider", "spiderWeb", "spiderDie", "playerWebTrap", "spiderWebBullet"];
   if (scr?.roomType === "BOSS") {
     keys.push("vampireBoss", "vampireBossFly", "vampireBossDie");
   }
@@ -736,6 +768,7 @@ const STAGE005_ASSETS = {
   getSpiderWebFrames: () => STAGE005_SLOTS.spiderWeb.get(),
   getSpiderDieFrames: () => STAGE005_SLOTS.spiderDie.get(),
   getPlayerWebTrapFrames: () => STAGE005_SLOTS.playerWebTrap.get(),
+  getSpiderWebBullet: () => STAGE005_SLOTS.spiderWebBullet.get(),
   getGargoyleFrames: () => STAGE005_SLOTS.gargoyle.get(),
   getVampireFrames: () => STAGE005_SLOTS.vampireBossFly.get() || STAGE005_SLOTS.vampireBoss.get(),
   getVampireFlyFrames: () => STAGE005_SLOTS.vampireBossFly.get(),

@@ -259,6 +259,11 @@ function buildCavernLayout005(rng, archetype, opts = {}) {
     roostSpots.push({ x: Math.round(ov.x + ov.w * 0.5), y: ceilY + Math.round(h * 0.34), minX: ov.x + 18, maxX: ov.x + ov.w - 18 });
     return ov;
   };
+  const addSpiderSpan = (minX, maxX) => {
+    const spanW = Math.max(40, maxX - minX);
+    const x0 = Math.round(mx(minX, spanW));
+    spiderSpans.push({ minX: x0, maxX: x0 + Math.round(spanW) });
+  };
 
   if (archetype === "TOWER_ASCENT") {
     // Central vertical limestone tower with staggered side ledges & UNOBSTRUCTED exterior ladders
@@ -290,13 +295,23 @@ function buildCavernLayout005(rng, archetype, opts = {}) {
     // Small flush top lip on left of tower so stepping off left ladder lands right on tower
     addOneWayLedge(382, 364, 40, "island");
 
+    // Upper cavern tier near top ceiling (y=224) so players climb to top of notebook like Books 1–4
+    const topMid = addOneWayLedge(360, 224, 256, "island");
+    const topExit = addSolidLedge(688, 224, 272, 36, "terrace");
+    addOneWayLedge(644, 224, 48, "island"); // Flush landing lip right above exterior ladder
+    ledgeSpots.push({ x: topExit.x, y: topExit.y, w: topExit.w });
+    addCrystalsOnSurface005(crystals, rng, topMid.x, topMid.y, topMid.w, 1);
+    addCrystalsOnSurface005(crystals, rng, topExit.x, topExit.y, topExit.w, 2);
+    addLadder(474, 224, 364, "ladderRope"); // Strictly above tower top (364)
+    addLadder(654, 224, 364, "ladderRock"); // Strictly left of topExit (688) & r2 (696)!
+
     addOverhang(120, 190, 96, "overhangWide");
     addOverhang(440, 150, 88, "overhangSpire");
     addOverhang(720, 190, 92, "overhangWide");
-    spiderSpans.push({ minX: 290, maxX: 430 });
+    addSpiderSpan(300, 610);
 
     spawnX = mx(58, 34); spawnFloorY = floorY;
-    exitX = mx(892, 42); exitFloorY = 364;
+    exitX = mx(892, 42); exitFloorY = 224;
     exitSide = flipRoom ? "left" : "right";
   } else if (archetype === "STALACTITE_GALLERY") {
     // Floating mid-air limestone islands (<=70px rise, <=26px gap) under wide ceiling overhangs
@@ -312,16 +327,28 @@ function buildCavernLayout005(rng, archetype, opts = {}) {
     addLadder(156, 612, floorY, "ladderRope");
     addLadder(768, 356, 402, "ladderRope"); // 768..802, strictly left of endL (808)!
 
+    // Upper floating islands reaching up to top ceiling (y=220)
+    const i5 = addOneWayLedge(560, 290, 176, "island");
+    const i6 = addOneWayLedge(336, 220, 200, "island");
+    const topExit = addSolidLedge(innerL, 220, 240, 34, "terrace");
+    addOneWayLedge(240, 220, 100, "island"); // Flush bridge lip to i6
+    ledgeSpots.push({ x: topExit.x, y: topExit.y, w: topExit.w });
+    addLadder(690, 290, 402, "ladderRope");
+    addLadder(480, 220, 290, "ladderRope");
+    addCrystalsOnSurface005(crystals, rng, i5.x, i5.y, i5.w, 1);
+    addCrystalsOnSurface005(crystals, rng, i6.x, i6.y, i6.w, 1);
+    addCrystalsOnSurface005(crystals, rng, topExit.x, topExit.y, topExit.w, 2);
+
     addOverhang(90,  220, 118, "overhangWide");
     addOverhang(350, 238, 124, "overhangWide");
     addOverhang(640, 210, 108, "overhangSpire");
-    spiderSpans.push({ minX: 560, maxX: 650 });
+    addSpiderSpan(340, 620);
 
     for (const s of [i1, i2, i3, i4]) addCrystalsOnSurface005(crystals, rng, s.x, s.y, s.w, 1);
 
     spawnX = mx(56, 34); spawnFloorY = floorY;
-    exitX = mx(890, 42); exitFloorY = 356;
-    exitSide = flipRoom ? "left" : "right";
+    exitX = mx(innerL + 22, 42); exitFloorY = 220;
+    exitSide = flipRoom ? "right" : "left";
   } else if (archetype === "SINKHOLE_CHASM") {
     // High left & right limestone cliffs dropping into a deep central crystal basin
     const cliffL = addSolidLedge(innerL, 368, 224, 38, "terrace");
@@ -333,7 +360,7 @@ function buildCavernLayout005(rng, archetype, opts = {}) {
 
     // Supporting pillars tucked flush UNDER the cliffs (not blocking the cliff-edge ladders!)
     addPillar(196, 406, 52, floorY, "pillarRound");
-    addPillar(innerR - 248, 406, 52, floorY, "pillarRound");
+    addPillar(innerR - 224, 406, 52, floorY, "pillarRound");
 
     const midLow  = addOneWayLedge(392, 608, 200, "island");
     const midMid  = addOneWayLedge(402, 536, 180, "island");
@@ -347,9 +374,14 @@ function buildCavernLayout005(rng, archetype, opts = {}) {
     addLadder(248, 368, floorY, "ladderRock");
     addLadder(702, 368, floorY, "ladderRock");
 
+    // High central ceiling bridge so players can climb up and fight ceiling spiders face-to-face
+    const highBridge = addOneWayLedge(392, 236, 200, "island");
+    addCrystalsOnSurface005(crystals, rng, highBridge.x, highBridge.y, highBridge.w, 2);
+    addLadder(475, 236, 464, "ladderRope");
+
     addOverhang(250, 175, 98, "overhangSpire");
     addOverhang(556, 185, 102, "overhangWide");
-    spiderSpans.push({ minX: 410, maxX: 560 });
+    addSpiderSpan(380, 600);
 
     // Extra crystals on the deep basin floor
     addCrystalsOnSurface005(crystals, rng, 316, floorY, 350, 3);
@@ -367,15 +399,28 @@ function buildCavernLayout005(rng, archetype, opts = {}) {
     addLadder(558, 540, floorY, "ladderRope");
     addLadder(746, 468, floorY, "ladderRope");
 
+    // Mid-high ledges + continuous upper catwalk right under the ceiling runway (y=224)
+    const m1 = addOneWayLedge(196, 348, 184, "island");
+    const m2 = addOneWayLedge(588, 348, 196, "island");
+    const u1 = addOneWayLedge(220, 224, 236, "ledge");
+    const uBridge = addOneWayLedge(452, 224, 72, "island");
+    const u2 = addOneWayLedge(520, 224, 248, "ledge");
+    const uExit = addSolidLedge(768, 224, innerR - 768, 34, "terrace");
+    ledgeSpots.push({ x: uExit.x, y: uExit.y, w: uExit.w });
+    addLadder(244, 224, 608, "ladderRope");
+    addLadder(718, 224, 468, "ladderRope"); // Strictly left of uExit (768)!
+    for (const s of [m1, m2, u1, uBridge, u2, uExit]) addCrystalsOnSurface005(crystals, rng, s.x, s.y, s.w, 1);
+
     // Wide open ceiling runway for Spider-Hybrids, flanked by small overhangs
     addOverhang(innerL + 8, 128, 86, "overhangSpire");
     addOverhang(innerR - 136, 128, 86, "overhangSpire");
-    spiderSpans.push({ minX: 185, maxX: 460 }, { minX: 500, maxX: 790 });
+    addSpiderSpan(210, 470);
+    addSpiderSpan(500, 760);
 
     for (const s of [b1, b2, b3, b4]) addCrystalsOnSurface005(crystals, rng, s.x, s.y, s.w, 1);
 
     spawnX = mx(54, 34); spawnFloorY = floorY;
-    exitX = mx(innerR - 64, 42); exitFloorY = floorY;
+    exitX = mx(innerR - 64, 42); exitFloorY = 224;
     exitSide = flipRoom ? "left" : "right";
   } else {
     // STEPPED_CATHEDRAL: Asymmetric ascending terraces divided by tall LOS-blocking pillars
@@ -403,10 +448,16 @@ function buildCavernLayout005(rng, archetype, opts = {}) {
     addOneWayLedge(526, 348, 44, "island");
     addOneWayLedge(522, 476, 42, "island");
 
+    // Upper cathedral balcony near top ceiling (y=236)
+    const t4 = addOneWayLedge(340, 236, 370, "terrace");
+    addCrystalsOnSurface005(crystals, rng, t4.x, t4.y, t4.w, 2);
+    addLadder(570, 236, 348, "ladderRock"); // Strictly above pillar2 top (348)
+    addLadder(668, 236, 376, "ladderRope"); // From t3 (376) up to t4 (236)
+
     addOverhang(120, 180, 96, "overhangWide");
     addOverhang(420, 170, 92, "overhangSpire");
     addOverhang(740, 200, 102, "overhangWide");
-    spiderSpans.push({ minX: 600, maxX: 740 });
+    addSpiderSpan(360, 660);
 
     for (const s of [t1, t2, t3]) addCrystalsOnSurface005(crystals, rng, s.x, s.y, s.w, 2);
 

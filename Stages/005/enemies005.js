@@ -227,25 +227,39 @@ function stepSpiderHybrid005(e, scr, atkMult = 1, playerSawEnemy = true) {
   const dx = heroCx - cx;
   const absDx = Math.abs(dx);
 
+function findSupportingSurface005(scr, cx, footY, tolerance = 28) {
+  let best = null;
+  const check = (s, isSolid) => {
+    if (!s || s.isCeiling) return;
+    if (isSolid && s.w <= 48 && s.h > 200) return;
+    if (cx < s.x || cx > s.x + s.w) return;
+    if (s.y < footY - 12 || s.y > footY + tolerance) return;
+    if (!best || s.y < best.y) {
+      best = { y: s.y, minX: s.x, maxX: s.x + s.w };
+    }
+  };
+  for (const s of (scr.solids || [])) check(s, true);
+  for (const s of (scr.oneWay || [])) check(s, false);
+  return best;
+}
+
   // Phase 2 transition: fall from ceiling to the ledge/floor below & flip upright!
   if (e.phase === "FALLING") {
     e.isFlying = false;
     e.vx = 0;
     e.vy = Math.min((e.vy || 0) + 1180 * dt, 760);
     e.y += e.vy * dt;
-    const floorUnder = typeof getSupportingFloorYAt === "function"
-      ? getSupportingFloorYAt(scr, cx, e.y + e.h, 24)
-      : null;
+    const surf = findSupportingSurface005(scr, cx, e.y + e.h, 28);
     const fallbackY = scr.worldH - BOOK005_CFG.floorH;
-    if (floorUnder !== null && e.vy >= 0) {
-      e.y = floorUnder - e.h;
+    if (surf !== null && e.vy >= 0) {
+      e.y = surf.y - e.h;
       e.vy = 0;
-      e.floorY = floorUnder;
+      e.floorY = surf.y;
       e.phase = "GROUND";
       e.state = "PATROL";
-      e.patrolMinX = BOOK005_CFG.wallW + 14;
-      e.patrolMaxX = scr.worldW - BOOK005_CFG.wallW - e.w - 14;
-      if (typeof spawnParticles === "function") spawnParticles(cx, floorUnder - 4, "#e2e8f0", 10, 140);
+      e.patrolMinX = Math.max(BOOK005_CFG.wallW + 10, surf.minX + 6);
+      e.patrolMaxX = Math.min(scr.worldW - BOOK005_CFG.wallW - e.w - 10, Math.max(e.patrolMinX, surf.maxX - e.w - 6));
+      if (typeof spawnParticles === "function") spawnParticles(cx, surf.y - 4, "#e2e8f0", 10, 140);
       SFX?.beep?.(140, 0.14, "sawtooth", 0.08, 68);
     } else if (e.y + e.h >= fallbackY) {
       e.y = fallbackY - e.h;
@@ -295,7 +309,9 @@ function stepSpiderHybrid005(e, scr, atkMult = 1, playerSawEnemy = true) {
     else if (e.x >= maxX) { e.x = maxX; e.facing = -1; }
     e.animTimer = (e.animTimer || 0) + dt * 6;
 
-    if (hasHero && (e.shootCooldown || 0) <= 0 && absDx <= BOOK005_SPIDER_CFG.detectRangeX && (playerSawEnemy || absDx <= 280)) {
+    const heroCy = hasHero ? (hero.y + (hero.h || 50) * 0.5) : -999;
+    const absDy = Math.abs(heroCy - (e.y + e.h * 0.5));
+    if (hasHero && (e.shootCooldown || 0) <= 0 && absDx <= BOOK005_SPIDER_CFG.detectRangeX && absDy <= 245 && (playerSawEnemy || absDx <= 280)) {
       e.state = "WEB_WINDUP";
       e.stateTimer = BOOK005_SPIDER_CFG.webWindupSec;
       e.facing = dx < 0 ? -1 : 1;
@@ -307,7 +323,18 @@ function stepSpiderHybrid005(e, scr, atkMult = 1, playerSawEnemy = true) {
   // PHASE 2: Aggressive upright ground spear melee + occasional medium-range spider-web shots
   if ((e.attackCooldown || 0) > 0) e.attackCooldown = Math.max(0, e.attackCooldown - dt);
   if ((e.shootCooldown || 0) > 0) e.shootCooldown = Math.max(0, e.shootCooldown - dt);
-  if (typeof snapEnemyToGround === "function") snapEnemyToGround(scr, e);
+  const curSurf = findSupportingSurface005(scr, e.x + e.w * 0.5, e.y + e.h, 28);
+  if (!curSurf) {
+    e.phase = "FALLING";
+    e.vy = 40;
+    e.vx = 0;
+    e.state = "PATROL";
+    return true;
+  }
+  e.y = curSurf.y - e.h;
+  e.floorY = curSurf.y;
+  const ledgeMinX = Math.max(BOOK005_CFG.wallW + 10, curSurf.minX + 4);
+  const ledgeMaxX = Math.min(scr.worldW - BOOK005_CFG.wallW - e.w - 10, Math.max(ledgeMinX, curSurf.maxX - e.w - 4));
 
   if (e.state === "WEB_WINDUP") {
     e.vx = 0;
@@ -376,7 +403,7 @@ function stepSpiderHybrid005(e, scr, atkMult = 1, playerSawEnemy = true) {
       SFX?.beep?.(540, 0.08, "triangle", 0.05, 700);
     } else if (absDx > BOOK005_SPIDER_CFG.spearRangeX * 0.72) {
       e.vx = dir * BOOK005_SPIDER_CFG.groundChaseSpeed;
-      e.x = Math.max(BOOK005_CFG.wallW + 10, Math.min(scr.worldW - BOOK005_CFG.wallW - e.w - 10, e.x + e.vx * dt));
+      e.x = Math.max(ledgeMinX, Math.min(ledgeMaxX, e.x + e.vx * dt));
       e.animTimer = (e.animTimer || 0) + dt * 10;
     } else {
       e.vx = 0;
@@ -385,8 +412,8 @@ function stepSpiderHybrid005(e, scr, atkMult = 1, playerSawEnemy = true) {
     e.facing = e.facing === -1 ? -1 : 1;
     e.vx = e.facing * 60;
     e.x += e.vx * dt;
-    if (e.x <= BOOK005_CFG.wallW + 14) { e.x = BOOK005_CFG.wallW + 14; e.facing = 1; }
-    else if (e.x >= scr.worldW - BOOK005_CFG.wallW - e.w - 14) { e.x = scr.worldW - BOOK005_CFG.wallW - e.w - 14; e.facing = -1; }
+    if (e.x <= ledgeMinX) { e.x = ledgeMinX; e.facing = 1; }
+    else if (e.x >= ledgeMaxX) { e.x = ledgeMaxX; e.facing = -1; }
     e.animTimer = (e.animTimer || 0) + dt * 7;
   }
   return true;
