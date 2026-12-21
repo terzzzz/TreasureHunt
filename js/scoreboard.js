@@ -13,7 +13,8 @@ const SCOREBOARD_STAGES = [
   { id: "001", label: "Stage 001 · Ink Ruins" },
   { id: "002", label: "Stage 002 · Snow Peak" },
   { id: "003", label: "Stage 003 · In the Sand" },
-  { id: "004", label: "Stage 004 · Mega Mall" }
+  { id: "004", label: "Stage 004 · Mega Mall" },
+  { id: "005", label: "Stage 005 · Limestone Cavern" }
 ];
 
 const SCOREBOARD_BOARDS = [

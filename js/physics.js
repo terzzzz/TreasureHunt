@@ -169,7 +169,8 @@ const UBPhysics = (() => {
       enemy.attackFrame = 0;
     }
     if (enemy.kind === "snake" || enemy.kind === "scorpion" || enemy.kind === "dartman" || enemy.kind === "sandworm" ||
-        enemy.kind === "aibot" || enemy.kind === "man_with_flyer" || enemy.kind === "shielded_man" || enemy.kind === "mall_boss") {
+        enemy.kind === "aibot" || enemy.kind === "man_with_flyer" || enemy.kind === "shielded_man" || enemy.kind === "mall_boss" ||
+        enemy.kind === "cave_bat" || enemy.kind === "spider_hybrid" || enemy.kind === "gargoyle" || enemy.kind === "vampire_boss") {
       enemy.state = "POST_HIT_IDLE";
       enemy.stateTimer = 0;
       enemy.shootTimer = 0;
@@ -437,6 +438,7 @@ function stepHero(input, scr) {
     if (hero.gunReloadTimer === 0) hero._reloadMagDropped = false;
   }
   if (hero.dropThroughTimer > 0) hero.dropThroughTimer = Math.max(0, hero.dropThroughTimer - DT);
+  if ((hero.webTrapTimer || 0) > 0) hero.webTrapTimer = Math.max(0, hero.webTrapTimer - DT);
   if (hero.recoilKick > 0) hero.recoilKick = Math.max(0, hero.recoilKick - DT * 26);
   if (hero.muzzleFlashTimer > 0) hero.muzzleFlashTimer = Math.max(0, hero.muzzleFlashTimer - DT);
   if (hero.landSquashTimer > 0) hero.landSquashTimer = Math.max(0, hero.landSquashTimer - DT);
@@ -493,66 +495,77 @@ function stepHero(input, scr) {
     }
   }
 
-  const ladderGrabBox = { x: hero.x - 4, y: hero.y - 4, w: hero.w + 8, h: hero.h + 14 };
-  const ladder = (scr.ladders || []).find(l => rectsOverlap(ladderGrabBox, l));
+  const webTrapped = (hero.webTrapTimer || 0) > 0;
+  let jumpedThisTick = false;
 
-  if (ladder && (input.wHeld || input.sHeld)) {
-    hero.onLadder = true;
-    hero.activeLadder = ladder;
-    hero.grounded = false;
-    hero.vx = 0;
-    hero.vy = input.wHeld ? -CLIMB_SPEED : CLIMB_SPEED;
-    const targetX = ladder.x + (ladder.w - hero.w) / 2;
-    hero.x += (targetX - hero.x) * 0.45;
-  } else if (!ladder) {
+  if (webTrapped) {
+    // 0.4s spider web snare: lock horizontal movement, ladder climbing, and jump input
     hero.onLadder = false;
     hero.activeLadder = null;
-  }
-
-  if (!hero.onLadder) {
-    const moveDir = (input.dHeld ? 1 : 0) - (input.aHeld ? 1 : 0);
-    if (hero.controlLockTimer <= 0) {
-      if (hooks && typeof hooks.applyHeroMovement === "function") {
-        hooks.applyHeroMovement(scr, moveDir, WALK_SPEED);
-      } else {
-        hero.vx = moveDir * WALK_SPEED;
-      }
-    } else if (hooks && typeof hooks.applyStunFriction === "function") {
-      hooks.applyStunFriction(scr, false);
-    }
-    hero.vy = Math.min(hero.vy + GRAVITY * DT, 760);
-  } else if (!input.wHeld && !input.sHeld) {
-    hero.vy = 0;
-    const moveDir = (input.dHeld ? 1 : 0) - (input.aHeld ? 1 : 0);
-    hero.vx = moveDir * WALK_SPEED * 0.75;
-  }
-
-  let jumpedThisTick = false;
-  const onEscalator = Boolean(hooks && typeof hooks.isHeroOnEscalator === "function" && hooks.isHeroOnEscalator());
-  const onOneWayOnly = !onEscalator && canDropThroughOneWay(scr);
-  hero.downHoldTimer = (input.sHeld && onOneWayOnly) ? (hero.downHoldTimer + DT) : 0;
-
-  // On an escalator, W/ArrowUp climbs the escalator instead of jumping; Space (or Touch JUMP) jumps off
-  const explicitJumpOnEsc = onEscalator
-    ? Boolean(
-        (typeof keys !== "undefined" && keys.Space) ||
-        (typeof touchUI !== "undefined" && Array.from(touchUI.activeTouches?.values?.() || []).some(t => t.btnId === "JUMP"))
-      )
-    : true;
-
-  if (((input.jumpPressed && input.sHeld) || hero.downHoldTimer >= 0.14) && onOneWayOnly) {
-    hero.dropThroughTimer = 0.22;
+    hero.vx = 0;
     hero.downHoldTimer = 0;
-    hero.grounded = false;
-    hero.y += 5;
-  } else if (input.jumpPressed && explicitJumpOnEsc && hero.grounded && !hero.onLadder) {
-    hero.grounded = false;
-    hero.vy = JUMP_VEL;
-    hero.jumpStretchTimer = 0.16;
-    hero.landSquashTimer = 0;
-    jumpedThisTick = true;
-    spawnParticles(hero.x + hero.w * 0.5, hero.y + hero.h - 2, hooks?.surfaceHitParticleColor || "#cbd5e1", 4, 75);
-    SFX.beep(320, 0.11, "square", 0.06, 540);
+    hero.vy = Math.min(hero.vy + GRAVITY * DT, 760);
+  } else {
+    const ladderGrabBox = { x: hero.x - 4, y: hero.y - 4, w: hero.w + 8, h: hero.h + 14 };
+    const ladder = (scr.ladders || []).find(l => rectsOverlap(ladderGrabBox, l));
+
+    if (ladder && (input.wHeld || input.sHeld)) {
+      hero.onLadder = true;
+      hero.activeLadder = ladder;
+      hero.grounded = false;
+      hero.vx = 0;
+      hero.vy = input.wHeld ? -CLIMB_SPEED : CLIMB_SPEED;
+      const targetX = ladder.x + (ladder.w - hero.w) / 2;
+      hero.x += (targetX - hero.x) * 0.45;
+    } else if (!ladder) {
+      hero.onLadder = false;
+      hero.activeLadder = null;
+    }
+
+    if (!hero.onLadder) {
+      const moveDir = (input.dHeld ? 1 : 0) - (input.aHeld ? 1 : 0);
+      if (hero.controlLockTimer <= 0) {
+        if (hooks && typeof hooks.applyHeroMovement === "function") {
+          hooks.applyHeroMovement(scr, moveDir, WALK_SPEED);
+        } else {
+          hero.vx = moveDir * WALK_SPEED;
+        }
+      } else if (hooks && typeof hooks.applyStunFriction === "function") {
+        hooks.applyStunFriction(scr, false);
+      }
+      hero.vy = Math.min(hero.vy + GRAVITY * DT, 760);
+    } else if (!input.wHeld && !input.sHeld) {
+      hero.vy = 0;
+      const moveDir = (input.dHeld ? 1 : 0) - (input.aHeld ? 1 : 0);
+      hero.vx = moveDir * WALK_SPEED * 0.75;
+    }
+
+    const onEscalator = Boolean(hooks && typeof hooks.isHeroOnEscalator === "function" && hooks.isHeroOnEscalator());
+    const onOneWayOnly = !onEscalator && canDropThroughOneWay(scr);
+    hero.downHoldTimer = (input.sHeld && onOneWayOnly) ? (hero.downHoldTimer + DT) : 0;
+
+    // On an escalator, W/ArrowUp climbs the escalator instead of jumping; Space (or Touch JUMP) jumps off
+    const explicitJumpOnEsc = onEscalator
+      ? Boolean(
+          (typeof keys !== "undefined" && keys.Space) ||
+          (typeof touchUI !== "undefined" && Array.from(touchUI.activeTouches?.values?.() || []).some(t => t.btnId === "JUMP"))
+        )
+      : true;
+
+    if (((input.jumpPressed && input.sHeld) || hero.downHoldTimer >= 0.14) && onOneWayOnly) {
+      hero.dropThroughTimer = 0.22;
+      hero.downHoldTimer = 0;
+      hero.grounded = false;
+      hero.y += 5;
+    } else if (input.jumpPressed && explicitJumpOnEsc && hero.grounded && !hero.onLadder) {
+      hero.grounded = false;
+      hero.vy = JUMP_VEL;
+      hero.jumpStretchTimer = 0.16;
+      hero.landSquashTimer = 0;
+      jumpedThisTick = true;
+      spawnParticles(hero.x + hero.w * 0.5, hero.y + hero.h - 2, hooks?.surfaceHitParticleColor || "#cbd5e1", 4, 75);
+      SFX.beep(320, 0.11, "square", 0.06, 540);
+    }
   }
 
   const prevGroundedBeforeMove = hero.grounded;
@@ -1350,7 +1363,8 @@ function stepEnemies(scr) {
         e.y = floorY - e.h;
         e.vx = 0;
       } else if (e.kind === "snake" || e.kind === "scorpion" || e.kind === "dartman" ||
-                 e.kind === "aibot" || e.kind === "man_with_flyer" || e.kind === "shielded_man" || e.kind === "mall_boss") {
+                 e.kind === "aibot" || e.kind === "man_with_flyer" || e.kind === "shielded_man" || e.kind === "mall_boss" ||
+                 e.kind === "cave_bat" || e.kind === "spider_hybrid" || e.kind === "gargoyle" || e.kind === "vampire_boss") {
         e.vx = 0;
       } else {
         const floorUnder = getSupportingFloorYAt(scr, e.x + e.w * 0.5, e.y + e.h, 28);
@@ -1367,8 +1381,9 @@ function stepEnemies(scr) {
         if (e.kind === "sandworm") e.state = "WALK";
         else if (e.kind === "snake") e.state = "COILED";
         else if (e.kind === "scorpion" || e.kind === "dartman" ||
-                 e.kind === "aibot" || e.kind === "man_with_flyer" || e.kind === "shielded_man" || e.kind === "mall_boss") {
-          e.state = "PATROL";
+                 e.kind === "aibot" || e.kind === "man_with_flyer" || e.kind === "shielded_man" || e.kind === "mall_boss" ||
+                 e.kind === "cave_bat" || e.kind === "spider_hybrid" || e.kind === "gargoyle" || e.kind === "vampire_boss") {
+          e.state = e.kind === "vampire_boss" ? "HOVER" : "PATROL";
         }
         else if (e.kind === "bowman") e.aiState = "IDLE";
         else e.aiState = e.isBoss ? "CHASE" : "PATROL";
