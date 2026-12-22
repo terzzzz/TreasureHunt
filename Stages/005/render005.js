@@ -819,14 +819,25 @@ const stage005Renderer = {
     }
     for (const ring of (scr.sonicRings || [])) {
       const fade = Math.max(0, 1 - ring.radius / Math.max(1, ring.maxRadius || 430));
+      const gapCount = Math.max(1, ring.gapCount || 3);
+      const halfGap = (ring.gapWidth || 0.72) * 0.5;
+      const sector = (Math.PI * 2) / gapCount;
+      const gapOffset = ring.gapOffset || 0;
       ctx.save();
       ctx.globalAlpha = Math.min(0.85, fade * 1.1);
-      ctx.strokeStyle = "#c084fc";
-      ctx.lineWidth = 5;
-      ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.radius, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = "#f5d0fe";
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.radius - 4, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineCap = "round";
+      for (let k = 0; k < gapCount; k++) {
+        const a0 = gapOffset + k * sector + halfGap;
+        const a1 = gapOffset + (k + 1) * sector - halfGap;
+        ctx.strokeStyle = "#c084fc";
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.radius, a0, a1); ctx.stroke();
+        if (ring.radius > 5) {
+          ctx.strokeStyle = "#f5d0fe";
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.radius - 4, a0, a1); ctx.stroke();
+        }
+      }
       ctx.restore();
     }
     for (const f of (scr.bloodFeathers || [])) {

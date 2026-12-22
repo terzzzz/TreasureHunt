@@ -122,9 +122,18 @@ function stepCavernProjectiles005(scr, dt) {
         const hy = hero.y + (hero.h || 50) * 0.5;
         const dist = Math.hypot(hx - ring.x, hy - ring.y);
         if (Math.abs(dist - ring.radius) <= 13) {
-          ring.hitHero = true;
-          damageHero(ring.damage || 12, hx >= ring.x ? 1 : -1, 0.55, 0.14, ring.ownerRef || null);
-          if (typeof spawnParticles === "function") spawnParticles(hx, hy, "#c084fc", 10, 140);
+          const gapCount = Math.max(1, ring.gapCount || 3);
+          const halfGap = (ring.gapWidth || 0.72) * 0.5;
+          const sector = (Math.PI * 2) / gapCount;
+          const heroAng = Math.atan2(hy - ring.y, hx - ring.x);
+          const rel = (((heroAng - (ring.gapOffset || 0)) % sector) + sector) % sector;
+          const distToGapCenter = Math.min(rel, sector - rel);
+          const inGap = distToGapCenter <= halfGap;
+          if (!inGap) {
+            ring.hitHero = true;
+            damageHero(ring.damage || 12, hx >= ring.x ? 1 : -1, 0.55, 0.14, ring.ownerRef || null);
+            if (typeof spawnParticles === "function") spawnParticles(hx, hy, "#c084fc", 10, 140);
+          }
         }
       }
     }

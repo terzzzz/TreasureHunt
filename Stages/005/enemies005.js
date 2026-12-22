@@ -55,7 +55,7 @@ const BOOK005_BOSS_CFG = Object.freeze({
   ambushSwoopSec: 1.15,
   sonicWindupSec: 0.55,
   sonicWaveCount: 3,
-  sonicWaveIntervalSec: 0.46,
+  sonicWaveIntervalSec: 0.56,
   volleyWindupSec: 0.58,
   volleyCastSec: 0.48,
   volleyCount: 5,
@@ -65,8 +65,10 @@ const BOOK005_BOSS_CFG = Object.freeze({
   swarmCallSec: 0.72,
   baseSwoopDmg: 14,
   baseRingDmg: 12,
-  ringSpeed: 210,
+  ringSpeed: 185,
   ringMaxRadius: 430,
+  ringGapCount: 3,
+  ringGapWidthRad: 0.72,
   deathDurationSec: 1.90
 });
 
@@ -752,6 +754,9 @@ function stepVampireBoss005(e, scr, atkMult = 1) {
     if (e.ringCastTimer <= 0 && e.ringWaveCount > 0) {
       if (!Array.isArray(scr.sonicRings)) scr.sonicRings = [];
       const dmg = Math.max(7, Math.round(BOOK005_BOSS_CFG.baseRingDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
+      const waveIdx = Math.max(0, BOOK005_BOSS_CFG.sonicWaveCount - e.ringWaveCount);
+      const angToHero = Math.atan2(heroCy - cy, heroCx - cx);
+      const gapOffset = angToHero + ((waveIdx % 2 === 0) ? 0.42 : -0.42);
       scr.sonicRings.push({
         ownerRef: e,
         x: cx,
@@ -760,6 +765,9 @@ function stepVampireBoss005(e, scr, atkMult = 1) {
         maxRadius: BOOK005_BOSS_CFG.ringMaxRadius,
         speed: BOOK005_BOSS_CFG.ringSpeed,
         damage: dmg,
+        gapCount: BOOK005_BOSS_CFG.ringGapCount,
+        gapWidth: BOOK005_BOSS_CFG.ringGapWidthRad,
+        gapOffset,
         hitHero: false
       });
       SFX?.beep?.(620 - e.ringWaveCount * 80, 0.16, "triangle", 0.08, 290);
