@@ -4,13 +4,13 @@
 const BOOK005_BAT_CFG = Object.freeze({
   triggerRangeX: 340,
   triggerRangeY: 360,
-  hoverPatrolSpeed: 58,
+  hoverPatrolSpeed: 38,     // -35% from 58
   telegraphSec: 0.42,
-  swoopSpeed: 235,
+  swoopSpeed: 153,          // -35% from 235
   swoopMaxSec: 1.05,
   cooldownSec: 2.00,
-  returnSpeed: 135,
-  baseDmg: 6,
+  returnSpeed: 88,          // -35% from 135
+  baseDmg: 3.6,             // -40% from 6 (rounds to 4 HP at 1x atkMult)
   deathDurationSec: 0.90
 });
 
@@ -21,8 +21,8 @@ const BOOK005_SPIDER_CFG = Object.freeze({
   webWindupSec: 0.46,
   webShootFollowSec: 0.24,
   webCooldownSec: 2.40,
-  webSpeed: 215,
-  baseWebDmg: 8,
+  webSpeed: 151,            // -30% from 215
+  baseWebDmg: 4,            // -50% from 8
   spearRangeX: 64,
   spearDurSec: 0.56,
   spearHitStartSec: 0.20,
@@ -48,11 +48,11 @@ const BOOK005_GARGOYLE_CFG = Object.freeze({
 });
 
 const BOOK005_BOSS_CFG = Object.freeze({
-  hoverSpeed: 92,
+  hoverSpeed: 64,           // -30% from 92
   hoverSec: 1.35,
   ambushHideSec: 0.85,
   ambushTelegraphSec: 0.56,
-  ambushSwoopSec: 1.15,
+  ambushSwoopSec: 1.64,     // 1.15 / 0.70 -> -30% swoop arc fly speed
   sonicWindupSec: 0.55,
   sonicWaveCount: 3,
   sonicWaveIntervalSec: 0.56,
@@ -61,10 +61,10 @@ const BOOK005_BOSS_CFG = Object.freeze({
   volleyCount: 5,
   volleySpreadRad: 1.18,
   featherSpeed: 295,
-  baseFeatherDmg: 10,
+  baseFeatherDmg: 4,        // -60% from 10
   swarmCallSec: 0.72,
-  baseSwoopDmg: 14,
-  baseRingDmg: 12,
+  baseSwoopDmg: 5.6,        // -60% from 14 (rounds to 6 HP at 1x atkMult)
+  baseRingDmg: 4.8,         // -60% from 12 (rounds to 5 HP at 1x atkMult)
   ringSpeed: 185,
   ringMaxRadius: 430,
   ringGapCount: 3,
@@ -150,12 +150,12 @@ function stepCaveBat005(e, scr, atkMult = 1, playerSawEnemy = true) {
   if (e.state === "SWOOP") {
     e.stateTimer -= dt;
     e.x += (e.swoopVx || 0) * dt;
-    e.y += (e.swoopVy || 0) * dt + Math.sin(e.wingPhase) * 28 * dt;
+    e.y += (e.swoopVy || 0) * dt + Math.sin(e.wingPhase) * 18 * dt;
     e.x = Math.max(BOOK005_CFG.wallW + 6, Math.min(scr.worldW - BOOK005_CFG.wallW - e.w - 6, e.x));
     e.y = Math.max((scr.ceilingH || BOOK005_CFG.ceilingH) + 4, Math.min(scr.worldH - BOOK005_CFG.floorH - e.h - 4, e.y));
 
     if (hasHero && (hero.invulnTimer || 0) <= 0 && rectsOverlap(e, hero)) {
-      const dmg = Math.max(4, Math.round(BOOK005_BAT_CFG.baseDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
+      const dmg = Math.max(2, Math.round(BOOK005_BAT_CFG.baseDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
       damageHero(dmg, e.swoopVx >= 0 ? 1 : -1, 0.42, 0.12, e);
       e.state = "COOLDOWN";
       e.stateTimer = BOOK005_BAT_CFG.cooldownSec;
@@ -202,7 +202,7 @@ function spawnSpiderWeb005(scr, shooter, atkMult = 1) {
   const dx = tx - sx;
   const dy = ty - sy;
   const dist = Math.max(1, Math.hypot(dx, dy));
-  const dmg = Math.max(5, Math.round(BOOK005_SPIDER_CFG.baseWebDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
+  const dmg = Math.max(2, Math.round(BOOK005_SPIDER_CFG.baseWebDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
 
   scr.enemyWebs.push({
     ownerRef: shooter,
@@ -558,7 +558,7 @@ function spawnBossFeatherVolley005(scr, boss, atkMult = 1) {
   const count = BOOK005_BOSS_CFG.volleyCount;
   const halfSpread = BOOK005_BOSS_CFG.volleySpreadRad * 0.5;
   const speed = BOOK005_BOSS_CFG.featherSpeed;
-  const dmg = Math.max(6, Math.round(BOOK005_BOSS_CFG.baseFeatherDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
+  const dmg = Math.max(2, Math.round(BOOK005_BOSS_CFG.baseFeatherDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
 
   for (let i = 0; i < count; i++) {
     const t = count > 1 ? (i / (count - 1)) : 0.5;
@@ -665,7 +665,7 @@ function stepVampireBoss005(e, scr, atkMult = 1) {
 
   if (e.state === "SWARM_CALL") {
     e.stateTimer -= dt;
-    e.y += Math.sin(e.wingPhase * 0.8) * 18 * dt;
+    e.y += Math.sin(e.wingPhase * 0.8) * 13 * dt;
     clampAirBounds(false);
     if (e.stateTimer <= 0) {
       e.state = "HOVER";
@@ -675,11 +675,11 @@ function stepVampireBoss005(e, scr, atkMult = 1) {
   }
 
   if (e.state === "AMBUSH_HIDE") {
-    // Retreat upward behind a foreground ceiling overhang
+    // Retreat upward behind a foreground ceiling overhang (-30% lerp speed)
     const gx = e.swoopOriginX - e.w * 0.5;
     const gy = (scr.ceilingH || BOOK005_CFG.ceilingH) - 18;
-    e.x += (gx - e.x) * Math.min(1, dt * 6);
-    e.y += (gy - e.y) * Math.min(1, dt * 6);
+    e.x += (gx - e.x) * Math.min(1, dt * 4.2);
+    e.y += (gy - e.y) * Math.min(1, dt * 4.2);
     clampAirBounds(true);
     e.stateTimer -= dt;
     if (e.stateTimer <= 0) {
@@ -722,7 +722,7 @@ function stepVampireBoss005(e, scr, atkMult = 1) {
 
     if (hasHero && !e.hitDealt && (hero.invulnTimer || 0) <= 0 && rectsOverlap(e, hero)) {
       e.hitDealt = true;
-      const dmg = Math.max(8, Math.round(BOOK005_BOSS_CFG.baseSwoopDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
+      const dmg = Math.max(2, Math.round(BOOK005_BOSS_CFG.baseSwoopDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
       damageHero(dmg, e.facing, 0.85, 0.20, e);
     }
 
@@ -737,7 +737,7 @@ function stepVampireBoss005(e, scr, atkMult = 1) {
   if (e.state === "SONIC_WINDUP") {
     e.stateTimer -= dt;
     e.facing = heroCx < cx ? -1 : 1;
-    e.y += Math.sin(e.wingPhase * 0.7) * 14 * dt;
+    e.y += Math.sin(e.wingPhase * 0.7) * 10 * dt;
     clampAirBounds(false);
     if (e.stateTimer <= 0) {
       e.state = "SONIC_CAST";
@@ -749,11 +749,11 @@ function stepVampireBoss005(e, scr, atkMult = 1) {
 
   if (e.state === "SONIC_CAST") {
     e.ringCastTimer -= dt;
-    e.y += Math.sin(e.wingPhase * 0.7) * 12 * dt;
+    e.y += Math.sin(e.wingPhase * 0.7) * 8 * dt;
     clampAirBounds(false);
     if (e.ringCastTimer <= 0 && e.ringWaveCount > 0) {
       if (!Array.isArray(scr.sonicRings)) scr.sonicRings = [];
-      const dmg = Math.max(7, Math.round(BOOK005_BOSS_CFG.baseRingDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
+      const dmg = Math.max(2, Math.round(BOOK005_BOSS_CFG.baseRingDmg * (Number.isFinite(atkMult) ? atkMult : 1)));
       const waveIdx = Math.max(0, BOOK005_BOSS_CFG.sonicWaveCount - e.ringWaveCount);
       const angToHero = Math.atan2(heroCy - cy, heroCx - cx);
       const gapOffset = angToHero + ((waveIdx % 2 === 0) ? 0.42 : -0.42);
@@ -788,8 +788,8 @@ function stepVampireBoss005(e, scr, atkMult = 1) {
     e.facing = heroCx < cx ? -1 : 1;
     const highX = scr.worldW * 0.5 + (heroCx < scr.worldW * 0.5 ? 110 : -110);
     const highY = (scr.ceilingH || BOOK005_CFG.ceilingH) + 128;
-    e.x += (highX - cx) * Math.min(1, dt * 3.8);
-    e.y += (highY - cy) * Math.min(1, dt * 4.5);
+    e.x += (highX - cx) * Math.min(1, dt * 2.66);
+    e.y += (highY - cy) * Math.min(1, dt * 3.15);
     clampAirBounds(false);
     if (e.stateTimer <= 0) {
       spawnBossFeatherVolley005(scr, e, atkMult);
@@ -801,7 +801,7 @@ function stepVampireBoss005(e, scr, atkMult = 1) {
 
   if (e.state === "VOLLEY_CAST") {
     e.stateTimer -= dt;
-    e.y += Math.sin(e.wingPhase * 1.4) * 20 * dt;
+    e.y += Math.sin(e.wingPhase * 1.4) * 14 * dt;
     clampAirBounds(false);
     if (e.stateTimer <= 0) {
       e.state = "HOVER";
@@ -811,13 +811,13 @@ function stepVampireBoss005(e, scr, atkMult = 1) {
     return true;
   }
 
-  // HOVER / PATROL mid-air (ALWAYS airborne, smooth figure-eight bob)
+  // HOVER / PATROL mid-air (ALWAYS airborne, smooth figure-eight bob at -30% speed)
   e.state = "HOVER";
   e.facing = heroCx < cx ? -1 : 1;
-  const targetX = scr.worldW * 0.5 + Math.sin(e.wingPhase * 0.22) * 240;
-  const targetY = (scr.worldH - 310) + Math.cos(e.wingPhase * 0.35) * 42;
-  e.x += (targetX - cx) * Math.min(1, dt * 2.1);
-  e.y += (targetY - cy) * Math.min(1, dt * 2.6);
+  const targetX = scr.worldW * 0.5 + Math.sin(e.wingPhase * 0.154) * 240;
+  const targetY = (scr.worldH - 310) + Math.cos(e.wingPhase * 0.245) * 42;
+  e.x += (targetX - cx) * Math.min(1, dt * 1.47);
+  e.y += (targetY - cy) * Math.min(1, dt * 1.82);
   clampAirBounds(false);
   e.stateTimer = (e.stateTimer || 0) - dt;
 
