@@ -65,25 +65,188 @@ function drawStage005CrystalPickup(p, bob) {
   });
 }
 
+const STAGE005_TREASURE_FILES = Object.freeze([
+  "Stages/005/treasure001.webp",
+  "Stages/005/treasure002.webp",
+  "Stages/005/treasure003.webp"
+]);
+
+const STAGE005_DIRECT_TREASURES = STAGE005_TREASURE_FILES.map(() => ({
+  img: null,
+  sprite: null,
+  started: false
+}));
+
+function keyAndCropTreasureWebp005(img) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  if (!w || !h) return null;
+
+  try {
+    const work = document.createElement("canvas");
+    work.width = w;
+    work.height = h;
+    const g = work.getContext("2d", { willReadFrequently: true });
+    g.drawImage(img, 0, 0);
+    const image = g.getImageData(0, 0, w, h);
+    const d = image.data;
+    const total = w * h;
+
+    // Skip white keying if the WebP already carries an alpha channel on the corners
+    const corners = [0, w - 1, (h - 1) * w, total - 1];
+    const alreadyAlpha = corners.every(idx => d[idx * 4 + 3] < 32);
+
+    if (!alreadyAlpha) {
+      const seen = new Uint8Array(total);
+      const queue = new Int32Array(total);
+      let head = 0, tail = 0;
+
+      const isOuterWhite = (i) => {
+        const p = i * 4;
+        if (d[p + 3] === 0) return true;
+        const lo = Math.min(d[p], d[p + 1], d[p + 2]);
+        const hi = Math.max(d[p], d[p + 1], d[p + 2]);
+        return lo >= 230 && (hi - lo) <= 22;
+      };
+      const visit = (i) => {
+        if (seen[i] || !isOuterWhite(i)) return;
+        seen[i] = 1;
+        queue[tail++] = i;
+      };
+
+      for (let x = 0; x < w; x++) { visit(x); visit((h - 1) * w + x); }
+      for (let y = 0; y < h; y++) { visit(y * w); visit(y * w + w - 1); }
+
+      while (head < tail) {
+        const i = queue[head++];
+        const x = i % w;
+        d[i * 4 + 3] = 0;
+        if (x > 0) visit(i - 1);
+        if (x + 1 < w) visit(i + 1);
+        if (i >= w) visit(i - w);
+        if (i + w < total) visit(i + w);
+      }
+
+      // Clear large enclosed pure-white gaps (chalice handles, lantern ring & top panes)
+      // while leaving small gem/gold specular sparkles untouched.
+      const holeSeen = new Uint8Array(total);
+      const isInteriorWhite = (i) => {
+        const p = i * 4;
+        if (d[p + 3] === 0) return false;
+        const lo = Math.min(d[p], d[p + 1], d[p + 2]);
+        const hi = Math.max(d[p], d[p + 1], d[p + 2]);
+        return lo >= 244 && (hi - lo) <= 12;
+      };
+      for (let i = 0; i < total; i++) {
+        if (holeSeen[i] || !isInteriorWhite(i)) continue;
+        head = 0;
+        tail = 0;
+        holeSeen[i] = 1;
+        queue[tail++] = i;
+        while (head < tail) {
+          const cur = queue[head++];
+          const x = cur % w;
+          if (x > 0 && !holeSeen[cur - 1] && isInteriorWhite(cur - 1)) { holeSeen[cur - 1] = 1; queue[tail++] = cur - 1; }
+          if (x + 1 < w && !holeSeen[cur + 1] && isInteriorWhite(cur + 1)) { holeSeen[cur + 1] = 1; queue[tail++] = cur + 1; }
+          if (cur >= w && !holeSeen[cur - w] && isInteriorWhite(cur - w)) { holeSeen[cur - w] = 1; queue[tail++] = cur - w; }
+          if (cur + w < total && !holeSeen[cur + w] && isInteriorWhite(cur + w)) { holeSeen[cur + w] = 1; queue[tail++] = cur + w; }
+        }
+        if (tail >= 60) {
+          for (let k = 0; k < tail; k++) d[queue[k] * 4 + 3] = 0;
+        }
+      }
+
+      // Soften 1px light edge fringe bordering transparency
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const i = y * w + x;
+          const p = i * 4;
+          if (d[p + 3] === 0) continue;
+          const touchesEmpty = d[(i - 1) * 4 + 3] === 0 || d[(i + 1) * 4 + 3] === 0 ||
+                               d[(i - w) * 4 + 3] === 0 || d[(i + w) * 4 + 3] === 0;
+          if (touchesEmpty) {
+            const lum = (d[p] + d[p + 1] + d[p + 2]) / 3;
+            const spread = Math.max(d[p], d[p + 1], d[p + 2]) - Math.min(d[p], d[p + 1], d[p + 2]);
+            if (lum > 210 && spread <= 26) {
+              d[p + 3] = Math.max(0, Math.round((255 - lum) * 3.2));
+            }
+          }
+        }
+      }
+      g.putImageData(image, 0, 0);
+    }
+
+    // Tight crop via direct getImageData -> putImageData (PLiCy/Firefox safe)
+    let left = w, right = -1, top = h, bottom = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (d[(y * w + x) * 4 + 3] <= 24) continue;
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    }
+    if (right < left || bottom < top) return img;
+
+    const cw = right - left + 1;
+    const ch = bottom - top + 1;
+    const out = document.createElement("canvas");
+    out.width = cw;
+    out.height = ch;
+    const octx = out.getContext("2d", { willReadFrequently: true });
+    octx.putImageData(g.getImageData(left, top, cw, ch), 0, 0);
+    return out;
+  } catch (_) {
+    return img;
+  }
+}
+
+function getDirectTreasureSprite005(variant) {
+  const entry = STAGE005_DIRECT_TREASURES[variant];
+  if (!entry) return null;
+  if (!entry.started && typeof Image !== "undefined") {
+    entry.started = true;
+    const img = new Image();
+    img.onload = () => { entry.sprite = keyAndCropTreasureWebp005(img); };
+    img.src = STAGE005_TREASURE_FILES[variant];
+    entry.img = img;
+  }
+  return entry.sprite;
+}
+
 function drawStage005TreasurePickup(p, bob) {
-  const sprites = getAssets005()?.getTreasureSprites();
-  const variant = (p.treasureVariant ?? 0) % 3;
-  if (sprites && sprites[variant]) {
-    return UBRender.drawGlowingPickup(ctx, sprites[variant], p, bob, {
-      fitHeight: Math.max(p.h || 40, 48),
+  const variant = ((Number(p.treasureVariant) || 0) % 3 + 3) % 3;
+  const assetSprites = getAssets005()?.getTreasureSprites();
+  const sprite = (assetSprites && assetSprites[variant]) || getDirectTreasureSprite005(variant);
+
+  const auraThemes = [
+    // 0: Blood Chalice (crimson + gold)
+    [[0.0, "rgba(244, 63, 94, 0.50)"], [0.6, "rgba(250, 204, 21, 0.24)"], [1.0, "rgba(244, 63, 94, 0)"]],
+    // 1: Crystal Cage Lantern (cyan + bronze-amber)
+    [[0.0, "rgba(56, 189, 248, 0.52)"], [0.6, "rgba(245, 158, 11, 0.20)"], [1.0, "rgba(14, 165, 233, 0)"]],
+    // 2: Amethyst Bat Brooch (violet + magenta)
+    [[0.0, "rgba(192, 132, 252, 0.52)"], [0.6, "rgba(232, 121, 249, 0.24)"], [1.0, "rgba(168, 85, 247, 0)"]]
+  ];
+
+  if (sprite) {
+    return UBRender.drawGlowingPickup(ctx, sprite, p, bob, {
+      fitHeight: variant === 1 ? Math.max(p.h || 52, 58) : Math.max(p.h || 46, 52),
       bobScale: 0.45,
       pulseSpeed: 5.0,
-      auraScale: 0.78,
+      auraScale: 0.80,
+      auraCenterY: 0.52,
       shadow: true,
-      auraStops: [
-        [0.0, "rgba(192, 132, 252, 0.48)"],
-        [0.6, "rgba(250, 204, 21, 0.22)"],
-        [1.0, "rgba(168, 85, 247, 0)"]
+      auraStops: auraThemes[variant],
+      phaseSeed: variant * 1.9,
+      sparkles: [
+        { rx: 0.30, ry: 0.24, speed: 3.0, offset: 0.3 },
+        { rx: 0.72, ry: 0.32, speed: 3.4, offset: 1.9 }
       ]
     });
   }
 
-  // Crisp procedural relics: 0 = Blood Chalice, 1 = Obsidian Bat Crown, 2 = Ancient Geode Chest
+  // Fallback while the 3 WebP sprites finish decoding
   const cx = p.x + p.w * 0.5;
   const cy = p.y + p.h * 0.5 + bob * 0.45;
   const now = typeof game !== "undefined" ? game.elapsedTime : (performance.now() * 0.001);
@@ -91,7 +254,7 @@ function drawStage005TreasurePickup(p, bob) {
 
   ctx.save();
   const aura = ctx.createRadialGradient(cx, cy, 4, cx, cy, 34);
-  aura.addColorStop(0, variant === 0 ? `rgba(244,63,94,${0.48 * pulse})` : (variant === 1 ? `rgba(192,132,252,${0.5 * pulse})` : `rgba(56,189,248,${0.48 * pulse})`));
+  aura.addColorStop(0, variant === 0 ? `rgba(244,63,94,${0.48 * pulse})` : (variant === 1 ? `rgba(56,189,248,${0.5 * pulse})` : `rgba(192,132,252,${0.48 * pulse})`));
   aura.addColorStop(1, "rgba(0,0,0,0)");
   ctx.fillStyle = aura;
   ctx.beginPath();
@@ -100,7 +263,6 @@ function drawStage005TreasurePickup(p, bob) {
 
   ctx.translate(cx, cy);
   if (variant === 0) {
-    // Blood Chalice
     ctx.fillStyle = "#facc15";
     ctx.strokeStyle = "#78350f";
     ctx.lineWidth = 1.6;
@@ -112,29 +274,22 @@ function drawStage005TreasurePickup(p, bob) {
     ctx.fillStyle = "#e11d48";
     ctx.fillRect(-9, -12, 18, 6);
   } else if (variant === 1) {
-    // Obsidian Bat Crown
-    ctx.fillStyle = "#1e1b4b";
-    ctx.strokeStyle = "#c084fc";
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(-18, 12); ctx.lineTo(-20, -8); ctx.lineTo(-8, -2); ctx.lineTo(0, -16);
-    ctx.lineTo(8, -2); ctx.lineTo(20, -8); ctx.lineTo(18, 12); ctx.closePath();
-    ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#f43f5e";
-    ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill();
-  } else {
-    // Ancient Geode Chest
-    ctx.fillStyle = "#334155";
-    ctx.strokeStyle = "#a855f7";
-    ctx.lineWidth = 1.8;
-    ctx.fillRect(-20, -8, 40, 24);
-    ctx.strokeRect(-20, -8, 40, 24);
-    ctx.fillStyle = "#475569";
-    ctx.beginPath(); ctx.arc(0, -8, 20, Math.PI, 0); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#78350f";
+    ctx.strokeStyle = "#451a03";
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(-11, -12, 22, 26);
+    ctx.strokeRect(-11, -12, 22, 26);
     ctx.fillStyle = "#38bdf8";
-    ctx.beginPath(); ctx.moveTo(-8, -6); ctx.lineTo(0, -18); ctx.lineTo(8, -6); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = "#facc15";
-    ctx.fillRect(-4, -2, 8, 7);
+    ctx.beginPath(); ctx.moveTo(-6, 8); ctx.lineTo(0, -8); ctx.lineTo(6, 8); ctx.closePath(); ctx.fill();
+  } else {
+    ctx.fillStyle = "#94a3b8";
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-20, -4); ctx.lineTo(-10, -10); ctx.lineTo(0, 0); ctx.lineTo(10, -10); ctx.lineTo(20, -4); ctx.lineTo(0, 10); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#a855f7";
+    ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
   return true;
