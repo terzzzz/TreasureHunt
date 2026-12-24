@@ -26,9 +26,9 @@ const CAVE_ARCHETYPES_005 = Object.freeze([
 const ENEMY_KINDS_005 = new Set(["cave_bat", "spider_hybrid", "gargoyle", "vampire_boss"]);
 
 const VAULT_RELICS_005 = Object.freeze([
-  { variant: 0, label: "BLOOD CHALICE 血杯",         score: 2000, w: 40, h: 44 },
-  { variant: 1, label: "OBSIDIAN BAT CROWN 黑曜蝠冠", score: 2500, w: 46, h: 38 },
-  { variant: 2, label: "ANCIENT GEODE CHEST 晶洞寶箱", score: 3000, w: 50, h: 40 }
+  { variant: 0, label: "BLOOD CHALICE 血杯",         score: 2000, w: 46, h: 46 },
+  { variant: 1, label: "CRYSTAL CAGE LANTERN 晶燈",   score: 2500, w: 44, h: 52 },
+  { variant: 2, label: "AMETHYST BAT BROOCH 紫晶蝠章", score: 3000, w: 48, h: 44 }
 ]);
 
 function createEnemyInstance005(kind, centerX, yPos, minX, maxX, transitions = 0, isBoss = false) {
@@ -747,11 +747,11 @@ function generateVault005() {
   scr.pickups = [];
   scr.exit.label = "VAULT";
 
-  // Fixed non-random treasure relic placement (Blood Chalice, Obsidian Bat Crown, Ancient Geode Chest)
+  // Accessible relic spots on t1 (spawn), t2 (middle ledge), and t3 (exit terrace)
   const spots = [
-    { x: 145, y: 560 },
-    { x: 420, y: 476 },
-    { x: 760, y: 376 }
+    { x: 150, y: 560 }, // treasure001.webp — Blood Chalice (t1: x 24..224)
+    { x: 425, y: 476 }, // treasure002.webp — Crystal Cage Lantern (t2: x 310..524)
+    { x: 790, y: 376 }  // treasure003.webp — Amethyst Bat Brooch (t3: x 650..960)
   ];
   VAULT_RELICS_005.forEach((def, idx) => {
     const sp = spots[idx % spots.length];
