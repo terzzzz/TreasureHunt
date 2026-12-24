@@ -101,3 +101,5 @@ Playable in browser on **itch.io** and **PLiCY** across desktop and mobile devic
 - **10/12/26:** Added **Book 03 (Sand Crypt / 黃沙地穴)** with modular runtime/enemy/physics/render files, auto-discovery and runtime sync for stage books, universal `[B]` Boss Door HUD support, `RANKING [L]` shortcut access, and `PSN` / `SLW` HUD status indicators.
 - 13/12/26: Deal with low frame issue in book 4; adding enemy 2. Done the whole book 4.
 - **22/12/26:** Built **Book 05 (Limestone Cavern / 鐘乳石洞穴 / 鍾乳洞)** under `Stages/005/` with a PLiCy/Firefox-safe modular limestone atlas pipeline (`bg/cave.png`, `coins.png`, `music005.mp3`), 5 room archetypes with 3D foreground overhangs/stalagmites, **Prosthesis-calibrated** passability verification (`isRoomPassable005`), pillar side-collision teleport fix, custom sprite sheets (including death frames, `spider_man_web.png`, and `0.4s` `player_web_trap.png` snare overlay), and the always-flying 4-move **Crimson Vampire Bat Lord** boss.
+- 24/12/26: Added the treasures for book 5, balance adjustment, released.
+
