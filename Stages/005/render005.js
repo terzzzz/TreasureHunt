@@ -69,7 +69,7 @@ function drawStage005CrystalPickup(p, bob) {
 function drawStage005TreasurePickup(p, bob) {
   const variant = ((Number(p.treasureVariant) || 0) % 3 + 3) % 3;
   const assetSprites = getAssets005()?.getTreasureSprites();
-  const sprite = (assetSprites && assetSprites[variant]) || getDirectTreasureSprite005(variant);
+const sprite = assetSprites ? assetSprites[variant] : null;
 
   const auraThemes = [
     // 0: Blood Chalice (crimson + gold)
