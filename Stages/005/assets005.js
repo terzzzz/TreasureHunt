@@ -1,8 +1,9 @@
 // Stages/005/assets005.js // Book 05 (Limestone Cavern) PLiCy/Firefox-Safe Asset Pipeline & Runtime Registration
 "use strict";
 
-// Flip to true once optional art files (bg/cave1..3.jpeg, treasure01..03.jpeg, monsters/*.jpg)
+// Flip to true once optional art files (bg/cave1..3.jpeg, enemy/gargoyle.jpg)
 // are dropped into Stages/005/. Keeping false ensures ZERO 404 network requests right now.
+// Note: treasure001.webp..treasure003.webp are already enabled directly below.
 const STAGE005_LOAD_OPTIONAL_ART = false;
 
 const STAGE005_BASE_URL = (() => {
@@ -84,7 +85,7 @@ function keyImageDataCorners005(imgData, w, h, opts = {}) {
 
   const cr = d[0], cg = d[1], cb = d[2];
   const isLight = (cr + cg + cb) / 3 > 175;
-  const tol = opts.colorTolerance ?? (isLight ? 36 : 36);
+  const tol = opts.colorTolerance ?? 36;
   const tolSq = tol * tol;
   const whiteThresh = opts.whiteThreshold ?? 236;
   const darkThresh = opts.darkThreshold ?? 36;
@@ -130,6 +131,60 @@ function keyImageDataCorners005(imgData, w, h, opts = {}) {
     if (x < w - 1) push(idx + 1);
     if (y > 0) push(idx - w);
     if (y < h - 1) push(idx + w);
+  }
+
+  // Optional pass: clear large enclosed neutral-white gaps (e.g., chalice handle loops,
+  // lantern top ring & open upper panes) while preserving small gem/metal sparkles.
+  if (isLight && opts.clearInteriorWhiteHoles) {
+    const holeVisited = new Uint8Array(total);
+    const holeMinWhite = opts.interiorWhiteThreshold ?? 242;
+    const holeMaxSpread = opts.interiorWhiteSpread ?? 14;
+    const minHolePixels = opts.minHolePixels ?? Math.max(48, Math.round(total * 0.00012));
+
+    const isHoleWhite = (idx) => {
+      const p = idx * 4;
+      if (d[p + 3] === 0) return false;
+      const r = d[p], g = d[p + 1], b = d[p + 2];
+      const lo = Math.min(r, g, b);
+      const hi = Math.max(r, g, b);
+      return lo >= holeMinWhite && (hi - lo) <= holeMaxSpread;
+    };
+
+    for (let start = 0; start < total; start++) {
+      if (holeVisited[start] || !isHoleWhite(start)) continue;
+      head = 0;
+      tail = 0;
+      holeVisited[start] = 1;
+      queue[tail++] = start;
+      while (head < tail) {
+        const idx = queue[head++];
+        const x = idx % w;
+        const y = (idx - x) / w;
+        if (x > 0 && !holeVisited[idx - 1] && isHoleWhite(idx - 1)) {
+          holeVisited[idx - 1] = 1;
+          queue[tail++] = idx - 1;
+        }
+        if (x < w - 1 && !holeVisited[idx + 1] && isHoleWhite(idx + 1)) {
+          holeVisited[idx + 1] = 1;
+          queue[tail++] = idx + 1;
+        }
+        if (y > 0 && !holeVisited[idx - w] && isHoleWhite(idx - w)) {
+          holeVisited[idx - w] = 1;
+          queue[tail++] = idx - w;
+        }
+        if (y < h - 1 && !holeVisited[idx + w] && isHoleWhite(idx + w)) {
+          holeVisited[idx + w] = 1;
+          queue[tail++] = idx + w;
+        }
+      }
+      if (tail >= minHolePixels) {
+        for (let k = 0; k < tail; k++) {
+          const hIdx = queue[k];
+          d[hIdx * 4 + 3] = 0;
+          visited[hIdx] = 1; // also lets the rim-softening pass below smooth interior edges
+        }
+      }
+    }
   }
 
   for (let y = 1; y < h - 1; y++) {
@@ -702,26 +757,29 @@ const STAGE005_SLOTS = {
   caveAtlas:   createLazySlot005(resolveStage005AssetUrl("bg/cave.png"), sliceCaveAtlas005, true),
   coins:       createLazySlot005(resolveStage005AssetUrl("coins.png"), img => trimImageToCanvas005(img, { alphaThreshold: 20 }), true),
 
+  // Boss Vault Treasures present in Stages/005/ (.webp, white-key + interior hole clearing)
+  // 0: Blood Chalice, 1: Crystal Cage Lantern, 2: Amethyst Bat Brooch
+  treasure1:   createLazySlot005(resolveStage005AssetUrl("treasure001.webp"), img => trimImageToCanvas005(img, { alphaThreshold: 20, clearInteriorWhiteHoles: true }), true),
+  treasure2:   createLazySlot005(resolveStage005AssetUrl("treasure002.webp"), img => trimImageToCanvas005(img, { alphaThreshold: 20, clearInteriorWhiteHoles: true }), true),
+  treasure3:   createLazySlot005(resolveStage005AssetUrl("treasure003.webp"), img => trimImageToCanvas005(img, { alphaThreshold: 20, clearInteriorWhiteHoles: true }), true),
+
   // Real enemy sprites in Stages/005/enemy/ (facing RIGHT +1)
   // Exact cuts verified from sprite-artist output (zero overlap, zero clipping)
-  bats:           createLazySlot005(resolveStage005AssetUrl("enemy/bats.jpeg"), img => sliceHorizontalStrip005(img, 4, { cutXs: [369, 738, 1129] }), true),
-  batsDie:        createLazySlot005(resolveStage005AssetUrl("enemy/bats_die.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [343, 673, 1047] }), true),
-  spider:         createLazySlot005(resolveStage005AssetUrl("enemy/spider_man.jpeg"), img => sliceConnectedStrip005(img, 4), true),
-  spiderWeb:      createLazySlot005(resolveStage005AssetUrl("enemy/spider_man_web.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [445, 890, 1335] }), true),
-  spiderDie:      createLazySlot005(resolveStage005AssetUrl("enemy/spider_man_die.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [345, 672, 1015] }), true),
-  playerWebTrap:  createLazySlot005(resolveStage005AssetUrl("enemy/player_web_trap.png"), img => sliceHorizontalStrip005(img, 3, { keyMode: "black", blackZeroThreshold: 20, blackFullThreshold: 76, cutXs: [448, 896] }), true),
+  bats:            createLazySlot005(resolveStage005AssetUrl("enemy/bats.jpeg"), img => sliceHorizontalStrip005(img, 4, { cutXs: [369, 738, 1129] }), true),
+  batsDie:         createLazySlot005(resolveStage005AssetUrl("enemy/bats_die.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [343, 673, 1047] }), true),
+  spider:          createLazySlot005(resolveStage005AssetUrl("enemy/spider_man.jpeg"), img => sliceConnectedStrip005(img, 4), true),
+  spiderWeb:       createLazySlot005(resolveStage005AssetUrl("enemy/spider_man_web.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [445, 890, 1335] }), true),
+  spiderDie:       createLazySlot005(resolveStage005AssetUrl("enemy/spider_man_die.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [345, 672, 1015] }), true),
+  playerWebTrap:   createLazySlot005(resolveStage005AssetUrl("enemy/player_web_trap.png"), img => sliceHorizontalStrip005(img, 3, { keyMode: "black", blackZeroThreshold: 20, blackFullThreshold: 76, cutXs: [448, 896] }), true),
   spiderWebBullet: createLazySlot005(resolveStage005AssetUrl("enemy/spider_web.jpeg"), img => trimImageToCanvas005(img, { keyMode: "blue", alphaThreshold: 18 }), true),
-  vampireBoss:    createLazySlot005(resolveStage005AssetUrl("enemy/crimson_bat_lord.jpeg"), img => attachFrameMetrics005([trimImageToCanvas005(img, { colorTolerance: 36, whiteThreshold: 236 })]), true),
-  vampireBossFly: createLazySlot005(resolveStage005AssetUrl("enemy/crimson_bat_lord_fly.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [450, 900, 1350] }), true),
-  vampireBossDie: createLazySlot005(resolveStage005AssetUrl("enemy/crimson_bat_lord_die.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [346, 695, 1028] }), true),
+  vampireBoss:     createLazySlot005(resolveStage005AssetUrl("enemy/crimson_bat_lord.jpeg"), img => attachFrameMetrics005([trimImageToCanvas005(img, { colorTolerance: 36, whiteThreshold: 236 })]), true),
+  vampireBossFly:  createLazySlot005(resolveStage005AssetUrl("enemy/crimson_bat_lord_fly.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [450, 900, 1350] }), true),
+  vampireBossDie:  createLazySlot005(resolveStage005AssetUrl("enemy/crimson_bat_lord_die.png"), img => sliceHorizontalStrip005(img, 4, { cutXs: [346, 695, 1028] }), true),
 
   // Optional future art slots (disabled by default to guarantee ZERO 404 requests)
   cave1:       createLazySlot005(resolveStage005AssetUrl("bg/cave1.jpeg"), null, STAGE005_LOAD_OPTIONAL_ART),
   cave2:       createLazySlot005(resolveStage005AssetUrl("bg/cave2.jpeg"), null, STAGE005_LOAD_OPTIONAL_ART),
   cave3:       createLazySlot005(resolveStage005AssetUrl("bg/cave3.jpeg"), null, STAGE005_LOAD_OPTIONAL_ART),
-  treasure1:   createLazySlot005(resolveStage005AssetUrl("treasure01.jpeg"), img => trimImageToCanvas005(img), STAGE005_LOAD_OPTIONAL_ART),
-  treasure2:   createLazySlot005(resolveStage005AssetUrl("treasure02.jpeg"), img => trimImageToCanvas005(img), STAGE005_LOAD_OPTIONAL_ART),
-  treasure3:   createLazySlot005(resolveStage005AssetUrl("treasure03.jpeg"), img => trimImageToCanvas005(img), STAGE005_LOAD_OPTIONAL_ART),
   gargoyle:    createLazySlot005(resolveStage005AssetUrl("enemy/gargoyle.jpg"), img => sliceHorizontalStrip005(img, 4), STAGE005_LOAD_OPTIONAL_ART)
 };
 
@@ -731,10 +789,12 @@ function primeStage005RoomAssets(scr) {
   if (scr?.roomType === "BOSS") {
     keys.push("vampireBoss", "vampireBossFly", "vampireBossDie");
   }
+  if (scr?.roomType === "BOSS" || scr?.roomType === "TREASURE" || scr?.isFinal) {
+    keys.push("treasure1", "treasure2", "treasure3");
+  }
   if (STAGE005_LOAD_OPTIONAL_ART) {
     keys.push(scr?.bgTemplate === "cave2" ? "cave2" : (scr?.bgTemplate === "cave3" ? "cave3" : "cave1"));
-    if (scr?.roomType === "TREASURE" || scr?.isFinal) keys.push("treasure1", "treasure2", "treasure3");
-    else if (scr?.roomType !== "START") keys.push("gargoyle");
+    if (scr?.roomType !== "START" && scr?.roomType !== "TREASURE") keys.push("gargoyle");
   }
   for (const k of keys) STAGE005_SLOTS[k]?.ensure();
   return keys;
@@ -756,11 +816,10 @@ const STAGE005_ASSETS = {
   getTiles: () => STAGE005_SLOTS.caveAtlas.get(),
   getCoins: () => STAGE005_SLOTS.coins.get(),
   getTreasureSprites: () => {
-    if (!STAGE005_LOAD_OPTIONAL_ART) return null;
     const t1 = STAGE005_SLOTS.treasure1.get();
     const t2 = STAGE005_SLOTS.treasure2.get();
     const t3 = STAGE005_SLOTS.treasure3.get();
-    return (t1 && t2 && t3) ? [t1, t2, t3] : null;
+    return (t1 || t2 || t3) ? [t1, t2, t3] : null;
   },
   getBatFrames: () => STAGE005_SLOTS.bats.get(),
   getBatDieFrames: () => STAGE005_SLOTS.batsDie.get(),
